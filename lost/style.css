@@ -1,9 +1,8 @@
 @font-face { font-family: Fell; src: url(fonts/fell.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: Fell; font-style: italic; src: url(fonts/fell-italic.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Fell SC"; src: url(fonts/fell-sc.woff2) format("woff2"); font-display: swap; }
-@font-face { font-family: Fraktur; src: url(fonts/fraktur.woff2) format("woff2"); font-display: swap; }
 
-/* 1 Tidewater: painted */
+/* Tidewater: painted */
 :root {
   --m: clamp(0.75rem, 2.4vw, 2.5rem);
   --fg: #ebe7c6;
@@ -17,29 +16,6 @@
   --style: italic;
 }
 
-/* 2 Burin: engraved, ink on paper */
-body[data-look="2"] {
-  --fg: #19161a;
-  --dim: rgb(25 22 26 / 0.62);
-  --panel: rgb(229 219 188 / 0.93);
-  --edge: #19161a;
-  --accent: #c8321a;
-  --title: #19161a;
-  --style: normal;
-}
-
-/* 3 Eclipse: graphic, flat inks */
-body[data-look="3"] {
-  --fg: #f0e3c2;
-  --dim: rgb(240 227 194 / 0.7);
-  --panel: #06070a;
-  --edge: #f0e3c2;
-  --accent: #ff5433;
-  --title: #ff5433;
-  --head: Fraktur, "Fell SC", Georgia, serif;
-  --style: normal;
-}
-
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body {
@@ -51,17 +27,6 @@ html, body {
   overscroll-behavior: none;
   -webkit-user-select: none;
   user-select: none;
-}
-
-/* the plate mark: a rule round the whole print */
-body[data-look="2"]::after {
-  content: "";
-  position: fixed;
-  inset: calc(var(--m) * 0.35);
-  border: 1px solid var(--edge);
-  outline: 1px solid var(--edge);
-  outline-offset: 3px;
-  pointer-events: none;
 }
 
 #view {
@@ -113,33 +78,8 @@ body.loading #wake { opacity: 1; }
 
 #wake p { font-family: var(--head); font-style: normal; letter-spacing: 0.14em; }
 
-.asleep #looks, .asleep #foot { opacity: 0; }
-#looks, #foot { transition: opacity 1.2s; }
-
-/* the three looks */
-#looks {
-  position: fixed;
-  top: var(--m);
-  left: var(--m);
-  right: var(--m);
-  display: flex;
-  justify-content: center;
-  gap: 0.3em;
-  pointer-events: none;
-}
-
-#looks button {
-  pointer-events: auto;
-  padding: 0.25em 0.8em;
-  min-height: 2.2em;
-  background: var(--panel);
-  border-color: var(--edge);
-  color: var(--dim);
-  font: 0.85em var(--head);
-  letter-spacing: 0.06em;
-}
-
-#looks button[aria-pressed="true"] { color: var(--fg); border-bottom: 2px solid var(--accent); }
+.asleep #foot { opacity: 0; }
+#foot { transition: opacity 1.2s; }
 
 /* the room's one line, the legend, the sound */
 #foot {
@@ -161,18 +101,11 @@ body.loading #wake { opacity: 1; }
   text-wrap: balance;
   font-size: clamp(1rem, 0.85rem + 0.9vw, 1.9rem);
   line-height: 1.25;
-  background: var(--panel);
   border: 1px solid var(--edge);
+  text-shadow: 0 0 0.5em #000, 0 0 0.15em #000, 0 0 1em #000;
 }
 
-body[data-look="1"] #say { background: none; text-shadow: 0 0 0.5em #000, 0 0 0.15em #000, 0 0 1em #000; }
-body[data-look="2"] #say { outline: 1px solid var(--edge); outline-offset: 3px; }
-body[data-look="3"] #say, body[data-look="3"] #keys, body[data-look="3"] #sound, body[data-look="3"] #looks button { border-width: 2px; }
-
-#room { display: block; font: 0.6em var(--head); color: var(--dim); letter-spacing: 0.14em; }
-body[data-look="2"] #room::before { content: "Plate " attr(data-n) " \00b7  "; }
-body[data-look="3"] #room { font-size: 1.05em; letter-spacing: 0.02em; color: var(--title); }
-body[data-look="1"] #room { color: var(--title); }
+#room { display: block; font: 0.6em var(--head); color: var(--title); letter-spacing: 0.14em; }
 #room:empty { display: none; }
 
 #bar {
@@ -252,7 +185,7 @@ kbd, #keys button {
 }
 
 .out #again { display: block; }
-.out #say { color: #15141c; background: rgb(240 232 210 / 0.8); text-shadow: none; }
+.out #say { color: #15141c; }
 .out #room { display: none; }
 
 /* captures: no fades */

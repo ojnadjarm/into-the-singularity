@@ -1,16 +1,14 @@
-/** GLSL for the pilot: the level's vaulted boxes and the creature's bones written out as 4D distance fields, and the three looks. */
+/** GLSL for the pilot: the level's vaulted boxes and the creature's bones written out as 4D distance fields, painted in Tidewater. */
 import { type Box, BOXES, OVER, EXIT_Z, RIB, RIB_W, CORBEL, TORN, TALL } from './level.ts';
 import { BONES, RADII, KIND, PARTS, BESIDE, FAT, SPAN, HEAD, VITAL, POLY, FACE, CAP } from './creature.ts';
 
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 const v = (a: number[]): string => `vec4(${a.map(f).join(', ')})`;
 
-/** Names of the three treatments of Undertow, in key order 1 2 3: painted, engraved, graphic. */
-export const LOOKS = ['Tidewater', 'Burin', 'Eclipse'];
 /** Gas jets the shader lights at once: the nearest to him. */
 export const LIT = 4;
 
-export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uLook', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uSide', 'uLamp', 'uLampK'];
+export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uSide', 'uLamp', 'uLampK'];
 
 /** One box of air: walls, one pointed arch per spanned axis, floor and cap, ribs; `full` also keeps the distance to its walls (dv) and to its long walls (gx). */
 const boxSrc = (full: boolean) => (b: Box): string => {
@@ -40,7 +38,6 @@ export const FRAG = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime, uFade, uOut, uNear;
-uniform int uLook;
 uniform vec4 uPos, uR, uU, uF, uA, uGaze, uSide;
 uniform vec4 uLamp[${LIT}], uHead, uHeart, uHz;
 uniform float uLampK[${LIT}], uHzR;
@@ -262,16 +259,6 @@ struct S {
   bool fl;
 };
 
-// burin lines along c: the spacing follows the distance in steps, the width swells as the tone falls
-float hatch(float c, float tone, float t){
-  float px = 2. / (1.3 * min(uRes.x, uRes.y));
-  float l = log2(max(t, .4) * px * 700.), fr = fract(l), sp = exp2(floor(l)) * .01;
-  float x = c / sp, w = (1. - tone) * .5, a = .5 * t * px / sp + .02;
-  float de = abs(fract(x * .5 + .5) - .5) * 2., od = abs(fract(x * .5) - .5) * 2.;
-  float we = w * (1. + fr), wo = w * (1. - fr);
-  return max((1. - smoothstep(we - a, we + a, de)) * step(.001, we), (1. - smoothstep(wo - a, wo + a, od)) * step(.001, wo));
-}
-
 const vec3 EXIT = vec3(1., .95, .78);
 
 vec3 ramp(float v, vec3 a, vec3 b, vec3 c, vec3 d, vec3 e){
@@ -293,7 +280,7 @@ vec4 dab(vec2 c, float t, float len){
   return mix(dab1(c * k / sc), dab1(c * k / (2. * sc) + 5.), smoothstep(.6, 1., fract(l)));
 }
 
-// 1 Tidewater, painted: an oil nocturne. Dabs fixed to the stone, values in six steps whose borders are the dabs, cold ramp, warm only at a flame
+// Tidewater, painted: an oil nocturne. Dabs fixed to the stone, values in six steps whose borders are the dabs, cold ramp, warm only at a flame
 const vec3 TK = vec3(.012, .013, .022), TP = vec3(.025, .055, .09), TV = vec3(.09, .19, .2), TB = vec3(.47, .56, .47), TW = vec3(.95, .92, .74), TO = vec3(1., .56, .14);
 vec3 tideSky(vec4 k, vec4 d){
   float v = steps(k.x * .95 + (d.x - .5) * .14, 7.);
@@ -340,127 +327,6 @@ vec3 tide(S s, vec2 fc){
   col = mix(col, kata * .35, .35 * (1. - exp(-s.gk * .6)));
   // linen under the paint
   return col * (.95 + .07 * sin(fc.x * 2.1) * sin(fc.y * 2.1)) + (hash(fc) - .5) * .02;
-}
-
-// 2 Burin, engraved: black line on cream paper, light is the paper left alone; stone is cut in black line, glass is black cut with white; two inks read w
-vec3 burin(S s, vec2 fc){
-  vec3 paper = vec3(.90, .86, .74) * (.95 + .07 * noise(vec3(fc * .35, 1.))), ink = vec3(.05, .045, .05);
-  vec3 ana = vec3(.80, .17, .08), kata = vec3(.12, .36, .70);
-  float k = 0., ka = 0., kk = 0., T;
-  if (s.kind == 0) {
-    // the sky: one line family along the arms, a second across them in the dark; a tint block under it
-    T = 1. - clamp(s.sk.x * 1.05, 0., 1.);
-    k = hatch(s.sk.z * .0955, 1. - .8 * T, 1.);
-    k = max(k, hatch(log(s.sk.w + .04) * .12 + s.sk.z * .03, 1. - .85 * smoothstep(.55, 1., T), 1.));
-    k *= 1. - smoothstep(.0, .3, s.sk.y);
-    paper = mix(paper, vec3(.74, .82, .76), .55);
-  } else if (s.kind == 1) {
-    float lit = s.cold + .9 * s.warm;
-    if (s.flame > .5) k = 0.;
-    else if (s.fl) {
-      T = s.rk > .5 ? .95 - .5 * smoothstep(2., 14., s.rt) : 1. - clamp(s.rs.x, 0., 1.) * .9;
-      T = clamp(T - .12 * s.rg - exp(-s.rf * 9.) - .5 * s.warm, 0., 1.);
-      k = hatch((s.p.z + s.p.w) * 2., 1. - .85 * T, s.t);
-      k = max(k, hatch(s.p.x * 1.2 + s.p.z * .5, 1. - .8 * smoothstep(.6, 1., T), s.t));
-      k *= 1. - s.grout;
-      ka = s.grout * s.ca * .8 * smoothstep(8., 3., s.t); kk = s.grout * s.ck * .8 * smoothstep(8., 3., s.t);
-    } else {
-      float alb = mix(.55 + .4 * s.tone, .06, s.gl) * (1. - .6 * s.rec);
-      T = 1. - pow(clamp(lit * alb * mix(.3, 1., s.ao), 0., 1.), .55);
-      k = hatch(s.tc * 2., 1. - .85 * smoothstep(.1, .8, T), s.t);
-      k = max(k, hatch(s.p.y * 2. + 1.1 * s.tc, 1. - .85 * smoothstep(.5, .95, T), s.t));
-      k = max(k, smoothstep(.93, .98, T));
-      float wl = max(hatch(s.p.y * .7 + s.tc * .7, 1. - .5 * clamp(lit * 1.5, 0., 1.), s.t) * step(.9, s.fac), .6 * s.fe * clamp(lit * 3., 0., 1.));
-      k = mix(k, 1. - wl, s.gl);
-      k = max(k, max(.8 * s.joint * (1. - s.gl), .9 * s.tr));
-      k *= 1. - s.tally;
-      k = max(k, s.strata);
-      ka = s.ca * hatch(s.tc + s.p.w, .86, s.t);
-      kk = s.ck * hatch(s.tc + s.p.w + .5 * s.p.y, .86, s.t);
-    }
-    k = max(k, max(1. - smoothstep(.004, .009, s.edge), .7 * smoothstep(.5, .9, s.crease)));
-    // far things fade to blank paper
-    k *= (1. - .85 * s.hz) * (1. - s.exitl);
-  } else {
-    // black glass: a solid of ink, a white rim, one white light; the cut faces ringed in the inks of w
-    float wh = max(1. - smoothstep(.14, .24, s.facing), step(.2, s.spec));
-    if (s.bk == ${VITAL}) wh = max(wh, hatch(s.p.y * 3., 1. - min(s.beat, 1.), s.t));
-    wh = max(max(wh, smoothstep(0., .2, s.eye)), max(s.fx * hatch(s.p.y * 2. + s.p.x + s.p.z, .45, s.t), s.ex * (1. - s.cut)));
-    k = max((1. - wh) * (1. - s.cut), s.ex * s.cut);
-    ka = s.cs > 0. ? s.cut * step(.42, s.rings) : 0.;
-    kk = s.cs > 0. ? 0. : s.cut * step(.42, s.rings);
-  }
-  // light in the air: the lines stop
-  if (s.kind != 2) k *= 1. - clamp(.07 * s.glow + 3. * s.core + exp(-s.fmin * 14.) + .15 * s.eyeg + .2 * s.hg, 0., 1.);
-  vec3 col = mix(paper, ink, clamp(k, 0., 1.));
-  col = mix(col, ana, ka * .95);
-  col = mix(col, kata, kk * .95);
-  float st = hash(floor(fc * .5) + floor(uTime * 8.));
-  col = mix(col, ana, step(st + .02, .3 * (1. - exp(-s.ga * .6))));
-  col = mix(col, kata, step(st + .02, .3 * (1. - exp(-s.gk * .6))));
-  return col;
-}
-
-// a halftone screen at angle a: its threshold, 0..1
-float screen(vec2 fc, float a){
-  vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * fc * (3.14159 / max(3., uRes.y / 150.));
-  return .5 + .24 * (cos(q.x) + cos(q.y));
-}
-
-// 3 Eclipse, graphic: a print in five flat inks. Light falls in three levels with a dot screen between; glass is black and bone only; a keyline holds every shape
-vec3 eclipse(S s, vec2 fc){
-  vec3 K = vec3(.022, .026, .04), P = vec3(.04, .22, .29), B = vec3(.94, .89, .76), C = vec3(1., .33, .2), I = vec3(.45, .92, .85);
-  float h = screen(fc, .26), L = 0., line = 0.;
-  vec3 col;
-  bool glass = false;
-  if (s.kind == 0) L = s.sk.x * .9 + s.sk.y;
-  else if (s.kind == 1) {
-    if (s.fl) {
-      L = s.rk > .5 ? .04 + .3 * smoothstep(2., 14., s.rt) : s.rs.x * .9 + s.rs.y;
-      L += .1 * s.rg + .1 * s.cold;
-      // the mirror is cut by short level bars
-      float bar = step(.86, tri(s.p.z * 2.5 + .3 * s.p.w)) * step(.55, hash(vec2(floor(s.p.x * 1.5 + floor(s.p.z * 2.5) * .37), floor(s.p.z * 2.5))));
-      L = mix(L, L < .3 ? .32 : .1, bar * step(s.t, 9.));
-    } else {
-      float lit = s.cold + .9 * s.warm, alb = (.55 + .4 * s.tone) * (1. - .6 * s.rec);
-      glass = s.gl > .5;
-      L = glass ? step(.62, s.fac * (.4 + lit)) : pow(clamp(lit * alb * mix(.3, 1., s.ao), 0., 1.), .6);
-      line = max(max(1. - smoothstep(.006, .012, s.edge), step(.6, s.crease)), max(s.tr, glass ? s.fe * .0 : s.joint * step(s.t, 7.)));
-    }
-    L = mix(L, .3, s.hz * .9);
-  }
-  col = mix(K, P, step(h, smoothstep(.07, .19, L)));
-  col = mix(col, B, step(h, smoothstep(.42, .62, L)));
-  if (glass) col = mix(col, mix(K, B, L), 1. - s.hz);
-  if (s.kind == 1) {
-    col = mix(col, K, line);
-    if (s.flame > .5) col = C;
-    col = mix(col, C, step(h + .08, s.warm * .7) * (s.fl ? .0 : 1.));
-    col = mix(col, B, s.tally);
-    col = mix(col, K, s.strata);
-    float cue = s.fl ? s.grout * step(s.t, 7.) * step(.5, tri((s.p.x + s.p.z) * 3.)) : max(max(s.joint, s.fe), step(h, .12));
-    col = mix(col, C, cue * s.ca);
-    col = mix(col, I, cue * s.ck);
-    col = mix(col, B, step(.3, s.exitl));
-  } else if (s.kind == 2) {
-    // black glass: black with a bone keyline; the cuts are flat ink, ringed
-    vec3 em = s.cs > 0. ? C : I;
-    col = mix(K, B, max(1. - smoothstep(.2, .22, s.facing), step(.2, s.spec)));
-    col = mix(col, P, s.fx * (1. - step(.2, s.spec)));
-    col = mix(col, mix(K, em, step(.42, s.rings)), s.cut);
-    col = mix(col, mix(B, K, s.cut), s.ex);
-    if (s.bk == ${VITAL}) col = mix(col, C, step(h, .2 + s.beat));
-    col = mix(col, I, smoothstep(0., .2, s.eye));
-  }
-  // lights in the air: discs and dots
-  col = mix(col, P, step(h + .05, .1 * s.glow) * step(dot(col, vec3(1.)), .2));
-  col = mix(col, B, step(.5, 3. * s.core));
-  col = mix(col, C, step(h * .8 + .12, exp(-s.fmin * 14.)));
-  col = mix(col, I, step(h + .1, .3 * s.eyeg));
-  col = mix(col, C, step(h + .1, .4 * s.hg));
-  col = mix(col, C, step(h, .5 * (1. - exp(-s.ga * .6))));
-  col = mix(col, I, step(h, .5 * (1. - exp(-s.gk * .6))));
-  return col * (.93 + .1 * noise(vec3(fc * .7, 2.)));
 }
 
 void main(){
@@ -674,15 +540,7 @@ void main(){
   }
   vec3 col;
   float out_ = clamp(uOut * .5, 0., 1.), vig = dot(uv, uv) * .25;
-  if (uLook == 0) {
-    col = tide(s, fc) * (1. - (.3 + .5 * uNear) * vig);
-    col = mix(col * (1. - uFade), EXIT, out_);
-  } else if (uLook == 1) {
-    col = burin(s, fc) * (1. - .12 * vig);
-    col = mix(mix(col, vec3(.05), uFade), vec3(.93, .9, .8), out_);
-  } else {
-    col = eclipse(s, fc);
-    col = mix(mix(col, vec3(.022, .026, .04), step(screen(fc, .26), uFade)), vec3(.94, .89, .76), out_);
-  }
+  col = tide(s, fc) * (1. - (.3 + .5 * uNear) * vig);
+  col = mix(col * (1. - uFade), EXIT, out_);
   o = vec4(col, 1.);
 }`;

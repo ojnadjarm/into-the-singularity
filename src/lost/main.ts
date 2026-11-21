@@ -1,36 +1,26 @@
-/** The pilot's loop and page: input -> game -> renderer and sound; the room's line, the looks, the legend. */
+/** The pilot's loop and page: input -> game -> renderer and sound; the room's line, the legend. */
 import { Input } from '../input.ts';
 import { Sound } from '../sound.ts';
 import { Game, idle, type Frame } from './game.ts';
 import { ROOMS } from './level.ts';
 import { LostRenderer } from './render.ts';
-import { LOOKS } from './shader.ts';
 import { Score } from './score.ts';
 import { PATHS } from './bot.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
 const manual = q.has('manual');
-const LOOK_KEY = 'fourd.lost.look';
 
 const canvas = $<HTMLCanvasElement>('view');
 const game = new Game(Math.max(0, Math.min(ROOMS.length - 1, Number(q.get('room') ?? 0))));
 const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined);
 const input = new Input(canvas, null);
 const sound = new Sound<Frame>($('mute'), $('volume'), manual, new Score());
-let look = 0;
 let awake = manual;
 document.body.classList.toggle('manual', manual);
 document.body.classList.toggle('asleep', !awake);
 /** What he has done once: the legend stops asking for it. */
 const did = { look: false, walk: false, slide: false, turn: false };
-
-function setLook(i: number): void {
-  look = Math.max(0, Math.min(LOOKS.length - 1, i));
-  document.body.dataset.look = String(look + 1);
-  document.querySelectorAll<HTMLButtonElement>('#looks button').forEach((b, k) => b.setAttribute('aria-pressed', String(k === look)));
-  try { localStorage.setItem(LOOK_KEY, String(look)); } catch { /* private mode */ }
-}
 
 let shown = '';
 /** The room's one line and the legend; words are rewritten only when they change. */
@@ -70,19 +60,11 @@ function frame(dt: number): void {
   did.turn ||= game.cam.lift > 0.5;
   game.step(i, dt);
   const fr = game.frame();
-  renderer.paint(fr, look);
+  renderer.paint(fr);
   sound.update(fr, fr.out > 0, dt);
   hud(fr);
 }
 
-document.querySelectorAll<HTMLButtonElement>('#looks button').forEach((b, k) => {
-  b.textContent = LOOKS[k];
-  b.addEventListener('click', () => { setLook(k); b.blur(); });
-});
-addEventListener('keydown', (e) => {
-  const k = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
-  if (k >= 0) setLook(k);
-});
 // touch: hold to slide along w, hold to turn
 for (const [id, code] of [['kata', 'KeyQ'], ['ana', 'KeyE'], ['turn', 'KeyR']] as const) {
   const b = $(id);
@@ -93,8 +75,6 @@ $('again').addEventListener('click', () => { game.place(0); sound.cue('tick'); }
 addEventListener('pointerdown', () => { awake = true; }, { once: true });
 addEventListener('keydown', () => { awake = true; }, { once: true });
 document.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) sound.cue('tick'); });
-
-setLook(Number(q.get('look') ?? (manual ? 1 : Number(localStorage.getItem(LOOK_KEY) ?? 0) + 1)) - 1);
 
 if (manual) {
   frame(0);
@@ -110,4 +90,4 @@ if (manual) {
   requestAnimationFrame(loop);
 }
 
-Object.assign(window, { lost: { game, input, renderer, sound, setLook, frame, did, PATHS } });
+Object.assign(window, { lost: { game, input, renderer, sound, frame, did, PATHS } });

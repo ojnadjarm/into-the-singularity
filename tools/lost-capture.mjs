@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir> [look]`, `turn <dir> [look]`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `fps [scale]`, `bench [scale]`, `load` (fails on a blocked page).
+// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `fps [scale]`, `bench [scale]`, `load` (fails on a blocked page).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -34,11 +34,10 @@ async function open(w, h, query) {
   return page;
 }
 
-// n frames on a virtual clock with keys held; `set` first: look, room, pres (w offset from him), swing of the look
+// n frames on a virtual clock with keys held; `set` first: room, pres (w offset from him), swing of the look
 const run = (page, o) => page.evaluate(({ n = 1, keys = [], yaw = 0, pitch = 0, dt = 1 / 30, set = {} }) => {
   const L = window.lost, g = L.game;
   if (set.room !== undefined) g.place(set.room);
-  if (set.look !== undefined) L.setLook(set.look);
   if (set.swing !== undefined) g.swing = set.swing;
   if (set.pos) [g.cam.pos[0], g.cam.pos[2], g.cam.pos[3]] = set.pos;
   if (set.pres !== undefined) { g.pres[3] = g.cam.pos[3] + set.pres; g.pres[2] = set.presZ ?? g.pres[2]; }
@@ -80,11 +79,11 @@ const view = async (page, name) => { for (const o of VIEWS[name]) await run(page
 
 if (mode === 'peek') {
   const names = process.argv[4] ? process.argv[4].split(',') : Object.keys(VIEWS);
-  for (const name of names) for (const look of [0, 1, 2]) {
+  for (const name of names) {
     const page = await open(960, 540, '?manual&scale=1');
-    await run(page, { set: { look, did: true } });
+    await run(page, { set: { did: true } });
     await view(page, name);
-    await page.screenshot({ path: join(out, `${name}-${look + 1}.jpg`), quality: 80 });
+    await page.screenshot({ path: join(out, `${name}.jpg`), quality: 80 });
     await page.close();
   }
 }
@@ -94,56 +93,45 @@ if (mode === 'shots') {
   for (const [i, [w, h]] of sizes.entries()) {
     // one frame of the hall at full size is too much for this GPU: render as the page does when it plays
     const page = await open(w, h, `?manual&scale=${Math.min(1, 960 / w)}`);
-    await run(page, { set: { look: i % 3, did: i > 1 } });
+    await run(page, { set: { did: i > 1 } });
     await view(page, ['cell', 'fold', 'gallery', 'past', 'turned'][i]);
     const m = await page.evaluate(() => {
       const r = (id) => document.getElementById(id).getBoundingClientRect();
-      const inside = ['looks', 'foot', 'say', 'keys', 'sound'].every((id) => r(id).left >= -0.5 && r(id).right <= innerWidth + 0.5
+      const inside = ['foot', 'say', 'keys', 'sound'].every((id) => r(id).left >= -0.5 && r(id).right <= innerWidth + 0.5
         && r(id).top >= -0.5 && r(id).bottom <= innerHeight + 0.5);
       return {
         scroll: document.scrollingElement.scrollWidth - innerWidth,
         footL: r('foot').left, footR: innerWidth - r('foot').right, bottom: innerHeight - r('foot').bottom,
-        looksL: r('looks').left, looksR: innerWidth - r('looks').right, top: r('looks').top,
         sayL: r('say').left, sayR: innerWidth - r('say').right,
-        inside, overlap: r('looks').bottom + 16 > r('foot').top,
+        inside,
       };
     });
     console.log(w, JSON.stringify(m));
     const sym = (a, b) => Math.abs(a - b) <= 1;
-    if (m.scroll > 0 || !sym(m.footL, m.footR) || !sym(m.looksL, m.looksR) || !sym(m.sayL, m.sayR)
-      || !sym(m.footL, m.bottom) || !sym(m.footL, m.top) || !m.inside || m.overlap) { console.error('layout fails at', w); process.exitCode = 1; }
+    if (m.scroll > 0 || !sym(m.footL, m.footR) || !sym(m.sayL, m.sayR)
+      || !sym(m.footL, m.bottom) || !m.inside) { console.error('layout fails at', w); process.exitCode = 1; }
     await page.screenshot({ path: join(out, `${w}.png`) });
-    await page.close();
-  }
-  // the same view in each look
-  for (const look of [0, 1, 2]) {
-    const page = await open(1920, 1080, '?manual&scale=0.5');
-    await run(page, { set: { look, did: true } });
-    await view(page, 'limbs');
-    await page.screenshot({ path: join(out, `look-${look + 1}.png`) });
     await page.close();
   }
 }
 
 if (mode === 'evidence') {
-  // the same view, w and steps in each look: `evidence <dir> <prefix> [view]`
-  for (const look of [0, 1, 2]) {
-    const page = await open(1366, 768, '?manual&scale=1');
-    await run(page, { set: { look, did: true } });
-    await view(page, process.argv[5] ?? 'body');
-    await page.screenshot({ path: join(out, `${process.argv[4] ?? 'after'}-${look + 1}.png`) });
-    await page.close();
-  }
+  // one view, w and steps: `evidence <dir> <prefix> [view]`
+  const page = await open(1366, 768, '?manual&scale=1');
+  await run(page, { set: { did: true } });
+  await view(page, process.argv[5] ?? 'body');
+  await page.screenshot({ path: join(out, `${process.argv[4] ?? 'after'}.png`) });
+  await page.close();
 }
 
 if (mode === 'fps') {
   // the hall is measured once the creature stands in his slice, seen from the gallery
-  for (const [look, room] of [[0, 0], [0, 3], [1, 3], [2, 3]]) {
-    const page = await open(1366, 768, `?fps&look=${look + 1}&room=${room}${process.argv[3] ? `&scale=${process.argv[3]}` : ''}`);
+  for (const room of [0, 3]) {
+    const page = await open(1366, 768, `?fps&room=${room}${process.argv[3] ? `&scale=${process.argv[3]}` : ''}`);
     await page.mouse.click(600, 300);
     if (room === 3) { await page.keyboard.down('KeyA'); await page.waitForTimeout(600); await page.keyboard.up('KeyA'); }
     await page.waitForTimeout(room === 3 ? 14000 : 8000);
-    console.log(`look ${look + 1} room ${room}:`, await page.evaluate(() => {
+    console.log(`room ${room}:`, await page.evaluate(() => {
       const r = window.lost.renderer, c = document.getElementById('view');
       return `${r.fps.toFixed(0)} fps at scale ${r.scale.toFixed(2)} (${c.width}x${c.height})`;
     }), await page.evaluate(() => {
@@ -155,7 +143,7 @@ if (mode === 'fps') {
 }
 
 if (mode === 'live') {
-  // the real page on the real clock: wake, slide, walk on, switch looks, mute; nothing plays (--mute-audio)
+  // the real page on the real clock: wake, slide, walk on, mute; nothing plays (--mute-audio)
   const page = await open(1366, 768, '');
   const state = () => page.evaluate(async () => {
     const L = window.lost, s = L.sound;
@@ -169,7 +157,7 @@ if (mode === 'live') {
       s.gain.disconnect(tap);
       level = `${s.ctx.state} peak ${(20 * Math.log10(buf.reduce((a, x) => Math.max(a, Math.abs(x)), 0) + 1e-9)).toFixed(1)} dBFS`;
     }
-    return `room ${L.game.room}, asleep ${document.body.classList.contains('asleep')}, ask "${document.body.dataset.ask}", look ${document.body.dataset.look}, sound ${level}`;
+    return `room ${L.game.room}, asleep ${document.body.classList.contains('asleep')}, ask "${document.body.dataset.ask}", sound ${level}`;
   });
   const hold = async (key, ms) => { await page.keyboard.down(key); await page.waitForTimeout(ms); await page.keyboard.up(key); };
   console.log('before a gesture:', await state());
@@ -178,10 +166,8 @@ if (mode === 'live') {
   await hold('KeyE', 1500);
   await hold('KeyW', 4200);
   console.log('after E then W:', await state());
-  await page.keyboard.press('Digit3');
-  await page.click('#looks button:nth-child(2)');
   await page.keyboard.press('KeyM');
-  console.log('look 2 by button, muted by M:', await state());
+  console.log('muted by M:', await state());
 }
 
 if (mode === 'load') {
@@ -216,7 +202,7 @@ if (mode === 'bench') {
     }
     return best.toFixed(1) + ` ms, parts ${L.game.frame().bones.parts}, bones ${L.game.frame().bones.n}, haze ${L.game.frame().bones.hn}`;
   });
-  await run(page, { set: { look: 0, did: true } });
+  await run(page, { set: { did: true } });
   await view(page, 'cell'); console.log('cell', await time());
   await run(page, { set: { room: 3 }, n: 18, keys: ['KeyA'] }); await run(page, { n: 24, keys: ['KeyS'] }); await run(page, { n: 1, set: { pres: 5 } });
   console.log('hall, creature far', await time());
@@ -229,8 +215,8 @@ if (mode === 'bench') {
 const SLICES = [-0.3, 0, 0.2, 0.35, 0.5, 0.7, 1, 1.25];
 if (mode === 'slices' || mode === 'turn') {
   const page = await open(960, 540, '?manual&scale=1');
-  await page.addStyleTag({ content: '#looks, #foot { visibility: hidden }' });
-  await run(page, { set: { look: Number(process.argv[4] ?? 1) - 1, did: true } });
+  await page.addStyleTag({ content: '#foot { visibility: hidden }' });
+  await run(page, { set: { did: true } });
   await run(page, { set: { room: 3 }, n: 17, keys: ['KeyA'] });
   await run(page, { n: 10, keys: ['KeyS'] });
   await run(page, { n: 420 });
@@ -254,31 +240,28 @@ if (mode === 'video') {
   const path = async (moves) => { for (const [secs, hold] of moves) await rec(Math.round(secs * 30), { keys: held(hold) }); };
   const state = () => page.evaluate(() => { const g = window.lost.game; return { met: g.creature.met, caught: g.caught, w: g.cam.pos[3], room: g.room }; });
   // the cell, painted: the torn vault, and the sky as he slides along w
-  await rec(45, { set: { room: 0, look: 0, did: true } });
+  await rec(45, { set: { room: 0, did: true } });
   await rec(24, { pitch: -1.5 });
   await rec(50);
   await rec(42, { keys: ['KeyE'] });
   await rec(30);
   await rec(24, { pitch: 1.5 });
   await path([paths[0][1]]);
-  // the fold, engraved: the slice turns
-  await rec(20, { set: { room: 1, look: 1 } });
+  // the fold: the slice turns
+  await rec(20, { set: { room: 1 } });
   await path(paths[1]);
-  // two rooms, graphic
-  await rec(20, { set: { room: 2, look: 2 } });
+  // two rooms
+  await rec(20, { set: { room: 2 } });
   await path(paths[2]);
-  // the hall from the gallery: it comes; turned through w in each treatment the pieces are one animal
-  await rec(18, { set: { room: 3, look: 0 }, keys: ['KeyA'] });
+  // the hall from the gallery: it comes; turned through w the pieces are one animal
+  await rec(18, { set: { room: 3 }, keys: ['KeyA'] });
   await rec(24, { keys: ['KeyS'] });
   await rec(6, { pitch: 0.5 });
   await rec(300);
-  for (const look of [0, 1, 2]) {
-    await rec(look ? 20 : 1, { set: { look } });
-    await rec(90, { keys: ['KeyR'] });
-    await rec(40);
-  }
+  await rec(90, { keys: ['KeyR'] });
+  await rec(40);
   // the sky over the hall: a slide, then a turn
-  await rec(26, { set: { look: 0 }, pitch: -1.5 });
+  await rec(26, { pitch: -1.5 });
   await rec(36, { keys: ['KeyQ'] });
   await rec(36, { keys: ['KeyE'] });
   await rec(80, { keys: ['KeyR'] });
@@ -309,7 +292,7 @@ if (mode === 'steps') {
   };
   const ws = [];
   const w = async (step) => ws.push(`${step} ${(await page.evaluate(() => window.lost.game.cam.pos[3])).toFixed(2)}`);
-  await rec(45, 'start', { set: { room: 1, look: 1, did: true } });
+  await rec(45, 'start', { set: { room: 1, did: true } });
   await w('start');
   await rec(36, 'walk: S', { keys: ['KeyS'] });
   await rec(36, 'walk: W', { keys: ['KeyW'] });

@@ -12,7 +12,7 @@ const FAR = 11;
 export class LostRenderer extends Renderer {
   constructor(canvas: HTMLCanvasElement, fixedScale?: number) { super(canvas, fixedScale, FRAG, UNIFORMS); }
 
-  paint(fr: Frame, look: number): void {
+  paint(fr: Frame): void {
     if (!this.ready()) return;
     const { gl, loc } = this;
     this.resize();
@@ -24,7 +24,6 @@ export class LostRenderer extends Renderer {
     gl.uniform1f(loc.uFade, fr.fade);
     gl.uniform1f(loc.uOut, fr.out);
     gl.uniform1f(loc.uNear, fr.near);
-    gl.uniform1i(loc.uLook, look);
     gl.uniform4fv(loc.uPos, fr.pos);
     gl.uniform4fv(loc.uR, fr.r);
     gl.uniform4fv(loc.uU, fr.u);

@@ -51,7 +51,7 @@ Data flow, each frame: `Input` -> `Camera` (yaw, lift, move) -> `world.collide/a
 | one-shots (`EVENTS`) | state changes | `enter` `leave` (a body crosses), `open` (wall gone), `inside`, `meet` (the two sheets), `done`, `act`, `step`/`slide`, `tick` |
 
 ## The pilot: Lost in the 4th Dimension (T1785)
-A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of five rooms, a 4D creature, three treatments.
+A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of five rooms, a 4D creature, one treatment (Tidewater).
 - Survey, movement: Miegakure swaps one seen axis with the fourth at a button and walks (ten Bosch: moving along an
   unseen axis hits walls you cannot see, so turn first); 4D Miner turns the view through w with the wheel and gives a
   compass; 4D Toys only shows slices. 4D Golf was not confirmed by the search (from memory: a free turn of the slice).
@@ -67,10 +67,10 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
 | `src/lost/creature.ts` | the creature: 4D skeleton, gait, hunt (`Creature.step`), `sdCreature`, its senses (`walled`), `REACH`, `presGain` |
 | `src/lost/game.ts` | rules, no DOM: `Intent` -> `Game.step` (walk, slide, held look, rooms, the hunt, gentle fail) -> `Frame` |
 | `src/lost/bot.ts` | one scripted path per room: the tests walk it, the capture films it |
-| `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), the sky, cues, the three treatments |
+| `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), the sky, cues, the Tidewater treatment |
 | `src/lost/render.ts` `score.ts` `main.ts` | the shared `Renderer`, `Synth` and `Sound` with the pilot's shader, sound mapping and page |
 
-Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `LostRenderer.paint(frame, look)` and
+Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `LostRenderer.paint(frame)` and
 `Score.step(frame)` -> `Synth`. Player 4D state: `Camera` (position, frame R F A, turn 0..1). Slice: rays
 `pos + t (x R' + y U + z F)`, hidden axis `A'`.
 
@@ -166,17 +166,16 @@ Sources: `~/agent-work/research/2026-11-21/T1799/refs.md`. The three T1791 looks
   rooms a tomb chest, a weeper and two candles a bay, a pierced gallery parapet; blind tracery painted on the wall.
 - Cost: rooms are culled by their bounds before their boxes are read; far from a wall the furniture is skipped.
 
-Treatments (keys 1 2 3, `LOOKS`). One is a GLSL function of the hit `S` and a CSS block under `body[data-look]`.
+Treatment (T1804, owner: "100% Tidewater"; the other two and the switch are gone): `tide`, a GLSL function of the hit `S`,
+and the CSS `:root` block.
 | Treatment | Edge, stroke | Palette, light | Type |
 |---|---|---|---|
 | Tidewater, painted | dabs anchored on the stone, sized by distance; no line | stepped cold values of the sky, warm only at flames | IM Fell italic |
-| Burin, engraved | black line on paper, laid along the form, crossed in the dark; glass is solid black | tone is line width; red and blue ink for w | IM Fell small caps, plate numbers |
-| Eclipse, graphic (boldest) | keylines, flat shapes, a halftone screen | five inks: black, paper, blue, cyan, red | Fraktur titles |
 
 ```bash
-node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> [view] | slices <dir> [look] | turn <dir> [look] | video <dir> | fps [scale] | bench [scale] | live | steps <dir>
+node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> [view] | slices <dir> | turn <dir> | video <dir> | fps [scale] | bench [scale] | live | steps <dir>
 ```
-Query flags: `?room=0..4`, `?look=1..3`, `?fps`, `?scale=`, `?manual` (frames driven by `lost.frame(dt)`).
+Query flags: `?room=0..4`, `?fps`, `?scale=`, `?manual` (frames driven by `lost.frame(dt)`).
 
 ## Run
 ```bash
