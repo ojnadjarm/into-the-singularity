@@ -8,7 +8,7 @@ const v = (a: number[]): string => `vec4(${a.map(f).join(', ')})`;
 /** Gas jets the shader lights at once: the nearest to him. */
 export const LIT = 4;
 
-export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uSide', 'uLamp', 'uLampK'];
+export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uSide', 'uLamp', 'uLampK', 'uGhost', 'uGhostK', 'uGhostPx'];
 
 /** One box of air: walls, one pointed arch per spanned axis, floor and cap, ribs; `full` also keeps the distance to its walls (dv) and to its long walls (gx). */
 const boxSrc = (full: boolean) => (b: Box): string => {
@@ -34,6 +34,71 @@ const N = BONES.length;
 /** A bone's bound is widened by this much a unit of distance, so the rays that pass just outside it still draw its silhouette. */
 const EDGE = 0.013;
 
+/** The level's air as a distance field: the boxes under their vaults, the shell torn open above. */
+const AIR = `// distance out of the nearest rib's slab: ribs sit on odd z and odd w
+float ribs(vec4 p){ return min(abs(mod(p.z, 2.) - 1.), abs(mod(p.w, 2.) - 1.)) - ${f(RIB_W)}; }
+
+float tri(float x){ return abs(fract(x) - .5) * 2.; }
+// over its hall (1) the vault is all but gone
+float hallK(vec4 p){ return smoothstep(-3., -3.8, p.x) * smoothstep(27.5, 26.5, p.z); }
+float tearY(vec4 p){ return 5.3 + .3 * hallK(p); }
+// positive where the shell is torn away: a 4D field, more gone higher up
+float hole(vec4 p, float yt){
+  float a = tri(p.x * .23 + p.z * .31 + p.w * .41 + .35 * tri(p.z * .37 - p.y * .29 + p.w * .13));
+  float b = tri(p.x * .41 - p.z * .19 + p.y * .27 - p.w * .33 + .2);
+  return (a + b - 1. + .14 * tri(p.x * 1.7 + p.y * 1.3 + p.z * 2.1 + p.w * .9) + (.22 + .3 * hallK(p)) * (p.y - yt)) * .25;
+}
+
+// depth into the air (positive) or the rock: the level's boxes, each under its pointed vault, the shell torn open above
+float air(vec4 p){
+  float d = -1e5, far = 1e5, rs = ribs(p), u, v, k; vec4 q;
+${roomsSrc(false)}
+  float yt = tearY(p);
+  return p.y > yt - .3 ? max(d, min(max(-${f(TORN)} - d, min(hole(p, yt), rs)), p.y - yt)) : d;
+}
+
+`;
+/** A bone's shard entered exactly along a ray (its five faces, its kink): the same solid as `bone`. */
+const SHARD = `const vec2 P0 = vec2(${POLY[0].map(f).join(', ')}), P1 = vec2(${POLY[1].map(f).join(', ')}), P2 = vec2(${POLY[2].map(f).join(', ')}), P3 = vec2(${POLY[3].map(f).join(', ')}), P4 = vec2(${POLY[4].map(f).join(', ')});
+// one face of a shard along the ray, f.x + f.y t <= 0: it narrows the span iv of t inside
+void cut(vec2 f, inout vec2 iv){
+  float t = -f.x / f.y;
+  if (f.y > 0.) iv.y = min(iv.y, t); else if (f.y < 0.) iv.x = max(iv.x, t); else if (f.x > 0.) iv.y = -1.;
+}
+// one convex piece of a shard: its section radius r and hidden half-width ry, linear in h (each a value at t = 0 and a slope), y its offset along the creature's hidden side; h from lo to hi
+float piece(vec2 C[5], vec2 H, vec2 S, vec2 Y, vec2 R, vec2 RY, float lo, float hi, float tmax){
+  vec2 iv = vec2(.02, tmax);
+  cut(vec2(lo, 0.) - H, iv); cut(H - vec2(hi, 0.), iv);
+  for (int j = 0; j < 5; j++) cut(C[j] - ${f(FACE)} * R, iv);
+  cut(Y - RY, iv); cut(-Y - RY, iv);
+  cut(S - ${f(CAP)} * RY, iv); cut(-S - ${f(CAP)} * RY, iv);
+  return iv.x < iv.y ? iv.x : 1e5;
+}
+// bone k along the ray from ro: a prism round all of it (its five faces at its largest radius, its span along h and its own hidden side) widened by m a unit of t,
+// then, when the ray passes that and could come nearer than tmax, where it first enters the bone, exactly: its point, the shaft to its kink, the shaft from it, the point beyond.
+// The same solid as bone(). x: entry (1e5 none), y: 1 when the ray passes the prism
+vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
+  vec4 e = uBe[k], pr = uBp[k], q = uBq[k];
+  vec2 H = vec2(dot(w0, e), dot(rd, e)), S = vec2(dot(w0, uBs[k]), dot(rd, uBs[k]));
+  vec2 U = vec2(dot(w0, uBu[k]), dot(rd, uBu[k])), V = vec2(dot(w0, uBv[k]), dot(rd, uBv[k]));
+  vec2 C[5] = vec2[5](P0.x * U + P0.y * V, P1.x * U + P1.y * V, P2.x * U + P2.y * V, P3.x * U + P3.y * V, P4.x * U + P4.y * V);
+  vec2 rm = vec2(max(max(pr.x, pr.y), pr.z), -m), iv = vec2(.02, 1e5);
+  cut(vec2(-q.y, 0.) - H, iv); cut(H - vec2(1. + q.z, 0.), iv);
+  cut(S - ${f(CAP)} * rm, iv); cut(-S - ${f(CAP)} * rm, iv);
+  for (int j = 0; j < 5; j++) cut(C[j] - ${f(FACE)} * rm, iv);
+  if (iv.x >= iv.y) return vec2(1e5, 0.);
+  if (iv.x >= tmax) return vec2(1e5, 1.);
+  vec2 Y = vec2(dot(w0, uSide), dot(rd, uSide)), Yh = Y - q.w * H;
+  float s1 = (pr.z - pr.x) / q.x, s2 = (pr.y - pr.z) / (1. - q.x), t;
+  vec2 R1 = vec2(pr.x, 0.) + s1 * H, R2 = vec2(pr.z - q.x * s2, 0.) + s2 * H;
+  t = piece(C, H, S, Y, vec2(pr.x, 0.) + pr.x / q.y * H, vec2(pr.x, 0.), -1e5, 0., tmax);
+  t = min(t, piece(C, H, S, Yh, R1, R1, 0., q.x, min(t, tmax)));
+  t = min(t, piece(C, H, S, Yh, R2, R2, q.x, 1., min(t, tmax)));
+  return vec2(min(t, piece(C, H, S, Y - vec2(q.w, 0.), vec2(pr.y * (1. + 1. / q.z), 0.) - pr.y / q.z * H, vec2(pr.y, 0.), 1., 1e5, min(t, tmax))), 1.);
+}
+
+`;
+
 export const FRAG = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
@@ -41,6 +106,10 @@ uniform float uTime, uFade, uOut, uNear;
 uniform vec4 uPos, uR, uU, uF, uA, uGaze, uSide;
 uniform vec4 uLamp[${LIT}], uHead, uHeart, uHz;
 uniform float uLampK[${LIT}], uHzR;
+// the ghost slices: their depths (see GHOST_FRAG), their strength, one of their texels
+uniform sampler2D uGhost;
+uniform float uGhostK;
+uniform vec2 uGhostPx;
 // what his slice can hold of the creature: uN bones (start, axis over length, hidden side, section u v, then ra rb its kink's radius id, then kink, points over length, rise along its side), part by part, a sphere and a run of bones each
 uniform int uParts, uN;
 uniform ivec2 uRange[${PARTS}], uNh;
@@ -63,28 +132,7 @@ float noise(vec3 p){
 }
 float fbm(vec3 p){ return .5 * noise(p) + .3 * noise(p * 2.3 + 7.) + .2 * noise(p * 5.1 + 3.); }
 
-// distance out of the nearest rib's slab: ribs sit on odd z and odd w
-float ribs(vec4 p){ return min(abs(mod(p.z, 2.) - 1.), abs(mod(p.w, 2.) - 1.)) - ${f(RIB_W)}; }
-
-float tri(float x){ return abs(fract(x) - .5) * 2.; }
-// over its hall (1) the vault is all but gone
-float hallK(vec4 p){ return smoothstep(-3., -3.8, p.x) * smoothstep(27.5, 26.5, p.z); }
-float tearY(vec4 p){ return 5.3 + .3 * hallK(p); }
-// positive where the shell is torn away: a 4D field, more gone higher up
-float hole(vec4 p, float yt){
-  float a = tri(p.x * .23 + p.z * .31 + p.w * .41 + .35 * tri(p.z * .37 - p.y * .29 + p.w * .13));
-  float b = tri(p.x * .41 - p.z * .19 + p.y * .27 - p.w * .33 + .2);
-  return (a + b - 1. + .14 * tri(p.x * 1.7 + p.y * 1.3 + p.z * 2.1 + p.w * .9) + (.22 + .3 * hallK(p)) * (p.y - yt)) * .25;
-}
-
-// depth into the air (positive) or the rock: the level's boxes, each under its pointed vault, the shell torn open above
-float air(vec4 p){
-  float d = -1e5, far = 1e5, rs = ribs(p), u, v, k; vec4 q;
-${roomsSrc(false)}
-  float yt = tearY(p);
-  return p.y > yt - .3 ? max(d, min(max(-${f(TORN)} - d, min(hole(p, yt), rs)), p.y - yt)) : d;
-}
-
+${AIR}
 // what he sees: air with the torn shell above and, on the walls, ringed shafts, tomb chests, weepers, candles, a pierced gallery; gFl is the distance to the nearest flame
 float gFl;
 float seen(vec4 p){
@@ -126,8 +174,7 @@ vec4 sky(vec4 rd){
 }
 
 // a bone: a shard of black glass, every face a plane; mirrors sdBone. h along it, its section (qs hidden side, qu qv the five faces), y along the creature's hidden side
-const vec2 P0 = vec2(${POLY[0].map(f).join(', ')}), P1 = vec2(${POLY[1].map(f).join(', ')}), P2 = vec2(${POLY[2].map(f).join(', ')}), P3 = vec2(${POLY[3].map(f).join(', ')}), P4 = vec2(${POLY[4].map(f).join(', ')});
-// at the hit only: rings (the five faces over their radius), the hidden coordinate, its half-width, the face's normal, how far to the nearest edge
+${SHARD}// at the hit only: rings (the five faces over their radius), the hidden coordinate, its half-width, the face's normal, how far to the nearest edge
 vec3 gHit;
 vec4 gN;
 float gEdge;
@@ -199,43 +246,6 @@ float pres(vec4 p, bool fast, float cap){
       }
     }
   return d;
-}
-
-// one face of a shard along the ray, f.x + f.y t <= 0: it narrows the span iv of t inside
-void cut(vec2 f, inout vec2 iv){
-  float t = -f.x / f.y;
-  if (f.y > 0.) iv.y = min(iv.y, t); else if (f.y < 0.) iv.x = max(iv.x, t); else if (f.x > 0.) iv.y = -1.;
-}
-// one convex piece of a shard: its section radius r and hidden half-width ry, linear in h (each a value at t = 0 and a slope), y its offset along the creature's hidden side; h from lo to hi
-float piece(vec2 C[5], vec2 H, vec2 S, vec2 Y, vec2 R, vec2 RY, float lo, float hi, float tmax){
-  vec2 iv = vec2(.02, tmax);
-  cut(vec2(lo, 0.) - H, iv); cut(H - vec2(hi, 0.), iv);
-  for (int j = 0; j < 5; j++) cut(C[j] - ${f(FACE)} * R, iv);
-  cut(Y - RY, iv); cut(-Y - RY, iv);
-  cut(S - ${f(CAP)} * RY, iv); cut(-S - ${f(CAP)} * RY, iv);
-  return iv.x < iv.y ? iv.x : 1e5;
-}
-// bone k along the ray from ro: a prism round all of it (its five faces at its largest radius, its span along h and its own hidden side) widened by m a unit of t,
-// then, when the ray passes that and could come nearer than tmax, where it first enters the bone, exactly: its point, the shaft to its kink, the shaft from it, the point beyond.
-// The same solid as bone(). x: entry (1e5 none), y: 1 when the ray passes the prism
-vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
-  vec4 e = uBe[k], pr = uBp[k], q = uBq[k];
-  vec2 H = vec2(dot(w0, e), dot(rd, e)), S = vec2(dot(w0, uBs[k]), dot(rd, uBs[k]));
-  vec2 U = vec2(dot(w0, uBu[k]), dot(rd, uBu[k])), V = vec2(dot(w0, uBv[k]), dot(rd, uBv[k]));
-  vec2 C[5] = vec2[5](P0.x * U + P0.y * V, P1.x * U + P1.y * V, P2.x * U + P2.y * V, P3.x * U + P3.y * V, P4.x * U + P4.y * V);
-  vec2 rm = vec2(max(max(pr.x, pr.y), pr.z), -m), iv = vec2(.02, 1e5);
-  cut(vec2(-q.y, 0.) - H, iv); cut(H - vec2(1. + q.z, 0.), iv);
-  cut(S - ${f(CAP)} * rm, iv); cut(-S - ${f(CAP)} * rm, iv);
-  for (int j = 0; j < 5; j++) cut(C[j] - ${f(FACE)} * rm, iv);
-  if (iv.x >= iv.y) return vec2(1e5, 0.);
-  if (iv.x >= tmax) return vec2(1e5, 1.);
-  vec2 Y = vec2(dot(w0, uSide), dot(rd, uSide)), Yh = Y - q.w * H;
-  float s1 = (pr.z - pr.x) / q.x, s2 = (pr.y - pr.z) / (1. - q.x), t;
-  vec2 R1 = vec2(pr.x, 0.) + s1 * H, R2 = vec2(pr.z - q.x * s2, 0.) + s2 * H;
-  t = piece(C, H, S, Y, vec2(pr.x, 0.) + pr.x / q.y * H, vec2(pr.x, 0.), -1e5, 0., tmax);
-  t = min(t, piece(C, H, S, Yh, R1, R1, 0., q.x, min(t, tmax)));
-  t = min(t, piece(C, H, S, Yh, R2, R2, q.x, 1., min(t, tmax)));
-  return vec2(min(t, piece(C, H, S, Y - vec2(q.w, 0.), vec2(pr.y * (1. + 1. / q.z), 0.) - pr.y / q.z * H, vec2(pr.y, 0.), 1., 1e5, min(t, tmax))), 1.);
 }
 
 // light gathered along a ray from a point of light at L: the integral of 1 / (1 + k r^2), in closed form
@@ -327,6 +337,19 @@ vec3 tide(S s, vec2 fc){
   col = mix(col, kata * .35, .35 * (1. - exp(-s.gk * .6)));
   // linen under the paint
   return col * (.95 + .07 * sin(fc.x * 2.1) * sin(fc.y * 2.1)) + (hash(fc) - .5) * .02;
+}
+
+// the slices beside his along w, as lines where each one's 1 / depth (flat on every plane) bends or breaks: ana warm, kata cold, the far ones fainter
+vec3 ghosts(vec3 col, vec2 fc){
+  vec2 g = fc / uRes, e = 1.25 * uGhostPx;
+  vec4 c = texture(uGhost, g), l = texture(uGhost, g - vec2(e.x, 0.)), r = texture(uGhost, g + vec2(e.x, 0.));
+  vec4 d = texture(uGhost, g - vec2(0., e.y)), u = texture(uGhost, g + vec2(0., e.y));
+  // the bend over the slope: 0 on a plane, near 1 at a crease, more at a silhouette
+  vec4 ln = smoothstep(.25, .6, abs(l + r + d + u - 4. * c) / (abs(r - l) + abs(u - d) + .004 * c + 1e-5)) * vec4(1., .4, 1., .4);
+  ln *= step(e.x, g.x) * step(g.x, 1. - e.x) * step(e.y, g.y) * step(g.y, 1. - e.y);
+  float k = uGhostK * (.35 + .3 * noise(vec3(fc * .09, 3.)));
+  col = mix(col, vec3(1., .55, .2), k * max(ln.x, ln.y));
+  return mix(col, vec3(.35, .85, .9), k * max(ln.z, ln.w));
 }
 
 void main(){
@@ -541,6 +564,50 @@ void main(){
   vec3 col;
   float out_ = clamp(uOut * .5, 0., 1.), vig = dot(uv, uv) * .25;
   col = tide(s, fc) * (1. - (.3 + .5 * uNear) * vig);
+  if (uGhostK > 0.) col = ghosts(col, fc);
   col = mix(col * (1. - uFade), EXIT, out_);
   o = vec4(col, 1.);
+}`;
+
+
+export const GHOST_UNIFORMS = ['uRes', 'uPos', 'uR', 'uU', 'uF', 'uSteps', 'uSide', 'uGs', 'uGr', 'uN', 'uMask', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq'];
+
+/** The ghost pass, at a fraction of his view's size: per ghost slice (rgba: two ana, two kata) 1 / the depth of what its ray meets, the level and, as masked, the creature; 0 for the sky. */
+export const GHOST_FRAG = `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform vec4 uPos, uR, uU, uF, uSteps, uSide, uGr, uGs[4];
+uniform int uN;
+uniform uvec2 uMask[4];
+uniform vec4 uBa[${N}], uBe[${N}], uBs[${N}], uBu[${N}], uBv[${N}], uBp[${N}], uBq[${N}];
+out vec4 o;
+${AIR}${SHARD}
+float depth(vec4 ro, vec4 rd, uvec2 m, vec4 sc, float sr){
+  float t = .02;
+  for (int i = 0; i < 44; i++) {
+    vec4 p = ro + rd * t;
+    float d = air(p);
+    if (d < .002 + .002 * t) break;
+    t += d;
+    if (t > 30. || (p.y > 14. && rd.y > 0.)) { t = 1e5; break; }
+  }
+  // two more steps onto the surface: a ragged depth would draw as lines
+  if (t < 1e4) { t += air(ro + rd * t); t += air(ro + rd * t); }
+  vec4 oc = ro - sc;
+  float b = dot(oc, rd);
+  if ((m.x | m.y) != 0u && b * b - dot(oc, oc) + sr * sr > 0.)
+    for (int k = 0; k < uN; k++) if (((k < 32 ? m.x >> k : m.y >> (k - 32)) & 1u) != 0u) t = min(t, shard(ro - uBa[k], rd, k, t, 0.).x);
+  return t;
+}
+
+void main(){
+  vec2 uv = (2. * gl_FragCoord.xy - uRes) / min(uRes.x, uRes.y);
+  vec3 rd3 = normalize(vec3(uv, 1.3));
+  vec4 rd = rd3.x * uR + rd3.y * uU + rd3.z * uF, c;
+  for (int g = 0; g < 4; g++) {
+    // its eye moved along w, the slide's axis
+    float t = depth(uPos + vec4(0., 0., 0., uSteps[g]), rd, uMask[g], uGs[g], uGr[g]);
+    c[g] = t < 1e4 ? 1. / (t * rd3.z) : 0.;
+  }
+  o = c;
 }`;

@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `fps [scale]`, `bench [scale]`, `load` (fails on a blocked page).
+// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -128,6 +128,8 @@ if (mode === 'fps') {
   // the hall is measured once the creature stands in his slice, seen from the gallery
   for (const room of [0, 3]) {
     const page = await open(1366, 768, `?fps&room=${room}${process.argv[3] ? `&scale=${process.argv[3]}` : ''}`);
+    // `fps <scale> ghosts`: the ghost slices held on
+    if (process.argv[4] === 'ghosts') await page.evaluate(() => { window.lost.game.ghostAlways = true; });
     await page.mouse.click(600, 300);
     if (room === 3) { await page.keyboard.down('KeyA'); await page.waitForTimeout(600); await page.keyboard.up('KeyA'); }
     await page.waitForTimeout(room === 3 ? 14000 : 8000);
@@ -190,6 +192,7 @@ if (mode === 'load') {
 if (mode === 'bench') {
   // ms a frame, no vsync: the cell, the hall with the creature far along w, the hall with it in his slice
   const page = await open(1366, 768, `?manual&scale=${process.argv[3] ?? 0.75}`);
+  if (process.argv[4] === 'ghosts') await page.evaluate(() => { window.lost.game.ghostAlways = true; });
   const time = () => page.evaluate(() => {
     const L = window.lost, gl = document.getElementById('view').getContext('webgl2'), px = new Uint8Array(4);
     const once = () => { L.frame(0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
@@ -269,6 +272,42 @@ if (mode === 'video') {
   console.log('state', JSON.stringify(await state()));
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
   writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
+}
+
+if (mode === 'ghosts') {
+  // the same steps before and after the ghost slices (T1805): the cell, stand, slide, stop, hold the look, release; the gallery with it, sliding. Stills in <dir>/shots
+  const page = await open(1280, 720, '?manual&scale=0.9');
+  mkdirSync(join(out, 'shots'), { recursive: true });
+  let n = 0;
+  const rec = async (frames, o = {}, still) => {
+    for (let i = 0; i < frames; i++) {
+      await run(page, { ...o, n: 1, set: i === 0 ? o.set : undefined });
+      await page.screenshot({ path: join(out, `f${String(n++).padStart(5, '0')}.jpg`), quality: 92 });
+      if (still && i === frames - 1) await page.screenshot({ path: join(out, 'shots', `${still}.png`) });
+    }
+  };
+  await rec(60, { set: { room: 0, did: true } });
+  await rec(30, { keys: ['KeyE'] }, 'sliding');
+  await rec(30, { keys: ['KeyE'] });
+  await rec(75, {}, 'rest');
+  await rec(45, { keys: ['KeyR'] }, 'looking');
+  await rec(45, { keys: ['KeyR'] });
+  await rec(75);
+  await rec(45, { keys: ['KeyQ'] });
+  await rec(45);
+  // the gallery: it comes into his slice, he slides away from it and back
+  await run(page, { set: { room: 3 }, n: 18, keys: ['KeyA'] });
+  await run(page, { n: 24, keys: ['KeyS'] });
+  await run(page, { n: 380 });
+  await run(page, { n: 6, pitch: 0.5 });
+  await rec(45);
+  await rec(24, { keys: ['KeyQ'] }, 'creature');
+  await rec(16, { keys: ['KeyQ'] });
+  await rec(30);
+  await rec(60, { keys: ['KeyE'] });
+  await rec(60);
+  console.log('state', JSON.stringify(await page.evaluate(() => { const g = window.lost.game; return { caught: g.caught, w: g.cam.pos[3], room: g.room }; })));
+  console.log('frames', n, 'seconds', (n / 30).toFixed(1));
 }
 
 if (mode === 'steps') {
