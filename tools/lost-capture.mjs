@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix>`, `slices <dir> [look]`, `turn <dir> [look]`, `video <dir>` (frames + tape.json), `fps [scale]`, `bench [scale]`.
+// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir> [look]`, `turn <dir> [look]`, `video <dir>` (frames + tape.json), `fps [scale]`, `bench [scale]`.
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -68,6 +68,8 @@ const VIEWS = {
   half: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 24, keys: ['KeyS'] }, { n: 380 }, { n: 6, pitch: 0.5 }, { n: 19, keys: ['KeyR'] }],
   turned: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 24, keys: ['KeyS'] }, { n: 380 }, { n: 6, pitch: 0.5 }, { n: 40, keys: ['KeyR'] }],
   vault: [{ set: { room: 0 }, n: 8, pitch: 2.2 }],
+  sky: [{ set: { room: 0 }, n: 12, pitch: -3 }],
+  nave: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 24, keys: ['KeyS'] }, { n: 1, set: { pres: 5 } }, { n: 6, pitch: -1.2 }],
   near: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 16, keys: ['KeyW'] }, { n: 200 }, { n: 1, set: { pres: 0, presZ: 16.4 } }, { n: 8, pitch: 0.45 }],
   heart: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 16, keys: ['KeyW'] }, { n: 200 }, { n: 1, set: { pres: -0.42, presZ: 16.4 } }, { n: 8, pitch: 0.45 }],
   hand: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 16, keys: ['KeyW'] }, { n: 200 }, { n: 1, set: { pres: -1.45, presZ: 16.4 } }, { n: 40 }, { n: 8, pitch: 0.3 }],
@@ -123,11 +125,11 @@ if (mode === 'shots') {
 }
 
 if (mode === 'evidence') {
-  // the same view, w and steps in each look: `evidence <dir> <prefix>`
+  // the same view, w and steps in each look: `evidence <dir> <prefix> [view]`
   for (const look of [0, 1, 2]) {
     const page = await open(1366, 768, '?manual&scale=1');
     await run(page, { set: { look, did: true } });
-    await view(page, 'body');
+    await view(page, process.argv[5] ?? 'body');
     await page.screenshot({ path: join(out, `${process.argv[4] ?? 'after'}-${look + 1}.png`) });
     await page.close();
   }
@@ -233,40 +235,40 @@ if (mode === 'video') {
   };
   const path = async (moves) => { for (const [secs, hold] of moves) await rec(Math.round(secs * 30), { keys: held(hold) }); };
   const state = () => page.evaluate(() => { const g = window.lost.game; return { met: g.creature.met, caught: g.caught, w: g.cam.pos[3], room: g.room }; });
-  // from the gallery: heard through w, points, then the loose pieces
-  await rec(18, { set: { room: 3, look: 0, did: true }, keys: ['KeyA'] });
+  // the cell, painted: the torn vault, and the sky as he slides along w
+  await rec(45, { set: { room: 0, look: 0, did: true } });
+  await rec(24, { pitch: -1.5 });
+  await rec(50);
+  await rec(42, { keys: ['KeyE'] });
+  await rec(30);
+  await rec(24, { pitch: 1.5 });
+  await path([paths[0][1]]);
+  // the fold, engraved: the slice turns
+  await rec(20, { set: { room: 1, look: 1 } });
+  await path(paths[1]);
+  // two rooms, graphic
+  await rec(20, { set: { room: 2, look: 2 } });
+  await path(paths[2]);
+  // the hall from the gallery: it comes; turned through w in each treatment the pieces are one animal
+  await rec(18, { set: { room: 3, look: 0 }, keys: ['KeyA'] });
   await rec(24, { keys: ['KeyS'] });
   await rec(6, { pitch: 0.5 });
-  await rec(330);
-  // turned through w in each look: the pieces are one animal
+  await rec(300);
   for (const look of [0, 1, 2]) {
     await rec(look ? 20 : 1, { set: { look } });
     await rec(40, { keys: ['KeyR'] });
-    await rec(look ? 40 : 70);
+    await rec(50);
     await rec(40, { keys: ['KeyF'] });
   }
-  // a step along w to where its body is, and back
-  await rec(18, { set: { look: 0 }, keys: ['KeyQ'] });
-  await rec(50);
-  await rec(18, { keys: ['KeyE'] });
-  await rec(50);
-  // the hunt: he steps through the screen, it sinks, rushes, has him
-  await rec(40, { keys: ['KeyW'] });
-  await rec(90);
-  await rec(60, { keys: ['KeyW'] });
+  // the sky over the hall: a slide, then a turn
+  await rec(26, { set: { look: 0 }, pitch: -1.5 });
+  await rec(36, { keys: ['KeyQ'] });
+  await rec(36, { keys: ['KeyE'] });
+  await rec(40, { keys: ['KeyR'] });
   await rec(40);
-  console.log('caught', (await state()).caught);
-  // the closed room: it finds him, he leaves its slice, crosses the nave, shuts himself in a cell on another w; it comes round through w
-  await rec(17, { set: { room: 3, look: 0 }, keys: ['KeyA'] });
-  while (!(await state()).met) await rec(3);
-  await rec(50, { keys: ['KeyE'] });
-  await rec(216, { keys: ['KeyW'] });
-  while ((await state()).w > 3.5) await rec(3, { keys: ['KeyQ'] });
-  await rec(94, { yaw: 1 });
-  const before = (await state()).caught;
-  for (let i = 0; i < 300 && (await state()).caught === before; i++) await rec(3);
-  await rec(45);
-  console.log('room', (await state()).room, 'caught in the cell', (await state()).caught - before);
+  await rec(40, { keys: ['KeyF'] });
+  await rec(30);
+  console.log('state', JSON.stringify(await state()));
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
   writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
 }

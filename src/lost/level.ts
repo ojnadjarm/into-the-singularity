@@ -32,31 +32,34 @@ const box = (room: number, x0: number, x1: number, ys: number, z0: number, z1: n
 /** Air. Joined boxes overlap so the ray march passes; rock between two is 0.6 or more. */
 export const BOXES: Box[] = [
   // 0 the cell: a wall across it at z 5..5.6 that ends at w 1.5
-  box(0, -2, 2, 3.2, 0, 5, 0, 2.4, 3, 'xw', true),
-  box(0, -2, 2, 3.2, 4.6, 6, 1.5, 2.4, 3, 'x'),
-  box(0, -2, 2, 3.2, 5.6, 8.5, 0, 2.4, 3, 'xw', true),
+  box(0, -2, 2, 5, 0, 5, 0, 2.4, 4.5, 'xw', true),
+  box(0, -2, 2, 5, 4.6, 6, 1.5, 2.4, 4.5, 'x'),
+  box(0, -2, 2, 5, 5.6, 8.5, 0, 2.4, 4.5, 'xw', true),
   // 1 the fold: a 2 x 2 cell that is a corridor along w
   box(1, -0.7, 0.7, 1.7, 7.7, 9.8, 0, 2.4, 1.1, 'x'),
   box(1, -1, 1, 2.3, 9, 11, 0, 6.2, 1.5, 'xz', true),
   // 2 two rooms on one spot: A above w 5, B (strip, corridor) below
   box(2, -0.7, 0.7, 1.7, 10.2, 12.8, 5.2, 6.2, 1.1, 'x'),
-  box(2, -2, 2, 3.2, 12, 17, 5, 6.2, 3, 'x', true),
-  box(2, -2, 2, 3.2, 15, 17, 3.2, 5.8, 3, 'x', true),
+  box(2, -2, 2, 5, 12, 17, 5, 6.2, 4.5, 'x', true),
+  box(2, -2, 2, 5, 15, 17, 3.2, 5.8, 4.5, 'x', true),
   box(2, -0.7, 0.7, 1.7, 12, 15.8, 3.2, 4, 1.1, 'x'),
   // 3 the hall: the door, the gallery, the arch in the screen, the nave
   box(HALL, -4.8, 0.1, 1.7, 12, 13.4, 3.2, 4, 1.1, 'z'),
-  box(HALL, -7, -4, 3.6, 10, 13.8, 0.6, 7, 3.4, 'xw', true),
+  box(HALL, -7, -4, 5.2, 10, 13.8, 0.6, 7, 5.2, 'xw', true),
   box(HALL, -6.5, -4.5, 2.4, 13.4, 14.8, 0.6, 7, 1.6, 'x'),
-  box(HALL, -7, -4, 3.6, 14.4, 26, 0.6, 7, 3.4, 'xw', true),
+  box(HALL, -7, -4, 5.2, 14.4, 26, 0.6, 7, 5.2, 'xw', true),
   // 4 the way out: corridor along w, a wall that ends in w, a door on another w
   box(4, -6.2, -4.8, 1.7, 25.2, 28, 5, 6.2, 1.1, 'x'),
   box(4, -6.5, -4.5, 2.3, 27.2, 29.2, 0, 6.2, 1.5, 'xz', true),
   box(4, -6.2, -4.8, 1.7, 28.4, 30.6, 0, 1, 1.1, 'x'),
-  box(4, -7.5, -3.5, 3.2, 29.8, 33, 0, 2.4, 3, 'xw', true),
-  box(4, -7.5, -3.5, 3.2, 32.6, 34, 1.5, 2.4, 3, 'x'),
-  box(4, -7.5, -3.5, 3.2, 33.6, 37, 0, 2.4, 3, 'xw', true),
+  box(4, -7.5, -3.5, 5, 29.8, 33, 0, 2.4, 4.5, 'xw', true),
+  box(4, -7.5, -3.5, 5, 32.6, 34, 1.5, 2.4, 4.5, 'x'),
+  box(4, -7.5, -3.5, 5, 33.6, 37, 0, 2.4, 4.5, 'xw', true),
   box(4, -6.2, -4.8, 1.9, 36.2, 39.5, 0, 0.9, 1.1, 'x'),
 ];
+
+/** Seen only, above his head: the screen between gallery and nave stops at 3.6, the hall is one space over it. */
+export const OVER: Box[] = [{ room: HALL, c: [-5.5, 7, 14.1, 3.8], h: [1.5, 3.4, 0.7, 3.2], ys: 5.2, e: [5.51, -1, 0.82], rib: false }];
 
 /** The gallery: the hall south of the screen, where it cannot reach. */
 export const GALLERY_Z = 13.8;
@@ -125,6 +128,61 @@ export function roomAt(p: V4): number {
   for (const b of BOXES)
     if (b.c.every((c, i) => Math.abs(p[i] - c) <= b.h[i])) return b.room;
   return -1;
+}
+
+/** Undertow: the vaults are a shell this thick, torn open on the sky above `tearY`; walls of rooms this tall carry tombs and a gallery. */
+export const TORN = 0.35;
+export const TALL = 3;
+const tri = (x: number): number => Math.abs(x - Math.floor(x) - 0.5) * 2;
+const sstep = (a: number, b: number, x: number): number => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** The height where the vaults begin to tear; over the hall (`hallK` 1) the vault is all but gone. */
+const hallK = (p: V4): number => sstep(-3, -3.8, p[0]) * sstep(27.5, 26.5, p[2]);
+export const tearY = (p: V4): number => 5.3 + 0.3 * hallK(p);
+/** Positive where the shell is torn away: a 4D field, so the tear changes as he slides; more is gone higher up. */
+export const hole = (p: V4, yt: number): number => {
+  const a = tri(p[0] * 0.23 + p[2] * 0.31 + p[3] * 0.41 + 0.35 * tri(p[2] * 0.37 - p[1] * 0.29 + p[3] * 0.13));
+  const b = tri(p[0] * 0.41 - p[2] * 0.19 + p[1] * 0.27 - p[3] * 0.33 + 0.2);
+  return (a + b - 1 + 0.14 * tri(p[0] * 1.7 + p[1] * 1.3 + p[2] * 2.1 + p[3] * 0.9) + (0.22 + 0.3 * hallK(p)) * (p[1] - yt)) * 0.25;
+};
+
+/** What he sees: `air` with the torn shell above and, on the walls, banded shafts, tomb chests, weepers, candles and a pierced gallery. `shader.ts` writes the same field. */
+export function seen(p: V4): number {
+  let d = -1e5, dv = -1e5, gx = -1e5;
+  const rs = ribs(p), y = p[1];
+  for (const b of [...BOXES, ...OVER]) {
+    const qx = Math.abs(p[0] - b.c[0]) - b.h[0], qy = Math.abs(y - b.c[1]) - b.h[1];
+    const qz = Math.abs(p[2] - b.c[2]) - b.h[2], qw = Math.abs(p[3] - b.c[3]) - b.h[3];
+    const up = Math.max(y - b.ys, 0);
+    let v = -Math.max(qx, qz, qw);
+    if (b.e[0] >= 0) { const r = (1 + b.e[0]) * b.h[0]; v = Math.min(v, r - Math.hypot(qx + r, up)); }
+    if (b.e[1] >= 0) { const r = (1 + b.e[1]) * b.h[2]; v = Math.min(v, r - Math.hypot(qz + r, up)); }
+    if (b.e[2] >= 0) { const r = (1 + b.e[2]) * b.h[3]; v = Math.min(v, r - Math.hypot(qw + r, up)); }
+    let k = Math.min(v, -qy);
+    if (b.rib) k = Math.min(k, Math.max(v - RIB, rs, b.ys - CORBEL - y));
+    d = Math.max(d, k);
+    if (qy < 0) dv = Math.max(dv, v);
+    if (b.ys >= TALL && Math.max(qz, qw, qy) < 0) gx = Math.max(gx, -qx);
+  }
+  const yt = tearY(p);
+  if (y > yt - 0.3) return Math.max(d, Math.min(Math.max(-TORN - d, Math.min(hole(p, yt), rs)), y - yt));
+  if (dv > 0.7) return Math.min(d, dv - 0.3);
+  // shafts under every rib, ringed
+  const s = rs + RIB_W, ring = 0.045 * (1 - sstep(0.03, 0.09, Math.abs(tri(y / 1.9 + 0.2) - 0.5) * 0.95));
+  d = Math.min(d, Math.hypot(dv, s) - 0.14 - ring, Math.hypot(dv - 0.03, s - 0.2) - 0.065);
+  if (gx > -0.1 && dv < gx + 0.05) {
+    const az = Math.abs(p[2] - 2 * Math.floor(p[2] * 0.5 + 0.5)), ac = Math.abs(az - 0.42), cut = 0.3 - rs;
+    // a tomb chest between the ribs, its lid, a weeper on it, two candles
+    d = Math.min(d, Math.max(gx - 0.2, y - 0.5, cut), Math.max(gx - 0.23, Math.abs(y - 0.52) - 0.03, cut - 0.04));
+    const wr = Math.hypot(gx - 0.1, az);
+    d = Math.min(d, Math.max(wr - 0.085 + 0.06 * (y - 0.55), y - 1.22, cut), Math.max(Math.hypot(wr, y - 1.25) - 0.065, cut));
+    d = Math.min(d, Math.max(Math.hypot(gx - 0.1, ac) - 0.018, Math.abs(y - 0.62) - 0.08, cut));
+    d = Math.min(d, Math.max(Math.hypot(gx - 0.1, (y - 0.74) * 0.55, ac) - 0.022, cut));
+    // the gallery: a ledge, a parapet pierced with rounds, its coping
+    const hx = (tri(p[2] / 0.3) - 0.5) * 0.15;
+    d = Math.min(d, Math.max(gx - 0.3, Math.abs(y - 2.6) - 0.05), Math.hypot(gx - 0.27, y - 3.1) - 0.035,
+      Math.max(Math.abs(gx - 0.27) - 0.02, Math.abs(y - 2.87) - 0.22, 0.09 - Math.hypot(hx, y - 2.87)));
+  }
+  return d;
 }
 
 /** Strokes cut in every wall: one more for each unit of w, so he can read w. */

@@ -51,7 +51,7 @@ Data flow, each frame: `Input` -> `Camera` (yaw, lift, move) -> `world.collide/a
 | one-shots (`EVENTS`) | state changes | `enter` `leave` (a body crosses), `open` (wall gone), `inside`, `meet` (the two sheets), `done`, `act`, `step`/`slide`, `tick` |
 
 ## The pilot: Lost in the 4th Dimension (T1785)
-A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of five rooms, a 4D creature, three looks.
+A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of five rooms, a 4D creature, three treatments.
 - Survey, movement: Miegakure swaps one seen axis with the fourth at a button and walks (ten Bosch: moving along an
   unseen axis hits walls you cannot see, so turn first); 4D Miner turns the view through w with the wheel and gives a
   compass; 4D Toys only shows slices. 4D Golf was not confirmed by the search (from memory: a free turn of the slice).
@@ -61,11 +61,11 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
 
 | File | Job |
 |---|---|
-| `src/lost/level.ts` | level data: air boxes in x y z w (the rock is the rest), rooms (line, start), `air`, `free`, `marks` |
+| `src/lost/level.ts` | level data: air boxes in x y z w (the rock is the rest), rooms (line, start), `air`, `free`, `marks`, `seen` |
 | `src/lost/creature.ts` | the creature: 4D skeleton, gait, hunt (`Creature.step`), `sdCreature`, its senses (`walled`), `REACH`, `presGain` |
 | `src/lost/game.ts` | rules, no DOM: `Intent` -> `Game.step` (walk, slide, turn, square, rooms, the hunt, gentle fail) -> `Frame` |
 | `src/lost/bot.ts` | one scripted path per room: the tests walk it, the capture films it |
-| `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), lamps, cues, the three looks |
+| `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), the sky, cues, the three treatments |
 | `src/lost/render.ts` `score.ts` `main.ts` | the shared `Renderer`, `Synth` and `Sound` with the pilot's shader, sound mapping and page |
 
 Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `LostRenderer.paint(frame, look)` and
@@ -142,16 +142,28 @@ Bible: `~/drop/T1797/creature.md`. The same 60 joints, as one connected 4D body 
   north only through the door's own w (`DOOR_Z`, `DOOR_W`), as far as `DEN_Z`: the closed cell there does not save him.
 - Cost: only bones thicker than 0.15 haze from the slices beside. Bench at 0.75, Gaslight: gallery 9.1 ms (was 13.9).
 
-Looks (keys 1 2 3, `LOOKS`). A look is one GLSL function of the hit `S` (position, normal, ashlar joint, rib, lamp
-terms, fog halo, cue, bone) and one CSS block under `body[data-look]` (palette, type); to add one, add both and a name.
-| Look | Stone, detail | Light, fog | Line, type |
+### Undertow: one world, three treatments (T1799)
+Sources: `~/agent-work/research/2026-11-21/T1799/refs.md`. The three T1791 looks are gone; the world is one.
+- Two fields (`level.ts`, the shader writes the same): `air` is the rooms, and all the game reads; `seen` is what is
+  drawn: `air`, the torn shell, the furniture. Nothing in `seen` stands where he can be (`test/undertow.test.ts`).
+- Torn vault: above `tearY` the rock is a shell `TORN` thick, eaten by `hole`, a 4D noise, more toward the hall; the
+  ribs stay as bones. `OVER` are openings only `seen` has.
+- Wrong sky: a whorl on the sphere of 4D directions about `SC`, a centre off his slice: it reads his w and the w part
+  of each ray, so it shifts as he slides and swings as he turns. It is the cold light, with a soft shadow through `air`.
+- Mirror floor: a second, short march of `air` and the sky. Stone turns to faceted black glass toward the hall.
+- Density by repetition, in distance from the walls: ringed shafts under every rib; along the long walls of the tall
+  rooms a tomb chest, a weeper and two candles a bay, a pierced gallery parapet; blind tracery painted on the wall.
+- Cost: rooms are culled by their bounds before their boxes are read; far from a wall the furniture is skipped.
+
+Treatments (keys 1 2 3, `LOOKS`). One is a GLSL function of the hit `S` and a CSS block under `body[data-look]`.
+| Treatment | Edge, stroke | Palette, light | Type |
 |---|---|---|---|
-| Gaslight | soot ashlar, wet flags, leaded lancets | gas jets with halos in green-black fog, moon in the glass | none; IM Fell italic |
-| Black Plate (boldest) | black block of a wood engraving | light is white line alone, cut along the stone, crossed where bright | hatch by tone, red and blue ink for w; IM Fell small caps, plate numbers |
-| Vespers | painted Gothic Revival: diaper dado, gilt, stained glass | gilt answers the lamp, ruby eye, violet dark | flat pattern; Fraktur titles |
+| Tidewater, painted | dabs anchored on the stone, sized by distance; no line | stepped cold values of the sky, warm only at flames | IM Fell italic |
+| Burin, engraved | black line on paper, laid along the form, crossed in the dark; glass is solid black | tone is line width; red and blue ink for w | IM Fell small caps, plate numbers |
+| Eclipse, graphic (boldest) | keylines, flat shapes, a halftone screen | five inks: black, paper, blue, cyan, red | Fraktur titles |
 
 ```bash
-node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> | slices <dir> [look] | turn <dir> [look] | video <dir> | fps [scale] | bench [scale] | live
+node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> [view] | slices <dir> [look] | turn <dir> [look] | video <dir> | fps [scale] | bench [scale] | live
 ```
 Query flags: `?room=0..4`, `?look=1..3`, `?fps`, `?scale=`, `?manual` (frames driven by `lost.frame(dt)`).
 

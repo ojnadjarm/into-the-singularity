@@ -137,10 +137,10 @@ test('gothic form: pointed vaults, all above his head; the floor plan he walks i
     }
   }
   // the cell: the crown is higher than the springing by more than half the span (pointed, not round)
-  assert.ok(air([0, 6.1, 2, 1.2]) > 0 && air([0, 6.3, 2, 1.2]) < 0, 'the crown of the cell is not at 6.2');
-  assert.ok(air([1.99, 3.6, 2, 1.2]) < 0 && air([1.99, 3.15, 2, 1.2]) > 0, 'the arch does not spring from the wall at 3.2');
+  assert.ok(air([0, 9.4, 2, 1.2]) > 0 && air([0, 9.6, 2, 1.2]) < 0, 'the crown of the cell is not at 9.5');
+  assert.ok(air([1.99, 5.6, 2, 1.2]) < 0 && air([1.99, 4.95, 2, 1.2]) > 0, 'the arch does not spring from the wall at 5');
   // a rib stands out of the vault on odd z, above his head only
-  assert.ok(air([0, 6.15, 2, 1.2]) > 0 && air([0, 6.15, 3, 1.2]) < 0);
+  assert.ok(air([0, 9.45, 2, 1.2]) > 0 && air([0, 9.45, 3, 1.2]) < 0);
   assert.equal(air([1.95, 1.5, 3, 1.2]), air([1.95, 1.5, 2, 1.2]));
 });
 

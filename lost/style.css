@@ -3,39 +3,39 @@
 @font-face { font-family: "Fell SC"; src: url(fonts/fell-sc.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: Fraktur; src: url(fonts/fraktur.woff2) format("woff2"); font-display: swap; }
 
-/* 1 Gaslight */
+/* 1 Tidewater: painted */
 :root {
   --m: clamp(0.75rem, 2.4vw, 2.5rem);
-  --fg: #ecdcae;
-  --dim: rgb(236 220 174 / 0.55);
-  --panel: rgb(9 9 7 / 0.6);
+  --fg: #ebe7c6;
+  --dim: rgb(235 231 198 / 0.55);
+  --panel: rgb(5 9 15 / 0.58);
   --edge: transparent;
-  --accent: #e9a233;
-  --title: #f1c15c;
+  --accent: #f08a24;
+  --title: #c9d6bd;
   --font: Fell, "Iowan Old Style", "Palatino Linotype", Palatino, "P052", Georgia, serif;
   --head: "Fell SC", Fell, Georgia, serif;
   --style: italic;
 }
 
-/* 2 Black Plate */
+/* 2 Burin: engraved, ink on paper */
 body[data-look="2"] {
-  --fg: #ece5cd;
-  --dim: rgb(236 229 205 / 0.6);
-  --panel: rgb(8 8 10 / 0.88);
-  --edge: rgb(236 229 205 / 0.7);
-  --accent: #d6391d;
-  --title: #ece5cd;
+  --fg: #19161a;
+  --dim: rgb(25 22 26 / 0.62);
+  --panel: rgb(229 219 188 / 0.93);
+  --edge: #19161a;
+  --accent: #c8321a;
+  --title: #19161a;
   --style: normal;
 }
 
-/* 3 Vespers */
+/* 3 Eclipse: graphic, flat inks */
 body[data-look="3"] {
-  --fg: #f4dfa0;
-  --dim: rgb(244 223 160 / 0.6);
-  --panel: rgb(38 5 12 / 0.82);
-  --edge: #b98a2c;
-  --accent: #e3273c;
-  --title: #f6c648;
+  --fg: #f0e3c2;
+  --dim: rgb(240 227 194 / 0.7);
+  --panel: #06070a;
+  --edge: #f0e3c2;
+  --accent: #ff5433;
+  --title: #ff5433;
   --head: Fraktur, "Fell SC", Georgia, serif;
   --style: normal;
 }
@@ -100,7 +100,7 @@ button:focus-visible, #lever:focus-visible { outline: 2px solid var(--accent); o
   padding: var(--m);
   text-align: center;
   background: radial-gradient(closest-side, rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.88));
-  color: var(--fg);
+  color: #ebe7c6;
   pointer-events: none;
   transition: opacity 1.2s;
 }
@@ -197,11 +197,12 @@ body:not(.asleep) #wake { opacity: 0; }
 
 body[data-look="1"] #say { background: none; text-shadow: 0 0 0.5em #000, 0 0 0.15em #000, 0 0 1em #000; }
 body[data-look="2"] #say { outline: 1px solid var(--edge); outline-offset: 3px; }
-body[data-look="3"] #say { border-width: 1px 0; border-image: linear-gradient(90deg, transparent, var(--edge) 20%, var(--edge) 80%, transparent) 1; }
+body[data-look="3"] #say, body[data-look="3"] #keys, body[data-look="3"] #sound, body[data-look="3"] #looks button { border-width: 2px; }
 
 #room { display: block; font: 0.6em var(--head); color: var(--dim); letter-spacing: 0.14em; }
 body[data-look="2"] #room::before { content: "Plate " attr(data-n) " \00b7  "; }
-body[data-look="3"] #room { font-size: 0.95em; letter-spacing: 0.02em; color: var(--title); }
+body[data-look="3"] #room { font-size: 1.05em; letter-spacing: 0.02em; color: var(--title); }
+body[data-look="1"] #room { color: var(--title); }
 #room:empty { display: none; }
 
 #bar {
