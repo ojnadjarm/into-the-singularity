@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page).
+// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -308,6 +308,31 @@ if (mode === 'ghosts') {
   await rec(60);
   console.log('state', JSON.stringify(await page.evaluate(() => { const g = window.lost.game; return { caught: g.caught, w: g.cam.pos[3], room: g.room }; })));
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
+}
+
+if (mode === 'ink') {
+  // ghost ink (T1806): the share of pixels the ghosts change, the same frame drawn with and without them; the cell as `ghosts` films it, sliding and holding the look
+  const page = await open(1280, 720, '?manual&scale=0.9');
+  const ink = () => page.evaluate(() => {
+    const L = window.lost, gl = document.getElementById('view').getContext('webgl2'), fr = L.game.frame();
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h), b = new Uint8Array(4 * w * h);
+    L.renderer.paint(fr); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+    L.renderer.paint({ ...fr, ghost: 0, ana: 0, kata: 0 }); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+    L.renderer.paint(fr);
+    let n = 0;
+    for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 2) n++;
+    return `${(100 * n / (w * h)).toFixed(2)}% of ${w}x${h}`;
+  });
+  await page.waitForFunction(() => window.lost.renderer.ghosts.ready(), null, { timeout: 60000 });
+  await run(page, { set: { room: 0, did: true }, n: 60 });
+  await run(page, { n: 30, keys: ['KeyE'] });
+  console.log('ghost ink, sliding:', await ink());
+  await page.screenshot({ path: join(out, 'ink-sliding.png') });
+  await run(page, { n: 30, keys: ['KeyE'] });
+  await run(page, { n: 75 });
+  await run(page, { n: 45, keys: ['KeyR'] });
+  console.log('ghost ink, looking:', await ink());
+  await page.screenshot({ path: join(out, 'ink-looking.png') });
 }
 
 if (mode === 'steps') {

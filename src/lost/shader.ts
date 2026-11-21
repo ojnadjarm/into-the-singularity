@@ -8,15 +8,15 @@ const v = (a: number[]): string => `vec4(${a.map(f).join(', ')})`;
 /** Gas jets the shader lights at once: the nearest to him. */
 export const LIT = 4;
 
-export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uSide', 'uLamp', 'uLampK', 'uGhost', 'uGhostK', 'uGhostPx'];
+export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uSide', 'uLamp', 'uLampK'];
 
 /** One box of air: walls, one pointed arch per spanned axis, floor and cap, ribs; `full` also keeps the distance to its walls (dv) and to its long walls (gx). */
 const boxSrc = (full: boolean) => (b: Box): string => {
   const arch = ['x', 'z', 'w'].map((a, i) => {
     const r = f((1 + b.e[i]) * b.h[[0, 2, 3][i]]);
-    return b.e[i] >= 0 ? ` v = min(v, ${r} - length(vec2(q.${a} + ${r}, u)));` : '';
+    return b.e[i] < 0 ? '' : a === 'w' ? ` v = min(v, WA(q.w, u, ${r}));` : ` v = min(v, ${r} - length(vec2(q.${a} + ${r}, u)));`;
   }).join('');
-  return `  { q = abs(p - ${v(b.c)}) - ${v(b.h)}; u = max(p.y - ${f(b.ys)}, 0.); v = -max(q.x, max(q.z, q.w));${arch} k = min(v, -q.y);`
+  return `  { q = abs(p - ${v(b.c)}) - ${v(b.h)}; u = max(p.y - ${f(b.ys)}, 0.); v = -max(q.x, max(q.z, W(q.w)));${arch} k = min(v, -q.y);`
     + (b.rib ? ` k = min(k, max(max(v - ${f(RIB)}, rs), ${f(b.ys - CORBEL)} - p.y));` : '') + ' d = max(d, k);'
     + (full ? ' if (q.y < 0.) dv = max(dv, v);' + (b.ys >= TALL ? ' if (max(max(q.z, q.w), q.y) < 0.) gx = max(gx, -q.x);' : '') : '') + ' }';
 };
@@ -24,7 +24,7 @@ const boxSrc = (full: boolean) => (b: Box): string => {
 const roomsSrc = (full: boolean): string => [...new Set(BOXES.map((b) => b.room))].map((r) => {
   const bs = [...BOXES, ...OVER].filter((b) => b.room === r);
   const lo = [0, 1, 2, 3].map((i) => Math.min(...bs.map((b) => b.c[i] - b.h[i]))), hi = [0, 1, 2, 3].map((i) => Math.max(...bs.map((b) => b.c[i] + b.h[i])));
-  return `  q = abs(p - ${v(lo.map((l, i) => (l + hi[i]) / 2))}) - ${v(lo.map((l, i) => (hi[i] - l) / 2))}; k = max(max(q.x, q.y), max(q.z, q.w));\n  if (k < 1.) {\n${bs.map(boxSrc(full)).join('\n')}\n  } else far = min(far, k);`;
+  return `  q = abs(p - ${v(lo.map((l, i) => (l + hi[i]) / 2))}) - ${v(lo.map((l, i) => (hi[i] - l) / 2))}; k = max(max(q.x, q.y), max(q.z, W(q.w)));\n  if (k < 1.) {\n${bs.map(boxSrc(full)).join('\n')}\n  } else far = min(far, k);`;
 }).join('\n') + '\n  d = max(d, -far);';
 /** The whorl of the wrong sky: its centre SC lies off his slice, S3 is the side of it he cannot see. */
 const unit = (a: number[]): number[] => { const l = Math.hypot(...a); return a.map((x) => x / l); };
@@ -34,9 +34,17 @@ const N = BONES.length;
 /** A bone's bound is widened by this much a unit of distance, so the rays that pass just outside it still draw its silhouette. */
 const EDGE = 0.013;
 
+const NOISE = `float hash3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float noise(vec3 p){
+  vec3 i = floor(p), u = fract(p); u = u * u * (3. - 2. * u);
+  return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), u.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), u.x), u.y),
+             mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), u.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), u.x), u.y), u.z);
+}
+`;
+
 /** The level's air as a distance field: the boxes under their vaults, the shell torn open above. */
-const AIR = `// distance out of the nearest rib's slab: ribs sit on odd z and odd w
-float ribs(vec4 p){ return min(abs(mod(p.z, 2.) - 1.), abs(mod(p.w, 2.) - 1.)) - ${f(RIB_W)}; }
+const AIR = `// distance out of the nearest rib's slab: ribs sit on odd z and odd w; W scales a distance along w into one within the slice
+float ribs(vec4 p){ return min(abs(mod(p.z, 2.) - 1.) - ${f(RIB_W)}, W(abs(mod(p.w, 2.) - 1.) - ${f(RIB_W)})); }
 
 float tri(float x){ return abs(fract(x) - .5) * 2.; }
 // over its hall (1) the vault is all but gone
@@ -106,10 +114,6 @@ uniform float uTime, uFade, uOut, uNear;
 uniform vec4 uPos, uR, uU, uF, uA, uGaze, uSide;
 uniform vec4 uLamp[${LIT}], uHead, uHeart, uHz;
 uniform float uLampK[${LIT}], uHzR;
-// the ghost slices: their depths (see GHOST_FRAG), their strength, one of their texels
-uniform sampler2D uGhost;
-uniform float uGhostK;
-uniform vec2 uGhostPx;
 // what his slice can hold of the creature: uN bones (start, axis over length, hidden side, section u v, then ra rb its kink's radius id, then kink, points over length, rise along its side), part by part, a sphere and a run of bones each
 uniform int uParts, uN;
 uniform ivec2 uRange[${PARTS}], uNh;
@@ -124,14 +128,10 @@ out vec4 o;
 const float GD = ${f(BESIDE)};
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float hash3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-float noise(vec3 p){
-  vec3 i = floor(p), u = fract(p); u = u * u * (3. - 2. * u);
-  return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), u.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), u.x), u.y),
-             mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), u.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), u.x), u.y), u.z);
-}
-float fbm(vec3 p){ return .5 * noise(p) + .3 * noise(p * 2.3 + 7.) + .2 * noise(p * 5.1 + 3.); }
+${NOISE}float fbm(vec3 p){ return .5 * noise(p) + .3 * noise(p * 2.3 + 7.) + .2 * noise(p * 5.1 + 3.); }
 
+#define W(x) (x)
+#define WA(q, u, r) (r - length(vec2(q + r, u)))
 ${AIR}
 // what he sees: air with the torn shell above and, on the walls, ringed shafts, tomb chests, weepers, candles, a pierced gallery; gFl is the distance to the nearest flame
 float gFl;
@@ -337,19 +337,6 @@ vec3 tide(S s, vec2 fc){
   col = mix(col, kata * .35, .35 * (1. - exp(-s.gk * .6)));
   // linen under the paint
   return col * (.95 + .07 * sin(fc.x * 2.1) * sin(fc.y * 2.1)) + (hash(fc) - .5) * .02;
-}
-
-// the slices beside his along w, as lines where each one's 1 / depth (flat on every plane) bends or breaks: ana warm, kata cold, the far ones fainter
-vec3 ghosts(vec3 col, vec2 fc){
-  vec2 g = fc / uRes, e = 1.25 * uGhostPx;
-  vec4 c = texture(uGhost, g), l = texture(uGhost, g - vec2(e.x, 0.)), r = texture(uGhost, g + vec2(e.x, 0.));
-  vec4 d = texture(uGhost, g - vec2(0., e.y)), u = texture(uGhost, g + vec2(0., e.y));
-  // the bend over the slope: 0 on a plane, near 1 at a crease, more at a silhouette
-  vec4 ln = smoothstep(.25, .6, abs(l + r + d + u - 4. * c) / (abs(r - l) + abs(u - d) + .004 * c + 1e-5)) * vec4(1., .4, 1., .4);
-  ln *= step(e.x, g.x) * step(g.x, 1. - e.x) * step(e.y, g.y) * step(g.y, 1. - e.y);
-  float k = uGhostK * (.35 + .3 * noise(vec3(fc * .09, 3.)));
-  col = mix(col, vec3(1., .55, .2), k * max(ln.x, ln.y));
-  return mix(col, vec3(.35, .85, .9), k * max(ln.z, ln.w));
 }
 
 void main(){
@@ -564,35 +551,41 @@ void main(){
   vec3 col;
   float out_ = clamp(uOut * .5, 0., 1.), vig = dot(uv, uv) * .25;
   col = tide(s, fc) * (1. - (.3 + .5 * uNear) * vig);
-  if (uGhostK > 0.) col = ghosts(col, fc);
   col = mix(col * (1. - uFade), EXIT, out_);
   o = vec4(col, 1.);
 }`;
 
 
-export const GHOST_UNIFORMS = ['uRes', 'uPos', 'uR', 'uU', 'uF', 'uSteps', 'uSide', 'uGs', 'uGr', 'uN', 'uMask', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq'];
+export const GHOST_UNIFORMS = ['uRes', 'uPos', 'uR', 'uU', 'uF', 'uSteps', 'uK', 'uWs', 'uSide', 'uGs', 'uGr', 'uN', 'uMask', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq'];
 
 /** The ghost pass, at a fraction of his view's size: per ghost slice (rgba: two ana, two kata) 1 / the depth of what its ray meets, the level and, as masked, the creature; 0 for the sky. */
 export const GHOST_FRAG = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
-uniform vec4 uPos, uR, uU, uF, uSteps, uSide, uGr, uGs[4];
+uniform vec4 uPos, uR, uU, uF, uSteps, uK, uSide, uGr, uGs[4];
+// 1 / how fast w changes within his slice: a wall across w he only grazes no longer starves the march (level: never met)
+uniform float uWs;
 uniform int uN;
 uniform uvec2 uMask[4];
 uniform vec4 uBa[${N}], uBe[${N}], uBs[${N}], uBu[${N}], uBv[${N}], uBp[${N}], uBq[${N}];
 out vec4 o;
+float W(float x){ return clamp(x * uWs, -1e5, 1e5); }
+// a vault pointed over w: in a level slice a flat ceiling, its height in y the distance
+float WA(float q, float u, float r){ float a = q + r; return uWs < 1e4 ? r - length(vec2(a, u)) : a < r ? sqrt(r * r - a * a) - u : -1e5; }
 ${AIR}${SHARD}
 float depth(vec4 ro, vec4 rd, uvec2 m, vec4 sc, float sr){
   float t = .02;
   for (int i = 0; i < 44; i++) {
     vec4 p = ro + rd * t;
     float d = air(p);
-    if (d < .002 + .002 * t) break;
+    if (d < .004 + .004 * t) break;
     t += d;
     if (t > 30. || (p.y > 14. && rd.y > 0.)) { t = 1e5; break; }
   }
   // two more steps onto the surface: a ragged depth would draw as lines
   if (t < 1e4) { t += air(ro + rd * t); t += air(ro + rd * t); }
+  // the torn shell counts as sky: its ragged rim drew most of the noise
+  if (t < 1e4 && (ro + rd * t).y > tearY(ro + rd * t) - .3) t = 1e5;
   vec4 oc = ro - sc;
   float b = dot(oc, rd);
   if ((m.x | m.y) != 0u && b * b - dot(oc, oc) + sr * sr > 0.)
@@ -605,9 +598,37 @@ void main(){
   vec3 rd3 = normalize(vec3(uv, 1.3));
   vec4 rd = rd3.x * uR + rd3.y * uU + rd3.z * uF, c;
   for (int g = 0; g < 4; g++) {
+    if (uK[g] <= 0.) { c[g] = 0.; continue; }
     // its eye moved along w, the slide's axis
     float t = depth(uPos + vec4(0., 0., 0., uSteps[g]), rd, uMask[g], uGs[g], uGr[g]);
     c[g] = t < 1e4 ? 1. / (t * rd3.z) : 0.;
   }
   o = c;
+}`;
+
+export const LINE_UNIFORMS = ['uRes', 'uGhost', 'uGhostK', 'uGhostPx', 'uFade', 'uOut'];
+
+/** The ghost slices over his view, a pass of its own blended on top (premultiplied), so his view's shader stays lean: from their depths (GHOST_FRAG), their strength, one of their texels. */
+export const LINES_FRAG = `#version 300 es
+precision highp float;
+uniform vec2 uRes, uGhostPx;
+uniform sampler2D uGhost;
+uniform vec4 uGhostK;
+uniform float uFade, uOut;
+out vec4 o;
+${NOISE}
+// one thin line per edge in 1 / depth (flat on every plane): a break drawn where its bend changes sign, so once, not on both sides; a crease where it bends with no break; none against the sky
+void main(){
+  vec2 fc = gl_FragCoord.xy, g = fc / uRes, e = uGhostPx;
+  vec4 c = texture(uGhost, g), l = texture(uGhost, g - vec2(e.x, 0.)), r = texture(uGhost, g + vec2(e.x, 0.));
+  vec4 d = texture(uGhost, g - vec2(0., e.y)), u = texture(uGhost, g + vec2(0., e.y));
+  vec4 bend = l + r + d + u - 4. * c, slope = abs(r - l) + abs(u - d);
+  vec4 brk = smoothstep(.15, .3, slope / (c + .02));
+  vec4 fw = fwidth(bend), sil = brk * (1. - smoothstep(.3, .9, abs(bend) / (fw + 1e-6))) * smoothstep(.1, .25, fw / (slope + 1e-5));
+  vec4 cr = (1. - brk) * smoothstep(.4, .7, abs(bend) / (slope + .004 * c + 1e-5));
+  vec4 ln = max(sil, cr) * uGhostK * step(1e-4, min(min(l, r), min(d, u))) * step(e.x, g.x) * step(g.x, 1. - e.x) * step(e.y, g.y) * step(g.y, 1. - e.y);
+  float k = (.24 + .1 * noise(vec3(fc * .09, 3.))) * (1. - uFade) * (1. - clamp(uOut * .5, 0., 1.));
+  // ana warm, then kata cold over it
+  float a = k * max(ln.x, ln.y), b = k * max(ln.z, ln.w);
+  o = vec4(vec3(1., .55, .2) * a * (1. - b) + vec3(.35, .85, .9) * b, 1. - (1. - a) * (1. - b));
 }`;

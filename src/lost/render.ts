@@ -2,10 +2,10 @@
 import { Renderer } from '../render.ts';
 import { VERT } from '../shader.ts';
 import { sub, len } from '../math4.ts';
-import { FRAG, UNIFORMS, LIT, GHOST_FRAG, GHOST_UNIFORMS } from './shader.ts';
+import { FRAG, UNIFORMS, LIT, GHOST_FRAG, GHOST_UNIFORMS, LINES_FRAG, LINE_UNIFORMS } from './shader.ts';
 import { LAMPS } from './level.ts';
 import { HEAD, HEART, sideOf } from './creature.ts';
-import { STEPS, ghostBones } from './ghost.ts';
+import { STEPS, GHOST_FAR, ghostBones } from './ghost.ts';
 import type { Frame } from './game.ts';
 
 /** A gas jet lights nothing beyond this 4D distance. */
@@ -14,16 +14,20 @@ const FAR = 11;
 /** The ghost pass draws at this fraction of his view's size, each way. */
 const GHOST_RES = 0.4;
 
-/** The ghost slices' depths into a float texture; compiled once his view is up, never blocking. */
+/** The ghost slices' depths into a float texture, then their lines over his view; compiled once his view is up, never blocking. */
 class GhostPass {
   tex: WebGLTexture;
-  private prog: WebGLProgram | null = null;
+  private progs: WebGLProgram[] = [];
   private loc: Record<string, WebGLUniformLocation | null> = {};
+  private lineLoc: Record<string, WebGLUniformLocation | null> = {};
   private fbo: WebGLFramebuffer;
   private linked = false;
   private ok: boolean;
   w = 0;
   h = 0;
+  /** The frame each side (ana, kata) was last drawn: with both on, one side a frame, the stalest first. */
+  private last = [0, 0];
+  private n = 0;
 
   private gl: WebGL2RenderingContext;
   /** Full floats where they filter, else half. */
@@ -40,27 +44,52 @@ class GhostPass {
   ready(): boolean {
     if (this.linked || !this.ok) return this.linked;
     const { gl } = this, par = gl.getExtension('KHR_parallel_shader_compile');
-    if (!this.prog) {
-      const prog = this.prog = gl.createProgram()!;
-      for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, GHOST_FRAG]] as const) {
-        const sh = gl.createShader(type)!;
-        gl.shaderSource(sh, src);
-        gl.compileShader(sh);
-        gl.attachShader(prog, sh);
+    if (!this.progs.length) {
+      for (const frag of [GHOST_FRAG, LINES_FRAG]) {
+        const prog = gl.createProgram()!;
+        for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]] as const) {
+          const sh = gl.createShader(type)!;
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          gl.attachShader(prog, sh);
+        }
+        gl.linkProgram(prog);
+        this.progs.push(prog);
       }
-      gl.linkProgram(prog);
       return false;
     }
-    if (par && !gl.getProgramParameter(this.prog, par.COMPLETION_STATUS_KHR)) return false;
-    if (!gl.getProgramParameter(this.prog, gl.LINK_STATUS)) { this.ok = false; console.error('ghosts:', gl.getProgramInfoLog(this.prog)); return false; }
-    for (const k of GHOST_UNIFORMS) this.loc[k] = gl.getUniformLocation(this.prog, k);
+    if (par && this.progs.some((p) => !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR))) return false;
+    const bad = this.progs.find((p) => !gl.getProgramParameter(p, gl.LINK_STATUS));
+    if (bad) { this.ok = false; console.error('ghosts:', gl.getProgramInfoLog(bad)); return false; }
+    for (const k of GHOST_UNIFORMS) this.loc[k] = gl.getUniformLocation(this.progs[0], k);
+    for (const k of LINE_UNIFORMS) this.lineLoc[k] = gl.getUniformLocation(this.progs[1], k);
     this.linked = true;
     return true;
   }
 
-  /** Draw the four ghosts' depths for a view of w x h. */
-  draw(fr: Frame, w: number, h: number): void {
+  /** The lines over his view, k their strength per ghost, blended onto what is drawn. */
+  lines(fr: Frame, k: number[], w: number, h: number): void {
+    const { gl, lineLoc: loc } = this;
+    gl.useProgram(this.progs[1]);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.uniform1i(loc.uGhost, 0);
+    gl.uniform2f(loc.uRes, w, h);
+    gl.uniform2f(loc.uGhostPx, 1 / this.w, 1 / this.h);
+    gl.uniform4fv(loc.uGhostK, k);
+    gl.uniform1f(loc.uFade, fr.fade);
+    gl.uniform1f(loc.uOut, fr.out);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+  }
+
+  /** Draw one side's ghost depths for a view of w x h, the other side's channels kept; a ghost of strength 0 is skipped. */
+  draw(fr: Frame, k: number[], w: number, h: number): void {
     const { gl, loc } = this;
+    const side = k[2] + k[3] === 0 || (k[0] + k[1] > 0 && this.last[0] <= this.last[1]) ? 0 : 1;
+    this.last[side] = ++this.n;
     const gw = Math.max(2, Math.round(w * GHOST_RES)), gh = Math.max(2, Math.round(h * GHOST_RES));
     if (gw !== this.w || gh !== this.h) {
       this.w = gw; this.h = gh;
@@ -70,13 +99,15 @@ class GhostPass {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex, 0);
     }
-    gl.useProgram(this.prog);
+    gl.useProgram(this.progs[0]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.viewport(0, 0, gw, gh);
     const gb = ghostBones(fr);
     gl.uniform2f(loc.uRes, gw, gh);
     gl.uniform4fv(loc.uPos, fr.pos); gl.uniform4fv(loc.uR, fr.r); gl.uniform4fv(loc.uU, fr.u); gl.uniform4fv(loc.uF, fr.f);
     gl.uniform4fv(loc.uSteps, STEPS);
+    gl.uniform4fv(loc.uK, side ? [0, 0, k[2], k[3]] : [k[0], k[1], 0, 0]);
+    gl.uniform1f(loc.uWs, 1 / Math.max(Math.hypot(fr.r[3], fr.u[3], fr.f[3]), 1e-5));
     gl.uniform4fv(loc.uSide, gb.side);
     gl.uniform4fv(loc.uGs, gb.spheres);
     gl.uniform4fv(loc.uGr, gb.radii);
@@ -86,7 +117,9 @@ class GhostPass {
       gl.uniform4fv(loc.uBa, gb.a); gl.uniform4fv(loc.uBp, gb.p); gl.uniform4fv(loc.uBe, gb.e); gl.uniform4fv(loc.uBs, gb.s);
       gl.uniform4fv(loc.uBu, gb.u); gl.uniform4fv(loc.uBv, gb.v); gl.uniform4fv(loc.uBq, gb.q);
     }
+    gl.colorMask(!side, !side, !!side, !!side);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.colorMask(true, true, true, true);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 }
@@ -102,18 +135,14 @@ export class LostRenderer extends Renderer {
     if (!this.ready()) return;
     const { gl, loc, canvas } = this, main = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram;
     this.resize();
-    // the ghosts, eased; their pass first, into its texture
-    const k = fr.ghost * fr.ghost * (3 - 2 * fr.ghost), ghosts = this.ghosts.ready() && k > 0.002;
+    // the ghosts, eased, per side (ana near, far, kata near, far); their depths first, into their texture, their lines last, over his view
+    const e = (x: number): number => (x < 0.002 ? 0 : x * x * (3 - 2 * x)), far = GHOST_FAR ? 0.4 : 0;
+    const k = [e(fr.ana), e(fr.ana) * far, e(fr.kata), e(fr.kata) * far], ghosts = this.ghosts.ready() && Math.max(...k) > 0;
     if (ghosts) {
-      this.ghosts.draw(fr, canvas.width, canvas.height);
+      this.ghosts.draw(fr, k, canvas.width, canvas.height);
       gl.useProgram(main);
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.ghosts.tex);
-      gl.uniform1i(loc.uGhost, 0);
-      gl.uniform2f(loc.uGhostPx, 1 / this.ghosts.w, 1 / this.ghosts.h);
     }
-    gl.uniform1f(loc.uGhostK, ghosts ? k : 0);
     // the jets nearest him in 4D, each fading out with distance so none pops
     const near = LAMPS.map((l) => ({ l, d: len(sub(l, fr.pos)) })).sort((a, b) => a.d - b.d).slice(0, LIT);
     gl.uniform4fv(loc.uLamp, near.flatMap((n) => n.l));
@@ -146,5 +175,6 @@ export class LostRenderer extends Renderer {
     gl.uniform4fv(loc.uGaze, fr.gaze);
     gl.uniform4fv(loc.uSide, sideOf(fr.joints));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (ghosts) { this.ghosts.lines(fr, k, canvas.width, canvas.height); gl.useProgram(main); }
   }
 }

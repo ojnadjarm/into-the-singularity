@@ -7,6 +7,8 @@ import type { Frame } from './game.ts';
 export const GHOST_ALWAYS = false;
 /** True: the near ghosts hold the creature too, so its loose pieces are seen to join (the far ones only the level: the GPU's share). */
 export const GHOST_CREATURE = true;
+/** True: the far ghosts (two steps) are drawn too, fainter; off, only the nearest one each side. */
+export const GHOST_FAR = false;
 /** Ghosts lie at these steps along w: two ana (warm), two kata (cold), the far ones fainter. */
 export const GHOST_STEP = 0.6;
 export const STEPS = [GHOST_STEP, 2 * GHOST_STEP, -GHOST_STEP, -2 * GHOST_STEP];
@@ -19,6 +21,12 @@ export const W: V4 = [0, 0, 0, 1];
 export function ghostEase(k: number, on: boolean, dt: number, always = GHOST_ALWAYS): number {
   if (always || on) return Math.min(1, k + dt / GHOST_IN);
   return Math.max(0, k - dt / GHOST_OUT);
+}
+
+/** Each side's strength after dt (ana, kata): sliding shows only the side he moves toward, the held look both. */
+export function ghostSides(ana: number, kata: number, slide: number, turn: boolean, dt: number, always = GHOST_ALWAYS): [number, number] {
+  const both = turn && slide === 0;
+  return [ghostEase(ana, slide > 0 || both, dt, always), ghostEase(kata, slide < 0 || both, dt, always)];
 }
 
 /** Where ghost g's rays start: his eye moved by its step along w. */

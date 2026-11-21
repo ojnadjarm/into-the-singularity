@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { type V4, add, scale } from '../src/math4.ts';
 import { Game, idle, SLIDE, type Intent } from '../src/lost/game.ts';
 import { HALL, air } from '../src/lost/level.ts';
-import { GHOST_ALWAYS, GHOST_CREATURE, GHOST_OUT, STEPS, ghostEase, ghostPos, ghostBones } from '../src/lost/ghost.ts';
+import { GHOST_ALWAYS, GHOST_CREATURE, GHOST_FAR, GHOST_OUT, STEPS, ghostEase, ghostPos, ghostBones } from '../src/lost/ghost.ts';
 
 const DT = 1 / 30;
 const hold = (g: Game, secs: number, i: Partial<Intent> = {}): void => {
@@ -73,4 +73,22 @@ test('ghosts: the two constants, always on and the creature included, work', () 
   assert.equal(off.n, 0);
   assert.deepEqual(off.mask, [0, 0, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(ghostBones(fr), on);
+});
+
+test('ghosts (T1806): sliding shows only the side he moves toward, the held look one each side, the far ones off', () => {
+  assert.equal(GHOST_FAR, false);
+  const g = new Game(0);
+  hold(g, 0.2, { slide: 1 });
+  assert.deepEqual([g.ana, g.kata, g.frame().ghost], [1, 0, 1]);
+  hold(g, 0.2, { slide: -1 });
+  assert.ok(g.kata === 1 && g.ana < 1, `toward kata: ana ${g.ana} fading`);
+  hold(g, 1);
+  hold(g, 0.2, { turn: true });
+  assert.deepEqual([g.ana, g.kata], [1, 1]);
+  // sliding while he holds the look: still only the side he moves toward comes in
+  const h = new Game(0);
+  hold(h, 0.2, { turn: true, slide: 1 });
+  assert.deepEqual([h.ana, h.kata], [1, 0]);
+  hold(h, 1);
+  assert.ok(Math.max(h.ana, h.kata, h.ghost) < 1e-9, 'gone 1 s after');
 });

@@ -68,7 +68,7 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
 | `src/lost/game.ts` | rules, no DOM: `Intent` -> `Game.step` (walk, slide, held look, rooms, the hunt, gentle fail) -> `Frame` |
 | `src/lost/bot.ts` | one scripted path per room: the tests walk it, the capture films it |
 | `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), the sky, cues, the Tidewater treatment |
-| `src/lost/ghost.ts` | ghost slices (T1805): the slices 0.6 and 1.2 along w each way, drawn as lines while he slides or holds the look (in 0.15 s, out over 1 s); `GHOST_ALWAYS`, `GHOST_CREATURE` |
+| `src/lost/ghost.ts` | ghost slices (T1805, T1806): the slice 0.6 along w, one thin line per edge; sliding shows the side he moves toward, the held look one each side (in 0.15 s, out over 1 s); `GHOST_ALWAYS`, `GHOST_CREATURE`, `GHOST_FAR` (the slices at 1.2) |
 | `src/lost/render.ts` `score.ts` `main.ts` | the shared `Renderer`, `Synth` and `Sound` with the pilot's shader, sound mapping and page |
 
 Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `LostRenderer.paint(frame)` and

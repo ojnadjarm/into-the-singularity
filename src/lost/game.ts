@@ -3,7 +3,7 @@ import { type V4, v4, add, sub, scale, dot, len } from '../math4.ts';
 import { Camera, EYE } from '../camera.ts';
 import { ROOMS, HALL, EXIT_Z, free, roomAt } from './level.ts';
 import { Creature, TOUCH, REACH, DEN_Z, sdCreature, inSlice, type Slice } from './creature.ts';
-import { ghostEase, GHOST_ALWAYS } from './ghost.ts';
+import { ghostSides, GHOST_ALWAYS } from './ghost.ts';
 
 export const WALK = 2.4;
 export const SLIDE = 1.2;
@@ -47,8 +47,10 @@ export interface Frame {
   out: number;
   /** His speed, units a second. */
   speed: number;
-  /** The ghost slices' strength, 0..1. */
+  /** The ghost slices' strength, 0..1: the stronger side, then ana and kata. */
   ghost: number;
+  ana: number;
+  kata: number;
   events: string[];
 }
 
@@ -64,6 +66,8 @@ export class Game {
   fade = 0;
   /** The ghost slices' strength, and whether they stay at rest. */
   ghost = 0;
+  ana = 0;
+  kata = 0;
   ghostAlways = GHOST_ALWAYS;
   caught = 0;
   out = false;
@@ -94,7 +98,8 @@ export class Game {
     const cam = this.cam;
     this.time += dt;
     this.fade = Math.max(0, this.fade - dt / 1.5);
-    this.ghost = ghostEase(this.ghost, i.slide !== 0 || i.turn, dt, this.ghostAlways);
+    [this.ana, this.kata] = ghostSides(this.ana, this.kata, i.slide, i.turn, dt, this.ghostAlways);
+    this.ghost = Math.max(this.ana, this.kata);
     if (this.out) { this.outT += dt; this.speed = 0; return; }
 
     // he walks and turns his heading only on a level slice, so R and F never hold w and A is w itself
@@ -164,7 +169,7 @@ export class Game {
       pos: this.cam.pos, r: b.r, u: b.u, f: b.f, a: b.a,
       pres: this.pres, joints: this.creature.joints, bones: inSlice(this.creature.joints, this.cam.pos, b.a), gaze: this.creature.gaze, hunting: this.creature.hunting, dw, ds,
       near: clamp(1 - this.touch() / 4, 0, 1),
-      fade: this.fade, out: this.outT, speed: this.speed, ghost: this.ghost, events,
+      fade: this.fade, out: this.outT, speed: this.speed, ghost: this.ghost, ana: this.ana, kata: this.kata, events,
     };
   }
 }
