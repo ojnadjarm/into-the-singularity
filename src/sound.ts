@@ -4,20 +4,24 @@ import { Score, type Msg } from './score.ts';
 
 const KEY = 'fourd.sound';
 
-export class Sound {
-  private score = new Score();
+/** What turns a frame into sound. */
+export interface Scorer<F> { step(fr: F, done: boolean, dt: number): Msg; cue(name: string): void }
+
+export class Sound<F = Frame> {
+  private score: Scorer<F>;
   private pref: { on: boolean; vol: number } = { on: true, vol: 0.6 };
   private ctx?: AudioContext;
   private gain?: GainNode;
   private port?: MessagePort;
   /** Every message and the frame behind it, kept when there is no audio device to play it (captures). */
-  tape: (Msg & { dt: number; fr: Frame; done: boolean; ui: string[] })[] | null;
+  tape: (Msg & { dt: number; fr: F; done: boolean; ui: string[] })[] | null;
   private ui: string[] = [];
   private btn: HTMLButtonElement;
   private slider: HTMLInputElement;
   private silent: boolean;
 
-  constructor(btn: HTMLButtonElement, slider: HTMLInputElement, silent: boolean) {
+  constructor(btn: HTMLButtonElement, slider: HTMLInputElement, silent: boolean, score: Scorer<F> = new Score() as unknown as Scorer<F>) {
+    this.score = score;
     this.btn = btn;
     this.slider = slider;
     this.silent = silent;
@@ -35,7 +39,7 @@ export class Sound {
   }
 
   /** Feed the frame the renderer just drew. */
-  update(fr: Frame, done: boolean, dt: number): void {
+  update(fr: F, done: boolean, dt: number): void {
     const m = this.score.step(fr, done, dt);
     this.tape?.push({ ...m, dt, fr, done, ui: this.ui });
     this.ui = [];

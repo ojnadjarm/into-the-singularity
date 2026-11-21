@@ -10,16 +10,17 @@ export interface Frame {
 }
 
 export class Renderer {
-  private gl: WebGL2RenderingContext;
-  private loc: Record<string, WebGLUniformLocation | null> = {};
-  private canvas: HTMLCanvasElement;
+  protected gl: WebGL2RenderingContext;
+  protected loc: Record<string, WebGLUniformLocation | null> = {};
+  protected canvas: HTMLCanvasElement;
   scale: number;
   private fixed: boolean;
   private acc = 0;
   private n = 0;
   fps = 0;
 
-  constructor(canvas: HTMLCanvasElement, fixedScale?: number) {
+  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG,
+    uniforms = ['uRes', 'uTime', 'uLift', 'uAct', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uVis']) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
     if (!gl) throw new Error('WebGL2 is not available');
     this.gl = gl;
@@ -27,7 +28,7 @@ export class Renderer {
     this.fixed = fixedScale !== undefined;
     this.scale = fixedScale ?? 0.6;
     const prog = gl.createProgram()!;
-    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]] as const) {
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]] as const) {
       const sh = gl.createShader(type)!;
       gl.shaderSource(sh, src);
       gl.compileShader(sh);
@@ -37,8 +38,7 @@ export class Renderer {
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? 'link');
     gl.useProgram(prog);
-    for (const k of ['uRes', 'uTime', 'uLift', 'uAct', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uVis'])
-      this.loc[k] = gl.getUniformLocation(prog, k);
+    for (const k of uniforms) this.loc[k] = gl.getUniformLocation(prog, k);
   }
 
   /** Feed a measured frame time (seconds); the scale chases 40 fps. */
@@ -53,14 +53,21 @@ export class Renderer {
     else if (avg < 0.0175) this.scale = Math.min(1, this.scale * 1.05);
   }
 
-  draw(fr: Frame): void {
+  /** Size the drawing buffer to the canvas and the render scale; `rows` caps its height. */
+  protected resize(rows = 1e9): void {
     const { gl, canvas, loc } = this;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    const w = Math.max(2, Math.round(canvas.clientWidth * dpr * this.scale));
-    const h = Math.max(2, Math.round(canvas.clientHeight * dpr * this.scale));
+    const k = Math.min(dpr * this.scale, rows / canvas.clientHeight);
+    const w = Math.max(2, Math.round(canvas.clientWidth * k));
+    const h = Math.max(2, Math.round(canvas.clientHeight * k));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     gl.uniform2f(loc.uRes, w, h);
+  }
+
+  draw(fr: Frame): void {
+    const { gl, loc } = this;
+    this.resize();
     gl.uniform1f(loc.uTime, fr.time);
     gl.uniform1f(loc.uLift, fr.lift);
     gl.uniform1i(loc.uAct, fr.act);

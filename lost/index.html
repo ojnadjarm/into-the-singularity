@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lost in the 4th Dimension</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="asleep" data-look="1">
+<canvas id="view" aria-label="Your slice of the place"></canvas>
+
+<div id="wake">
+  <h1>Lost in the <em>4th</em> Dimension</h1>
+  <p><span class="desk">Click to wake</span><span class="touch">Touch to wake</span></p>
+</div>
+
+<nav id="looks" aria-label="Look"><button title="Look 1 (key 1)"></button><button title="Look 2 (key 2)"></button><button title="Look 3 (key 3)"></button></nav>
+
+<div id="lever" role="slider" aria-label="Turn the slice" tabindex="0">
+  <div id="knob"></div>
+  <span>turn</span>
+</div>
+
+<footer id="foot">
+  <p id="say"><span id="room"></span><span id="line"></span></p>
+  <div id="bar">
+    <ul id="keys" aria-label="Controls">
+      <li id="k-look"><kbd class="desk">drag</kbd><kbd class="touch">right thumb</kbd> look</li>
+      <li id="k-walk"><kbd class="desk">W A S D</kbd><kbd class="touch">left thumb</kbd> walk</li>
+      <li id="k-slide"><kbd class="desk">Q E</kbd><span class="touch"><button id="kata" aria-label="Slide kata">kata</button><button id="ana" aria-label="Slide ana">ana</button></span> slide</li>
+      <li id="k-turn"><kbd class="desk">R F</kbd><kbd class="touch">lever</kbd> turn</li>
+      <li><button id="square" title="Back to a slice with no w (Space)">steady</button></li>
+    </ul>
+    <div id="sound">
+      <span id="fps"></span>
+      <button id="mute" title="Sound (M)" aria-label="Sound" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 9.5h4l5-4.5v14l-5-4.5H3z" />
+          <path class="wave" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />
+          <path class="cross" d="M15.5 9.5l5 5m0-5l-5 5" />
+        </svg>
+      </button>
+      <input id="volume" type="range" min="0" max="100" step="1" aria-label="Volume">
+    </div>
+  </div>
+  <button id="again">Go in again</button>
+</footer>
+<script src="app.js" type="module"></script>
+</body>
+</html>

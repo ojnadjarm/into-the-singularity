@@ -9,7 +9,7 @@ const SR = 48000, tape = JSON.parse(readFileSync(src, 'utf8')), synth = new Synt
 const score = new Score(), chunks = [];
 let peak = 0, sum = 0, n = 0, owed = 0;
 for (let m of tape) {
-  if (m.fr) {
+  if (m.fr && m.fr.act !== undefined) {
     for (const c of m.ui) score.cue(c);
     m = { ...score.step(m.fr, m.done, m.dt), dt: m.dt };
   }
