@@ -4,10 +4,11 @@ import { type V4, dot } from '../src/math4.ts';
 import { Camera } from '../src/camera.ts';
 import { P, NP, PITCH, Synth } from '../src/synth.ts';
 import { BOXES, ROOMS, HALL, EXIT_Z, BODY, air, free, roomAt, marks } from '../src/lost/level.ts';
-import { PR, REACH, HOME, TOUCH, tips, sdPresence, presGain } from '../src/lost/presence.ts';
+import { REACH, HOME, TOUCH, Creature, sdCreature, sections, presGain } from '../src/lost/creature.ts';
 import { Game, idle, square, mirrored, type Frame } from '../src/lost/game.ts';
 import { PATHS, walk } from '../src/lost/bot.ts';
 import { Score, TONE, EVENTS } from '../src/lost/score.ts';
+import { pieces } from './pieces.ts';
 
 const STEP = 0.25;
 type P3 = [number, number, number];
@@ -36,30 +37,6 @@ function ray(p: V4, d: V4): number {
   let t = 0;
   while (t < 50 && air(p.map((c, i) => c + d[i] * t) as V4) > 0) t += 0.02;
   return t;
-}
-
-/** Separate pieces of the presence in the slice dw along w from its centre. */
-function pieces(dw: number, time = 0): number {
-  const n = 46, h = 0.1, tip = tips(time), c: V4 = [0, 0, 0, 0];
-  const inside = new Uint8Array(n * n * n);
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let k = 0; k < n; k++)
-    inside[(i * n + j) * n + k] = sdPresence([(i - n / 2) * h, (j - n / 2) * h, (k - n / 2) * h, dw], c, tip) < 0 ? 1 : 0;
-  let count = 0;
-  for (let s = 0; s < inside.length; s++) {
-    if (inside[s] !== 1) continue;
-    count++;
-    const todo = [s];
-    inside[s] = 2;
-    while (todo.length) {
-      const a = todo.pop()!, i = Math.floor(a / n / n), j = Math.floor(a / n) % n, k = a % n;
-      for (const [x, y, z] of [[i - 1, j, k], [i + 1, j, k], [i, j - 1, k], [i, j + 1, k], [i, j, k - 1], [i, j, k + 1]]) {
-        if (x < 0 || y < 0 || z < 0 || x >= n || y >= n || z >= n) continue;
-        const b = (x * n + y) * n + z;
-        if (inside[b] === 1) { inside[b] = 2; todo.push(b); }
-      }
-    }
-  }
-  return count;
 }
 
 test('the level: every air box is joined to the rest, and the start poses are in their rooms', () => {
@@ -106,13 +83,14 @@ test('the marks read w: one more stroke per unit, the same along a level slice',
   assert.deepEqual([0.5, 1.5, 2.2, 3.6, 5.6].map(marks), [1, 2, 3, 4, 6]);
 });
 
-test('room 4, the presence: cross-sections appear, are several, merge into one, and are gone again', () => {
-  assert.equal(pieces(REACH + 0.05), 0, 'beyond its reach the slice is empty');
-  assert.equal(pieces(1.4), 3, 'three limbs cut the slice as three bodies');
-  assert.equal(pieces(-1.4), 3);
-  assert.equal(pieces(0.6), 1, 'nearer, they are one body');
-  assert.equal(pieces(0), 1);
-  assert.equal(pieces(-REACH - 0.05), 0);
+test('room 4, the creature: its cross-sections appear, are several pieces of one animal, join in its body, and are gone again', () => {
+  const J = new Creature().joints, w = HOME[3];
+  assert.equal(pieces(J, w + REACH + 0.05), 0, 'beyond its reach the slice is empty');
+  assert.equal(pieces(J, w + 1.15), 1, 'first one shin, standing alone');
+  assert.equal(pieces(J, w + 0.85), 2, 'then two pieces');
+  assert.equal(pieces(J, w - 0.4), 6, 'in the thick of it, six');
+  assert.equal(pieces(J, w), 3, 'in its own slice: its body, and its two hands apart from it');
+  assert.equal(pieces(J, w - REACH - 0.05), 0);
 });
 
 test('room 4: it is heard before it is seen, and louder as it comes', () => {
@@ -121,14 +99,22 @@ test('room 4: it is heard before it is seen, and louder as it comes', () => {
   for (let dw = 6; dw >= 0; dw -= 0.5) { assert.ok(presGain(dw) > last); last = presGain(dw); }
 });
 
-test('room 4: out of its slice he walks through where it is; in its slice it fills the hall', () => {
-  const tip = tips(0), c: V4 = [...HOME];
-  for (let x = -6.75; x <= -4.25; x += 0.25) for (let z = 16; z <= 22; z += 0.25) {
-    assert.ok(sdPresence([x, 1.3, z, c[3] + REACH + BODY], c, tip) > TOUCH, 'touched outside its slice');
+test('room 4: out of its slice he walks through where it is; in its slice he does not get past it', () => {
+  const wait: [number, object][] = [[0.6, { strafe: -1 }], [12, {}]];
+  const g = new Game(HALL);
+  walk(g, wait, 1 / 30, () => {
+    for (let x = -6.75; x <= -4.25; x += 0.5) for (let z = 14.5; z <= 24; z += 0.5)
+      assert.ok(sdCreature([x, 1.3, z, g.pres[3] + REACH + BODY], g.creature.joints) > TOUCH, 'touched outside its slice');
+  });
+  // it has come to his w and stands past the screen: by either side of the arch or its middle, it has him
+  for (const side of [-0.2, 0, 0.2]) {
+    const h = new Game(HALL);
+    walk(h, wait);
+    assert.equal(h.caught, 0, 'caught in the gallery');
+    assert.ok(Math.abs(h.cam.pos[3] - h.pres[3]) < 0.01, 'it did not come to his slice');
+    walk(h, [[Math.abs(side), { strafe: Math.sign(side) }], [5, { fwd: 1 }]]);
+    assert.ok(h.caught >= 1, `he got past it in its own slice, ${side} off the middle`);
   }
-  const gap = [-6.75, -4.25].map((x) => sdPresence([x, 1.3, c[2], c[3]], c, tip));
-  assert.ok(Math.max(...gap) < TOUCH, `no way past it in its own slice: ${gap}`);
-  assert.ok(PR * 2 < 3, 'it fits the hall');
 });
 
 test('room 4: standing still in the hall it comes for him; he is put back at the door, gently', () => {

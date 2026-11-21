@@ -1,37 +1,42 @@
+@font-face { font-family: Fell; src: url(fonts/fell.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Fell; font-style: italic; src: url(fonts/fell-italic.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Fell SC"; src: url(fonts/fell-sc.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Fraktur; src: url(fonts/fraktur.woff2) format("woff2"); font-display: swap; }
+
+/* 1 Gaslight */
 :root {
   --m: clamp(0.75rem, 2.4vw, 2.5rem);
-  --fg: #ecd9b0;
-  --dim: rgb(236 217 176 / 0.55);
-  --panel: rgb(20 11 6 / 0.55);
+  --fg: #ecdcae;
+  --dim: rgb(236 220 174 / 0.55);
+  --panel: rgb(9 9 7 / 0.6);
   --edge: transparent;
-  --accent: #e2622a;
-  --font: "Iowan Old Style", "Palatino Linotype", Palatino, "P052", "URW Palladio L", Georgia, serif;
-  --caps: none;
-  --track: 0;
+  --accent: #e9a233;
+  --title: #f1c15c;
+  --font: Fell, "Iowan Old Style", "Palatino Linotype", Palatino, "P052", Georgia, serif;
+  --head: "Fell SC", Fell, Georgia, serif;
   --style: italic;
 }
 
+/* 2 Black Plate */
 body[data-look="2"] {
-  --fg: #15141c;
-  --dim: rgb(21 20 28 / 0.6);
-  --panel: rgb(232 224 200 / 0.9);
-  --edge: #15141c;
-  --accent: #c2260f;
-  --font: "Didot", "Bodoni 72", "C059", "Century Schoolbook", "Times New Roman", serif;
-  --caps: small-caps;
-  --track: 0.06em;
+  --fg: #ece5cd;
+  --dim: rgb(236 229 205 / 0.6);
+  --panel: rgb(8 8 10 / 0.88);
+  --edge: rgb(236 229 205 / 0.7);
+  --accent: #d6391d;
+  --title: #ece5cd;
   --style: normal;
 }
 
+/* 3 Vespers */
 body[data-look="3"] {
-  --fg: #d6e0c4;
-  --dim: rgb(214 224 196 / 0.55);
-  --panel: rgb(4 7 9 / 0.82);
-  --edge: #3a7f79;
-  --accent: #f52a22;
-  --font: ui-monospace, "DejaVu Sans Mono", "Nimbus Mono PS", Menlo, Consolas, monospace;
-  --caps: none;
-  --track: 0.14em;
+  --fg: #f4dfa0;
+  --dim: rgb(244 223 160 / 0.6);
+  --panel: rgb(38 5 12 / 0.82);
+  --edge: #b98a2c;
+  --accent: #e3273c;
+  --title: #f6c648;
+  --head: Fraktur, "Fell SC", Georgia, serif;
   --style: normal;
 }
 
@@ -42,15 +47,22 @@ html, body {
   overflow: hidden;
   background: #070504;
   color: var(--fg);
-  font: var(--style) clamp(0.9rem, 0.8rem + 0.45vw, 1.3rem)/1.4 var(--font);
-  font-variant-caps: var(--caps);
-  letter-spacing: var(--track);
+  font: var(--style) clamp(0.95rem, 0.84rem + 0.45vw, 1.35rem)/1.4 var(--font);
   overscroll-behavior: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-body[data-look="3"] { text-transform: uppercase; font-size: clamp(0.72rem, 0.64rem + 0.36vw, 1.05rem); }
+/* the plate mark: a rule round the whole print */
+body[data-look="2"]::after {
+  content: "";
+  position: fixed;
+  inset: calc(var(--m) * 0.35);
+  border: 1px solid var(--edge);
+  outline: 1px solid var(--edge);
+  outline-offset: 3px;
+  pointer-events: none;
+}
 
 #view {
   position: fixed;
@@ -61,13 +73,8 @@ body[data-look="3"] { text-transform: uppercase; font-size: clamp(0.72rem, 0.64r
   cursor: grab;
 }
 
-body[data-look="3"] #view { image-rendering: pixelated; }
-
 button {
   font: inherit;
-  font-variant-caps: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
   color: inherit;
   background: none;
   border: 1px solid transparent;
@@ -93,7 +100,7 @@ button:focus-visible, #lever:focus-visible { outline: 2px solid var(--accent); o
   padding: var(--m);
   text-align: center;
   background: radial-gradient(closest-side, rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.88));
-  color: #ecd9b0;
+  color: var(--fg);
   pointer-events: none;
   transition: opacity 1.2s;
 }
@@ -101,20 +108,18 @@ button:focus-visible, #lever:focus-visible { outline: 2px solid var(--accent); o
 body:not(.asleep) #wake { opacity: 0; }
 
 h1 {
-  font-size: clamp(2rem, 1rem + 6.5vw, 7.5rem);
-  font-weight: 400;
-  line-height: 0.95;
-  letter-spacing: -0.02em;
+  font: 400 clamp(2rem, 1rem + 6.5vw, 7.5rem)/0.95 var(--font);
+  font-style: var(--style);
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 
-h1 em { color: #e2622a; }
-body[data-look="2"] #wake { color: #e8e0c8; }
-body[data-look="2"] h1 { letter-spacing: 0.02em; }
-body[data-look="2"] h1 em { color: #e8e0c8; font-style: italic; }
-body[data-look="3"] #wake { color: #d6e0c4; }
-body[data-look="3"] h1 { font-size: clamp(1.5rem, 0.8rem + 4.6vw, 5.5rem); letter-spacing: 0.08em; line-height: 1.1; }
-body[data-look="3"] h1 em { color: #f52a22; font-style: normal; }
+h1 em { color: var(--title); }
+#wake p { font-family: var(--head); font-style: normal; letter-spacing: 0.14em; }
+body[data-look="2"] h1 { font-family: var(--head); letter-spacing: 0.04em; }
+body[data-look="2"] h1 em { font-family: var(--font); font-style: italic; }
+body[data-look="3"] h1 { font-family: var(--head); line-height: 1.05; }
+body[data-look="3"] h1 em { font-style: normal; color: var(--accent); }
 
 .asleep #looks, .asleep #lever, .asleep #foot { opacity: 0; }
 #looks, #lever, #foot { transition: opacity 1.2s; }
@@ -138,7 +143,8 @@ body[data-look="3"] h1 em { color: #f52a22; font-style: normal; }
   background: var(--panel);
   border-color: var(--edge);
   color: var(--dim);
-  font-size: 0.85em;
+  font: 0.85em var(--head);
+  letter-spacing: 0.06em;
 }
 
 #looks button[aria-pressed="true"] { color: var(--fg); border-bottom: 2px solid var(--accent); }
@@ -172,12 +178,10 @@ body[data-look="3"] h1 em { color: #f52a22; font-style: normal; }
   top: 100%;
   left: 50%;
   translate: -50% 0.25em;
-  font-size: 0.8em;
+  font: 0.8em var(--head);
   pointer-events: none;
   text-shadow: 0 0 0.4em #000;
 }
-
-body[data-look="2"] #lever span { text-shadow: none; background: var(--panel); padding: 0 0.3em; }
 
 /* the room's one line, the legend, the sound */
 #foot {
@@ -203,11 +207,13 @@ body[data-look="2"] #lever span { text-shadow: none; background: var(--panel); p
   border: 1px solid var(--edge);
 }
 
-body[data-look="1"] #say { background: none; text-shadow: 0 0 0.5em #000, 0 0 0.15em #000; }
+body[data-look="1"] #say { background: none; text-shadow: 0 0 0.5em #000, 0 0 0.15em #000, 0 0 1em #000; }
 body[data-look="2"] #say { outline: 1px solid var(--edge); outline-offset: 3px; }
-body[data-look="3"] #say { font-size: clamp(0.8rem, 0.7rem + 0.6vw, 1.35rem); text-align: left; border-left: 0.5em solid var(--accent); }
+body[data-look="3"] #say { border-width: 1px 0; border-image: linear-gradient(90deg, transparent, var(--edge) 20%, var(--edge) 80%, transparent) 1; }
 
-#room { display: block; font-size: 0.6em; color: var(--dim); letter-spacing: 0.12em; }
+#room { display: block; font: 0.6em var(--head); color: var(--dim); letter-spacing: 0.14em; }
+body[data-look="2"] #room::before { content: "Plate " attr(data-n) " \00b7  "; }
+body[data-look="3"] #room { font-size: 0.95em; letter-spacing: 0.02em; color: var(--title); }
 #room:empty { display: none; }
 
 #bar {
@@ -235,8 +241,7 @@ body[data-look="3"] #say { font-size: clamp(0.8rem, 0.7rem + 0.6vw, 1.35rem); te
 }
 
 kbd, #keys button {
-  font: inherit;
-  font-style: normal;
+  font: 0.95em var(--head);
   padding: 0.05em 0.45em;
   border: 1px solid var(--dim);
   color: var(--fg);

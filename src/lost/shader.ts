@@ -1,22 +1,36 @@
-/** GLSL for the pilot: the level's air boxes written out as a 4D distance field, and the three looks. */
-import { BOXES, EXIT_Z } from './level.ts';
-import { PR, LIMBS } from './presence.ts';
+/** GLSL for the pilot: the level's vaulted boxes and the creature's bones written out as 4D distance fields, and the three looks. */
+import { type Box, BOXES, EXIT_Z, RIB, RIB_W, CORBEL } from './level.ts';
+import { BONES, RADII, JOINTS, HEAD } from './creature.ts';
 
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 const v = (a: number[]): string => `vec4(${a.map(f).join(', ')})`;
 
 /** Names of the looks, in key order 1 2 3. */
-export const LOOKS = ['Ossuary', 'Etching', 'Dead Signal'];
+export const LOOKS = ['Gaslight', 'Black Plate', 'Vespers'];
+/** Gas jets the shader lights at once: the nearest to him. */
+export const LIT = 4;
 
-export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uLook', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uPres', 'uTip'];
+export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uLook', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uPres', 'uJ', 'uGaze', 'uLamp', 'uLampK'];
+
+/** One box of air: walls, one pointed arch per spanned axis, floor and cap, ribs. */
+const boxSrc = (b: Box): string => {
+  const arch = ['x', 'z', 'w'].map((a, i) => {
+    const r = f((1 + b.e[i]) * b.h[[0, 2, 3][i]]);
+    return b.e[i] >= 0 ? ` v = min(v, ${r} - length(vec2(q.${a} + ${r}, u)));` : '';
+  }).join('');
+  return `  q = abs(p - ${v(b.c)}) - ${v(b.h)}; u = max(p.y - ${f(b.ys)}, 0.); v = -max(q.x, max(q.z, q.w));${arch} k = min(v, -q.y);`
+    + (b.rib ? ` k = min(k, max(max(v - ${f(RIB)}, rs), ${f(b.ys - CORBEL)} - p.y));` : '') + ' d = max(d, k);';
+};
+const boneSrc = (k: number): string => `bone(p, uJ[${BONES[k][0]}], uJ[${BONES[k][1]}], ${f(RADII[BONES[k][0]])}, ${f(RADII[BONES[k][1]])})`;
 
 export const FRAG = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime, uFade, uOut, uNear;
 uniform int uLook;
-uniform vec4 uPos, uR, uU, uF, uA, uPres;
-uniform vec4 uTip[${LIMBS}];
+uniform vec4 uPos, uR, uU, uF, uA, uPres, uGaze;
+uniform vec4 uJ[${JOINTS}], uLamp[${LIT}];
+uniform float uLampK[${LIT}];
 out vec4 o;
 
 const float GD = .7;
@@ -29,41 +43,57 @@ float noise(vec3 p){
              mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), u.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), u.x), u.y), u.z);
 }
 float fbm(vec3 p){ return .5 * noise(p) + .3 * noise(p * 2.3 + 7.) + .2 * noise(p * 5.1 + 3.); }
-float bayer(vec2 p){
-  ivec2 i = ivec2(p) & 3;
-  return (float(int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)[i.y * 4 + i.x]) + .5) / 16.;
-}
 
-// depth into the air (positive) or the rock: the level's boxes
+// distance out of the nearest rib's slab: ribs sit on odd z and odd w
+float ribs(vec4 p){ return min(abs(mod(p.z, 2.) - 1.), abs(mod(p.w, 2.) - 1.)) - ${f(RIB_W)}; }
+
+// depth into the air (positive) or the rock: the level's boxes, each under its pointed vault
 float air(vec4 p){
-  float d = 1e5; vec4 q;
-${BOXES.map((b) => `  q = abs(p - ${v(b.c)}) - ${v(b.h)}; d = min(d, max(max(q.x, q.y), max(q.z, q.w)));`).join('\n')}
-  return -d;
-}
-
-float smin(float a, float b, float k){ float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
-
-// the presence: a 4D ball with limbs, six of them along w
-float pres(vec4 p){
-  vec4 q = p - uPres;
-  float l = length(q);
-  if (l > 3.6) return l - 3.;
-  float d = l - ${f(PR)};
-  for (int i = 0; i < ${LIMBS}; i++) {
-    vec4 t = uTip[i];
-    float h = clamp(dot(q, t) / dot(t, t), 0., 1.);
-    d = smin(d, length(q - t * h) - (.34 - .18 * h), .45);
-  }
+  float d = -1e5, rs = ribs(p), u, v, k; vec4 q;
+${BOXES.map(boxSrc).join('\n')}
   return d;
 }
 
-// its skin: bands that crawl as w changes, so it is never the same body twice
-float skin(vec4 q){ return q.y * 13. + 2. * sin(q.x * 5. + q.w * 4.) + 2. * sin(q.z * 5. - q.w * 3.) - uTime * .5; }
+// a bone: a tapered capsule in 4D; gH is how far along it the nearest point lies
+float gH;
+float bone(vec4 p, vec4 a, vec4 b, float ra, float rb){
+  vec4 pa = p - a, ba = b - a;
+  gH = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.);
+  return length(pa - ba * gH) - mix(ra, rb, gH);
+}
+
+// the creature: its skeleton, joints from the game
+float pres(vec4 p){
+  vec4 q = p - uPres; q.y = p.y - 1.8;
+  float l = length(q);
+  if (l > 3.4) return l - 2.8;
+  float d = 1e5;
+${BONES.map((_, k) => `  d = min(d, ${boneSrc(k)});`).join('\n')}
+  return d;
+}
+
+// which bone, and where along it
+void presAt(vec4 p, out int id, out float h){
+  float d, best = 1e5;
+${BONES.map((_, k) => `  d = ${boneSrc(k)}; if (d < best) { best = d; id = ${k}; h = gH; }`).join('\n')}
+}
+
+// light gathered along a ray from a point of light at L: the integral of 1 / (1 + k r^2), in closed form
+float halo(vec4 ro, vec4 rd, float T, vec4 L, float k){
+  vec4 d = ro - L;
+  float b = dot(d, rd), m = sqrt(max(dot(d, d) - b * b, 0.) + 1. / k);
+  return (atan((T + b) / m) - atan(b / m)) / (k * m);
+}
 
 struct S {
-  int kind;            // 0 nothing, 1 rock, 2 the presence
+  int kind, bid;       // 0 nothing, 1 rock, 2 the creature; its bone
   vec4 p, n;
   float t, facing, aa, lamp, ao, crease, wn, wmix, tc, tally, strata, grout, ca, ck, edge, ga, gk, exitl;
+  float bh, eye;       // along the bone; its eye, a ring round the root of its beak: 1 on the ring's middle, under 0 off it
+  float win, wd, lead; // a lancet window: inside, distance to its edge, its leading
+  float rib, joint, tone;        // on a rib; mortar; each stone's own tone
+  float gas, glow, core, eyed, eyeg; // gas jets: on the surface, in the fog, the flame; the eye's light likewise
+  vec2 wuv;
   bool fl, ce;
 };
 
@@ -79,136 +109,166 @@ float hatch(float c, float tone, float t){
 
 const vec3 EXIT = vec3(1.9, 1.6, 1.15);
 
-// 1 Ossuary: a lamp in umber dark, ribbed bone-coloured stone, ember haze far off; w reads as heat
-vec3 ossuary(S s){
-  vec3 fog = mix(vec3(.020, .040, .038), vec3(.22, .065, .014), s.wn) * (1. - .6 * uNear);
-  vec3 ana = vec3(1., .30, .05), kata = vec3(.20, .80, .70), col = fog;
-  float lamp = s.facing / (1. + s.t * s.t * .16);
+// 1 Gaslight: soot-black ashlar, gas jets in a sulphur fog, moon in the lancets; iron ribs, wet flags
+vec3 gaslight(S s){
+  vec3 gas = vec3(1., .72, .32), moon = vec3(.20, .34, .40), ana = vec3(1., .5, .1), kata = vec3(.2, .8, .78);
+  float fk = .9 + .1 * sin(uTime * 13.) * sin(uTime * 5.7);
+  vec3 fog = vec3(.007, .011, .012) * (1. - .6 * uNear), col = fog;
+  vec3 light = vec3(1., .8, .58) * .7 * s.lamp + gas * 3.4 * s.gas * fk + vec3(.7, 1., .82) * 2. * s.eyed
+    + moon * (.07 + .2 * smoothstep(1., 6., s.p.y));
   if (s.kind == 1) {
-    vec3 q = s.p.xyz + s.p.w * vec3(.37, .11, .53);
-    float grain = fbm(q * 4.), warp = fbm(q * .7);
-    // ribs: tall bone columns, each with a dark gap, tied by sinews
-    float x = s.tc * 2. + .55 * warp + .06 * sin(s.p.y * 2.3 + warp * 9.);
-    float rib = pow(abs(sin(x * 3.14159)), .6), gap = 1. - smoothstep(.0, .16, abs(sin(x * 3.14159)));
-    float sinew = smoothstep(.86, 1., sin(s.p.y * 7. + 2.5 * warp + floor(x) * 2.4)) * rib;
-    vec3 base = s.fl ? vec3(.085, .06, .045) * (.5 + grain) : s.ce ? vec3(.035, .026, .022)
-      : mix(vec3(.05, .03, .022), vec3(.52, .41, .27), rib * (.55 + .45 * grain)) * (1. - .8 * gap) * (1. + .6 * sinew);
-    if (!s.fl && !s.ce) base *= .3 + .7 * smoothstep(-.1, 1., s.p.y) * (1. - .55 * smoothstep(2., 3.2, s.p.y));
-    col = base * 1.15 * lamp * mix(.2, 1., s.ao) * vec3(1., .68, .40) + base * fog * 2.5 * mix(.35, 1., s.ao);
-    col *= 1. - .9 * s.tally;
-    col += vec3(.9, .55, .25) * .05 * s.tally * lamp;
-    col = mix(col, vec3(.012, .006, .005), .85 * s.strata);
-    float vein = 1. - smoothstep(.0, .045, abs(fbm(q * 1.6 + 11.) - .5));
-    if (s.fl) {
-      col *= 1. - .6 * s.grout;
-      col += s.grout * (ana * s.ca + kata * s.ck) * .3 / (1. + s.t * .12);
-    } else col += (ana * s.ca + kata * s.ck) * (.02 + .75 * vein) * (.7 + .3 * sin(uTime * 1.3 + q.y * 2.));
+    vec3 q = s.p.xyz + s.p.w * vec3(.37, .11, .53), base;
+    float grime = fbm(q * vec3(3., .6, 3.));
+    if (s.fl) base = vec3(.06, .064, .07) * (.5 + .9 * s.tone) * (1. - .7 * s.grout);
+    else {
+      base = mix(vec3(.022, .025, .032), vec3(.13, .13, .135), s.tone * s.tone * .8 + .2 * grime) * (1. - .8 * s.joint);
+      base *= mix(1., .4, smoothstep(1.4, 5., s.p.y)) * (.55 + .9 * grime);
+      base = mix(base, vec3(.016, .017, .02), .8 * s.rib);
+    }
+    col = base * light * mix(.2, 1., s.ao);
+    // wet stone: the lights lie on the flags
+    if (s.fl) col += (gas * 2. * s.gas * fk + vec3(1., .8, .58) * .5 * s.lamp + moon * .25) * .3 * smoothstep(.5, 1., s.tone + .5 * grime);
+    col *= 1. - .6 * (1. - smoothstep(.0, .06, s.wd)) * (1. - s.win);
+    col = mix(col, moon * (.7 + .9 * grime) * (1. - .85 * s.lead), s.win);
+    col = mix(col, vec3(.55, .52, .45) * (.12 + light), .85 * s.tally);
+    col = mix(col, vec3(.004), .85 * s.strata);
+    if (s.fl) col += s.grout * (ana * s.ca + kata * s.ck) * .3 / (1. + s.t * .12);
+    else col += (ana * s.ca + kata * s.ck) * (.03 + .8 * s.joint) * (.75 + .25 * sin(uTime * 1.3 + q.y * 2.));
     col = mix(col, EXIT, s.exitl);
   } else if (s.kind == 2) {
-    vec4 q = s.p - uPres;
-    float rings = pow(.5 + .5 * sin(skin(q)), 2.);
-    col = mix(vec3(.02, .008, .006), vec3(.62, .52, .36), pow(s.facing, 1.2) * (.25 + .75 * rings)) * (.08 + .95 * lamp);
-    col += vec3(.50, .04, .01) * pow(1. - s.facing, 2.5);
+    // wet black against the lit fog, bone showing at every joint
+    float knuckle = smoothstep(.34, .5, abs(s.bh - .5)), stria = .8 + .2 * sin(s.bh * 60.);
+    col = mix(vec3(.012, .013, .016), vec3(.42, .39, .32) * stria, .8 * knuckle) * (light + .03) + moon * .7 * pow(1. - s.facing, 3.);
+    col = mix(col, vec3(.75, 1., .82) * 1.8, smoothstep(0., .3, s.eye));
   }
-  col = mix(col, fog * (1. + .8 * s.exitl), 1. - exp(-s.t * .09));
+  col = mix(col, fog * (1. + 3. * s.exitl), 1. - exp(-s.t * .09));
+  col += gas * fk * (.07 * s.glow + 4. * s.core) + vec3(.6, 1., .8) * .2 * s.eyeg;
   col = mix(col, ana * .45, .35 * (1. - exp(-s.ga * .6)));
   col = mix(col, kata * .35, .35 * (1. - exp(-s.gk * .6)));
-  if (s.kind != 2) col *= .4 + .6 * smoothstep(.0, .012, s.edge);
+  if (s.kind != 2) col *= .45 + .55 * smoothstep(.0, .012, s.edge);
   return col;
 }
 
-// 2 Etching: black line on bone paper, tone carried by hatching alone; ink colour reads w
-vec3 etching(S s, vec2 fc){
-  vec3 paper = vec3(.90, .87, .78) * (.95 + .07 * noise(vec3(fc * .35, 1.)));
-  vec3 ink = mix(vec3(.03, .05, .15), vec3(.17, .05, .02), s.wn);
-  vec3 ana = vec3(.80, .13, .06), kata = vec3(.05, .26, .58);
+// 2 Black Plate: a wood engraving cut in the dark: black block, light is white line alone; ink colour reads w
+vec3 plate(S s, vec2 fc){
+  vec3 paper = vec3(.93, .90, .80) * (.94 + .08 * noise(vec3(fc * .4, 1.))), ink = vec3(.025, .024, .03);
+  vec3 ana = vec3(.86, .16, .08), kata = vec3(.16, .42, .82);
   float k = 0., ka = 0., kk = 0.;
+  float L = .8 * s.lamp + 1.8 * s.gas + 1.6 * s.eyed;
   if (s.kind == 1) {
-    float tone = (.16 + 1.05 * s.lamp) * mix(.25, 1., s.ao) * (s.ce ? .45 : s.fl ? .8 : 1.) * exp(-s.t * .055);
+    float tone = (.02 + L) * mix(.2, 1., s.ao) * (s.fl ? .8 : 1.) * (1. - .5 * s.rib) * (.55 + .6 * s.tone);
     tone = clamp(tone + 2. * s.exitl, 0., 1.);
-    float c1 = s.fl || s.ce ? s.p.x + s.p.z + s.p.w : s.p.y + .45 * s.tc;
-    float c2 = s.fl || s.ce ? s.p.x - s.p.z + s.p.w : s.p.y * .35 - s.tc;
-    k = hatch(c1, smoothstep(.0, .75, tone), s.t);
-    k = max(k, hatch(c2, smoothstep(.0, .42, tone), s.t));
-    k = max(k, max(s.crease, s.tally));
+    float c1 = s.fl ? s.p.x + s.p.z + s.p.w : s.p.y + .3 * s.tc, c2 = s.fl ? s.p.x - s.p.z + s.p.w : s.tc - .2 * s.p.y;
+    k = hatch(c1, 1. - .8 * smoothstep(.0, .9, tone), s.t);
+    k = max(k, hatch(c2, 1. - .8 * smoothstep(.5, 1.2, tone), s.t));
+    k *= 1. - max(s.joint, s.fl ? s.grout : 0.) * (1. - s.exitl);
+    k *= smoothstep(.0, .05, s.wd);
+    k = max(k, s.win * (1. - s.lead));
+    k = max(k, s.tally);
     k = max(k, s.strata * step(.5, fract(s.p.y * 6. + s.p.x * 6. + s.p.z * 6.)));
-    k *= 1. - s.exitl;
-    if (s.fl) { k = max(k, .6 * s.grout * (1. - max(s.ca, s.ck))); ka = s.grout * s.ca; kk = s.grout * s.ck; }
-    else if (!s.ce) {
-      ka = s.ca * hatch(s.tc + s.p.w, .55, s.t);
-      kk = s.ck * hatch(s.tc + s.p.w + .5 * s.p.y, .55, s.t);
+    if (s.fl) { ka = s.grout * s.ca; kk = s.grout * s.ck; }
+    else {
+      ka = s.ca * hatch(s.tc + s.p.w, .72, s.t);
+      kk = s.ck * hatch(s.tc + s.p.w + .5 * s.p.y, .72, s.t);
     }
   } else if (s.kind == 2) {
-    vec4 q = s.p - uPres;
-    k = hatch(length(q) + .04 * sin(q.y * 9. + uTime), .62 * pow(s.facing, 1.6) * s.lamp * 2.2, s.t);
-    k = max(k, 1. - smoothstep(.0, .12, s.facing - .1));
-  } else k = 1.;
-  if (s.kind != 2) k = max(k, 1. - smoothstep(.004, .008, s.edge));
-  vec3 col = mix(paper, ink, clamp(k, 0., 1.) * .96);
-  col = mix(col, ana, ka * .9);
-  col = mix(col, kata, kk * .9);
+    // a specimen: rings cut round every bone, a white rim, a white eye
+    float tone = clamp(.14 + 1.4 * L + .3 * pow(1. - s.facing, 2.), 0., 1.);
+    k = hatch(s.bh * 1.3 + float(s.bid) * .13, 1. - tone, s.t);
+    k = max(k, 1. - smoothstep(.16, .3, s.facing));
+    k = max(k, smoothstep(0., .2, s.eye));
+  }
+  if (s.kind == 1) k = max(k, (1. - smoothstep(.004, .008, s.edge)) * smoothstep(.0, .25, L + .1));
+  // lamplight in the fog: level lines that swell toward the flame
+  float g = clamp(.07 * s.glow + 3. * s.core + .15 * s.eyeg, 0., 1.);
+  k = max(k, 1. - smoothstep(g - .12, g + .12, abs(fract(fc.y / max(4., uRes.y / 190.)) - .5) * 2. + .12));
+  vec3 col = mix(ink, paper, clamp(k, 0., 1.));
+  col = mix(col, ana, ka * .95);
+  col = mix(col, kata, kk * .95);
   float st = hash(floor(fc * .5) + floor(uTime * 8.));
   col = mix(col, ana, step(st + .02, .3 * (1. - exp(-s.ga * .6))));
   col = mix(col, kata, step(st + .02, .3 * (1. - exp(-s.gk * .6))));
-  // the plate presses harder as it nears
-  col = mix(col, ink, uNear * uNear * step(.93, noise(vec3(fc.x * .012, fc.y * .5, floor(uTime * 9.)))));
+  // the block is bitten as it nears
+  col = mix(col, paper, uNear * uNear * step(.93, noise(vec3(fc.x * .012, fc.y * .5, floor(uTime * 9.)))));
   return col;
 }
 
-// 3 Dead Signal: four tones and a dither on a coarse raster; red is the only alarm
-vec3 signal(S s, vec2 fc){
-  vec3 c0 = vec3(.02, .03, .04), c3 = vec3(.84, .88, .76);
-  vec3 c1 = mix(vec3(.05, .17, .20), vec3(.21, .09, .07), s.wn);
-  vec3 c2 = mix(vec3(.20, .50, .47), vec3(.62, .36, .13), s.wn);
-  vec3 ana = vec3(.96, .16, .13), kata = vec3(.50, .90, 1.);
-  float b = bayer(fc), lum = 0.;
-  vec3 col;
+// 3 Vespers: painted Gothic Revival: oxblood dado and gilt diaper, a blue vault of gold stars, encaustic tiles, stained glass
+vec3 vespers(S s){
+  vec3 gold = vec3(1., .70, .22), ruby = vec3(.85, .03, .08), ana = vec3(1., .62, .15), kata = vec3(.35, .8, 1.);
+  float fk = .88 + .12 * sin(uTime * 9.) * sin(uTime * 6.1);
+  vec3 fog = vec3(.014, .004, .018) * (1. - .5 * uNear), col = fog;
+  vec3 light = vec3(1., .78, .5) * 1.1 * s.lamp + gold * 3. * s.gas * fk + ruby * 3. * s.eyed
+    + vec3(.05, .035, .11) * (.3 + .7 * smoothstep(0., 6., s.p.y));
+  float lum = dot(light, vec3(.4));
   if (s.kind == 1) {
-    lum = (.10 + 1.1 * s.lamp) * mix(.3, 1., s.ao) * exp(-s.t * .085);
-    if (s.fl) lum *= .75 * (1. - .6 * s.grout);
-    else if (s.ce) lum *= .4;
-    else {
-      float seam = max(step(abs(fract(s.tc * .5) - .5), .012 + s.aa), step(min(abs(s.p.y - 1.), abs(s.p.y - 2.2)), .014 + s.aa));
-      lum *= 1. - .65 * seam;
+    vec3 base;
+    float gilt = 0., y = s.p.y;
+    vec2 g = vec2(s.tc, y) * 4.;
+    float u = g.x + g.y, v = g.x - g.y;
+    float lat = 1. - smoothstep(.015, .03 + 4. * s.aa, min(abs(fract(u) - .5), abs(fract(v) - .5)));
+    float bud = 1. - smoothstep(.1, .13 + 4. * s.aa, length(vec2(abs(fract(u + .5) - .5), abs(fract(v + .5) - .5))));
+    if (s.fl) {
+      vec2 c = fract(s.p.xz * 2.) - .5, id = floor(s.p.xz * 2.);
+      float chk = mod(id.x + id.y, 2.), qf = min(length(abs(c) - vec2(.17, 0.)), length(abs(c) - vec2(0., .17))) - .13;
+      base = mix(vec3(.12, .016, .018), vec3(.035, .028, .03), chk);
+      base = mix(base, mix(vec3(.30, .21, .09), vec3(.14, .018, .02), chk), 1. - smoothstep(-.01, .01, qf));
+      base *= .25 + .75 * smoothstep(.0, .03, .5 - max(abs(c.x), abs(c.y)));
+    } else if (s.n.y < -.12) {
+      // the vault: ultramarine, sown with gold stars
+      vec2 sg = vec2(s.tc, y + .5 * (s.p.x + s.p.z)) * 2.4, sc = fract(sg) - .5;
+      base = vec3(.03, .065, .40) * (.7 + .5 * s.tone);
+      gilt = step(hash(floor(sg)), .6) * (1. - smoothstep(.06, .08, length(sc) * (1. + .4 * cos(5. * atan(sc.y, sc.x)))));
+    } else {
+      base = y < 1.15 ? vec3(.17, .014, .026) : y < 1.7 ? vec3(.016, .018, .024) : vec3(.010, .035, .04);
+      gilt = y < 1.15 ? max(.6 * lat, bud) : y < 1.7 ? step(y, 1.19) + step(1.66, y) : bud * step(.5, fract(u * .5)) * step(.5, fract(v * .5));
+      base *= 1. - .5 * s.joint;
     }
-    lum = max(lum, .95 * max(s.tally, s.strata));
-    lum = max(lum, 1.6 * s.exitl);
-  } else if (s.kind == 2) lum = .0;
-  float q = clamp(lum, 0., .999) * 3.;
-  float idx = floor(q + b);
-  col = idx < .5 ? c0 : idx < 1.5 ? c1 : idx < 2.5 ? c2 : c3;
-  if (s.kind == 1) {
-    float stripe = s.fl ? s.grout : step(.5, fract((s.tc + s.p.y + s.p.w) * 2.)) * step(b, .7);
-    if (!s.ce) {
-      if (s.ca * stripe > b * .9) col = ana;
-      else if (s.ck * stripe > b * .9) col = kata;
-    }
-  } else if (s.kind == 2) col = pow(s.facing, .8) * (.55 + .45 * sin(skin(s.p - uPres))) > b ? ana : c0;
-  if (.3 * (1. - exp(-s.ga * .6)) > b) col = ana;
-  else if (.3 * (1. - exp(-s.gk * .6)) > b) col = kata;
-  col *= .84 + .16 * step(.5, fract(fc.y * .5));
-  col += c3 * .5 * step(1. - .25 * uNear * uNear, hash(fc + uTime));
+    if (s.rib > .5) { base = vec3(.16, .015, .03); gilt = step(fract(y * 2.), .1); }
+    col = base * light * mix(.2, 1., s.ao);
+    col = mix(col, gold * (.03 + 1.3 * lum + 1.5 * pow(s.facing, 10.) * s.lamp) * mix(.3, 1., s.ao), clamp(gilt, 0., 1.) * .92);
+    // stained glass: quarries of ruby, cobalt, amber and green, a pale rose at the head
+    float hq = hash(floor(vec2(s.wuv.x + s.wuv.y, s.wuv.x - s.wuv.y) * 6.) + 3.);
+    vec3 glass = hq < .3 ? vec3(.95, .04, .06) : hq < .58 ? vec3(.05, .16, 1.) : hq < .82 ? vec3(1., .58, .06) : vec3(.04, .62, .25);
+    glass = mix(glass, vec3(1., .93, .75), 1. - smoothstep(.09, .11, length(s.wuv - vec2(0., 2.62))));
+    col *= 1. - .6 * (1. - smoothstep(.0, .06, s.wd)) * (1. - s.win);
+    col = mix(col, glass * 1.3 * (1. - .95 * s.lead), s.win);
+    col = mix(col, gold * (.25 + 1.6 * lum), .9 * s.tally);
+    col = mix(col, vec3(.004), .85 * s.strata);
+    if (s.fl) col += s.grout * (ana * s.ca + kata * s.ck) * .35 / (1. + s.t * .12);
+    else col += (ana * s.ca + kata * s.ck) * (.04 + .8 * max(lat, s.joint)) * (.75 + .25 * sin(uTime * 1.3 + y * 2.));
+    col = mix(col, EXIT, s.exitl);
+  } else if (s.kind == 2) {
+    // a reliquary that walks: gilt bone, niello bands, a ruby at every joint
+    float niello = step(.5, fract(s.bh * 6.)), cab = smoothstep(.38, .46, abs(s.bh - .5));
+    col = mix(gold * (.1 + 1.5 * lum + 1.4 * pow(s.facing, 12.)), vec3(.008), .88 * niello);
+    col = mix(col, ruby * (.3 + 2. * lum + 1.2 * pow(s.facing, 6.)), cab);
+    col += vec3(.3, .1, .5) * pow(1. - s.facing, 3.);
+    col = mix(col, vec3(1., .12, .1) * 2., smoothstep(0., .3, s.eye));
+  }
+  col = mix(col, fog * (1. + 3. * s.exitl), 1. - exp(-s.t * .08));
+  col += gold * fk * (.06 * s.glow + 4. * s.core) + ruby * .3 * s.eyeg;
+  col = mix(col, ana * .45, .35 * (1. - exp(-s.ga * .6)));
+  col = mix(col, kata * .35, .35 * (1. - exp(-s.gk * .6)));
+  if (s.kind != 2) col *= .45 + .55 * smoothstep(.0, .012, s.edge);
   return col;
 }
 
 void main(){
   vec2 fc = gl_FragCoord.xy, uv = (2. * fc - uRes) / min(uRes.x, uRes.y);
-  // Dead Signal tears as it nears
-  if (uLook == 2) uv.x += (hash(vec2(floor(fc.y / 3.), floor(uTime * 11.))) - .5) * .5 * uNear * uNear
-    * step(.8, hash(vec2(floor(fc.y / 9.), floor(uTime * 6.))));
   vec3 rd3 = normalize(vec3(uv, 1.3));
   vec4 rd = rd3.x * uR + rd3.y * uU + rd3.z * uF, ro = uPos;
   S s;
   s.kind = 0; s.edge = 1.; s.ga = 0.; s.gk = 0.;
   float t = .02, last = 1e5, lastT = 1.;
-  for (int i = 0; i < 90; i++) {
+  for (int i = 0; i < 100; i++) {
     vec4 p = ro + rd * t;
     float da = air(p), dp = pres(p), d = min(da, dp), st = d;
     if (d < .001 + .0012 * t) { s.kind = dp < da ? 2 : 1; break; }
     // a silhouette: the ray came near something and left it again
     if (d > last && last < .5 * lastT) s.edge = min(s.edge, last / lastT);
     last = d; lastT = t;
-    if (dp < 2.5) {
+    if (dp < 1.6) {
       // what of it lies in the two slices beside his
       float a = pres(p + uA * GD), k = pres(p - uA * GD);
       st = min(d, max(min(a, k), 0.) * .9 + .12);
@@ -227,18 +287,37 @@ void main(){
   s.p = p; s.n = n; s.t = t;
   s.facing = clamp(-dot(normalize(ns + 1e-5), rd3), 0., 1.);
   s.aa = t * 2. / (1.3 * min(uRes.x, uRes.y)) / max(s.facing, .2);
-  s.lamp = s.facing / (1. + t * t * .03);
+  s.lamp = s.facing / (1. + t * t * .22);
   s.fl = n.y > .5; s.ce = n.y < -.5;
   s.wn = clamp(p.w / 6.2, 0., 1.);
   s.wmix = length(vec3(uR.w, uU.w, uF.w));
   s.ao = 1.; s.crease = 0.; s.tally = 0.; s.grout = 0.; s.ca = 0.; s.ck = 0.; s.tc = 0.; s.exitl = 0.;
+  s.bid = 0; s.bh = 0.; s.eye = -1.; s.win = 0.; s.wd = 1.; s.lead = 0.; s.wuv = vec2(0.); s.rib = 0.; s.joint = 0.; s.tone = .5;
+  // gas jets and its eye: points of light in 4D, on the surface and gathered along the ray
+  s.gas = 0.; s.glow = 0.; s.core = 0.;
+  for (int i = 0; i < ${LIT}; i++) {
+    vec4 l = uLamp[i] - p;
+    float d2 = dot(l, l);
+    s.glow += uLampK[i] * halo(ro, rd, t, uLamp[i], 2.5);
+    s.core += uLampK[i] * halo(ro, rd, t, uLamp[i], 150.);
+    if (s.kind != 0) s.gas += uLampK[i] * max(dot(n, l) * inversesqrt(d2), 0.) / (1. + .6 * d2);
+  }
+  vec4 eye = uJ[${HEAD}] + uGaze * .2, le = eye - p;
+  s.eyeg = halo(ro, rd, t, eye, 5.);
+  s.eyed = s.kind == 1 ? max(dot(n, le) * inversesqrt(dot(le, le)), 0.) / (1. + 1.4 * dot(le, le)) : 0.;
+  if (s.kind == 2) {
+    presAt(p, s.bid, s.bh);
+    if (length(p - uJ[${HEAD}]) < ${f(RADII[HEAD] + 0.02)}) s.eye = 1. - abs(dot(n, uGaze) - .45) / .16;
+  }
   s.strata = (1. - smoothstep(.012, .014 + s.aa, abs(fract(p.w + .5) - .5))) * smoothstep(.03, .2, s.wmix);
   if (s.kind == 1) {
     s.ao = clamp(air(p + n * .4) / .4, 0., 1.);
     float ce = .02 + 1.5 * s.aa;
     s.crease = 1. - smoothstep(.55, .95, air(p + n * ce) / ce);
     s.exitl = smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.);
+    s.rib = step(ribs(p), .01) * step(1.85, p.y);
     if (s.fl) {
+      s.tone = hash(floor(p.xz) + floor(p.w) * 7.);
       s.grout = 1. - smoothstep(.02, .02 + s.aa, min(abs(fract(p.x + .5) - .5), abs(fract(p.z + .5) - .5)));
       vec4 q = p + vec4(0., 1., 0., 0.);
       s.ca = step(.2, air(q + uA * 1.2));
@@ -252,25 +331,37 @@ void main(){
       s.tally = (1. - smoothstep(.016, .016 + s.aa, du)) * step(0., v) * step(v, 1.);
       // a wall that is not there a step along the hidden axis
       vec4 q = p - n * .3, h = uA - n * dot(n, uA);
-      s.ca = max(step(0., air(q + h * .7)), .5 * step(0., air(q + h * 1.4)));
-      s.ck = max(step(0., air(q - h * .7)), .5 * step(0., air(q - h * 1.4)));
+      float rock = step(air(q), 0.);
+      s.ca = rock * max(step(0., air(q + h * .7)), .5 * step(0., air(q + h * 1.4)));
+      s.ck = rock * max(step(0., air(q - h * .7)), .5 * step(0., air(q - h * 1.4)));
+      // ashlar: courses, each stone its own tone
+      float cy = p.y / .42, bx = s.tc / .9 + .5 * mod(floor(cy), 2.);
+      s.joint = 1. - smoothstep(.008, .014 + s.aa, min(min(fract(cy), 1. - fract(cy)) * .42, min(fract(bx), 1. - fract(bx)) * .9));
+      s.tone = hash(vec2(floor(cy), floor(bx)));
+      // lancets between the ribs, where the wall stands tall enough
+      if (abs(n.y) < .2 && p.y > 1.85 && p.y < 3.2) {
+        vec2 wv = vec2(mod((abs(n.x) > .5 ? p.z : abs(n.z) > .5 ? p.x : (p.x + p.z) * .7071) + 1., 2.) - 1., p.y);
+        float dn = wv.y < 2.5 ? max(abs(wv.x) - .32, 1.95 - wv.y) : length(vec2(abs(wv.x) + .32, wv.y - 2.5)) - .64;
+        if (dn < .06 && air(vec4(p.x, 3.3, p.z, p.w) + n * .08) > 0.) {
+          s.wd = max(dn, 0.); s.win = 1. - smoothstep(-s.aa, s.aa, dn); s.wuv = wv;
+          s.lead = max(1. - smoothstep(.012, .012 + s.aa, abs(wv.x)),
+            1. - smoothstep(.04, .04 + 5. * s.aa, min(abs(fract((wv.x + wv.y) * 6.) - .5), abs(fract((wv.x - wv.y) * 6.) - .5))));
+          s.joint *= 1. - s.win; s.tally = 0.;
+        }
+      }
     }
   }
   vec3 col;
-  if (uLook == 0) {
-    col = ossuary(s);
-    col *= 1. - (.22 + .5 * uNear) * dot(uv, uv) * .25;
-    col = mix(col * (1. - uFade), EXIT, clamp(uOut * .5, 0., 1.));
-    col = pow(clamp(col, 0., 1.), vec3(.4545)) + (hash(fc + uTime) - .5) * .03;
-  } else if (uLook == 1) {
-    col = etching(s, fc);
-    col *= 1. - .12 * dot(uv, uv) * .25;
-    col = mix(col, vec3(.03, .03, .06), uFade);
+  if (uLook == 1) {
+    col = plate(s, fc);
+    col *= 1. - .1 * dot(uv, uv) * .25;
+    col = mix(col, vec3(.02), uFade);
     col = mix(col, vec3(.95, .93, .86), clamp(uOut * .5, 0., 1.));
   } else {
-    col = signal(s, fc);
-    col = mix(col, vec3(hash(fc * 1.7 + uTime) > .5 ? .02 : .3), uFade);
-    col = mix(col, vec3(.84, .88, .76), step(bayer(fc), clamp(uOut * .5, 0., 1.)));
+    col = uLook == 0 ? gaslight(s) : vespers(s);
+    col *= 1. - (.22 + .5 * uNear) * dot(uv, uv) * .25;
+    col = mix(col * (1. - uFade), EXIT, clamp(uOut * .5, 0., 1.));
+    col = pow(clamp(col * 1.5, 0., 1.), vec3(.74)) + (hash(fc + uTime) - .5) * .025;
   }
   o = vec4(col, 1.);
 }`;

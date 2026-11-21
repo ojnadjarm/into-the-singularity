@@ -5,7 +5,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 const [mode = 'peek', out = 'out'] = process.argv.slice(2);
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   try {
@@ -30,6 +30,7 @@ async function open(w, h, query) {
   page.on('console', (m) => { if (m.type() === 'error') console.error('console:', m.text()); });
   await page.goto(base + query);
   await page.waitForFunction(() => window.lost);
+  await page.evaluate(() => document.fonts.ready);
   return page;
 }
 
@@ -63,7 +64,10 @@ const VIEWS = {
   two: [{ set: { room: 2 }, n: 20, keys: ['KeyW'] }, { n: 28, keys: ['KeyQ'] }],
   limbs: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 62, keys: ['KeyW'] }, { n: 1, set: { pres: -1.35, presZ: 21 } }],
   exit: [{ set: { room: 4, pos: [-5.5, 34.6, 0.4] }, n: 2 }],
-  turned: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 40, keys: ['KeyW'] }, { n: 1, set: { pres: -0.9, presZ: 20.5, lift: 0.6 } }],
+  gallery: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 24, keys: ['KeyS'] }, { n: 380 }, { n: 6, pitch: 0.5 }],
+  half: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 24, keys: ['KeyS'] }, { n: 380 }, { n: 6, pitch: 0.5 }, { n: 19, keys: ['KeyR'] }],
+  turned: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 24, keys: ['KeyS'] }, { n: 380 }, { n: 6, pitch: 0.5 }, { n: 40, keys: ['KeyR'] }],
+  vault: [{ set: { room: 0 }, n: 8, pitch: 2.2 }],
   body: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 62, keys: ['KeyW'] }, { n: 1, set: { pres: -0.4, presZ: 21 } }],
 };
 const view = async (page, name) => { for (const o of VIEWS[name]) await run(page, o); };
@@ -82,9 +86,10 @@ if (mode === 'peek') {
 if (mode === 'shots') {
   const sizes = [[400, 860], [768, 1024], [1366, 768], [1920, 1080], [2560, 1440]];
   for (const [i, [w, h]] of sizes.entries()) {
-    const page = await open(w, h, '?manual&scale=1');
+    // one frame of the hall at full size is too much for this GPU: render as the page does when it plays
+    const page = await open(w, h, `?manual&scale=${Math.min(1, 960 / w)}`);
     await run(page, { set: { look: i % 3, did: i > 1 } });
-    await view(page, ['cell', 'fold', 'limbs', 'past', 'body'][i]);
+    await view(page, ['cell', 'fold', 'gallery', 'past', 'turned'][i]);
     const m = await page.evaluate(() => {
       const r = (id) => document.getElementById(id).getBoundingClientRect();
       const inside = ['looks', 'lever', 'foot', 'say', 'keys', 'sound'].every((id) => r(id).left >= -0.5 && r(id).right <= innerWidth + 0.5
@@ -106,7 +111,7 @@ if (mode === 'shots') {
   }
   // the same view in each look
   for (const look of [0, 1, 2]) {
-    const page = await open(1920, 1080, '?manual&scale=1');
+    const page = await open(1920, 1080, '?manual&scale=0.5');
     await run(page, { set: { look, did: true } });
     await view(page, 'limbs');
     await page.screenshot({ path: join(out, `look-${look + 1}.png`) });
@@ -115,11 +120,12 @@ if (mode === 'shots') {
 }
 
 if (mode === 'fps') {
-  for (const [look, room] of [[0, 0], [1, 0], [2, 0], [0, 3], [1, 3]]) {
+  // the hall is measured once the creature stands in his slice, seen from the gallery
+  for (const [look, room] of [[0, 0], [0, 3], [1, 3], [2, 3]]) {
     const page = await open(1366, 768, `?fps&look=${look + 1}&room=${room}`);
     await page.mouse.click(600, 300);
     if (room === 3) { await page.keyboard.down('KeyA'); await page.waitForTimeout(600); await page.keyboard.up('KeyA'); }
-    await page.waitForTimeout(8000);
+    await page.waitForTimeout(room === 3 ? 14000 : 8000);
     console.log(`look ${look + 1} room ${room}:`, await page.evaluate(() => {
       const r = window.lost.renderer, c = document.getElementById('view');
       return `${r.fps.toFixed(0)} fps at scale ${r.scale.toFixed(2)} (${c.width}x${c.height})`;
@@ -172,31 +178,39 @@ if (mode === 'video') {
     }
   };
   const path = async (moves) => { for (const [secs, hold] of moves) await rec(Math.round(secs * 30), { keys: held(hold) }); };
-  // the cell: look about, then the scripted way through
-  await rec(60, { set: { room: 0, look: 0 } });
+  // the cell in the three looks: its walls, its vault
+  await rec(50, { set: { room: 0, look: 0, did: true } });
   await rec(40, { yaw: 0.9 });
   await rec(80, { yaw: -0.9 });
   await rec(40, { yaw: 0.9 });
-  await path(paths[0]);
-  // the fold: turned, the cell is a corridor
-  await path(paths[1].slice(0, 3));
-  await rec(45);
-  // the hall: it comes through w as limbs, then one body; he leaves its slice and walks through where it is
-  await rec(17, { set: { room: 3 }, keys: ['KeyA'] });
-  await rec(6, { keys: ['KeyW'] });
-  await rec(300);
-  await rec(75, { keys: ['KeyE'] });
-  await rec(30);
-  await rec(130, { keys: ['KeyW'] });
-  await rec(30);
-  console.log('caught', await page.evaluate(() => window.lost.game.caught), 'room', await page.evaluate(() => window.lost.game.room));
-  // the same meeting in the other two looks, then the first again
-  for (const look of [1, 2, 0]) {
-    await run(page, { set: { room: 3, look } });
-    await rec(17, { keys: ['KeyA'] });
-    await rec(6, { keys: ['KeyW'] });
-    await rec(look ? 260 : 110);
+  await rec(30, { pitch: 0.55 });
+  await rec(30, { pitch: -0.55 });
+  for (const look of [1, 2]) {
+    await rec(45, { set: { look } });
+    await rec(30, { pitch: 0.55 });
+    await rec(30, { pitch: -0.55 });
   }
+  // the gallery: it is heard through w, then it comes; turned through w, all of it
+  await rec(18, { set: { room: 3, look: 0 }, keys: ['KeyA'] });
+  await rec(24, { keys: ['KeyS'] });
+  await rec(360);
+  for (const look of [0, 1, 2]) {
+    await rec(look ? 30 : 6, { set: { look }, pitch: look ? 0 : 0.5 });
+    await rec(40, { keys: ['KeyR'] });
+    await rec(50);
+    await rec(40, { keys: ['KeyF'] });
+  }
+  // the hunt: he walks into its slice and it takes him
+  await rec(18, { set: { room: 3, look: 0 }, keys: ['KeyA'] });
+  await rec(150);
+  await rec(170, { keys: ['KeyW'] });
+  await rec(40);
+  console.log('caught', await page.evaluate(() => window.lost.game.caught));
+  // the same hall, Vespers: out of its slice, through where it is
+  await run(page, { set: { room: 3, look: 2 } });
+  await path(paths[3]);
+  await rec(60);
+  console.log('room', await page.evaluate(() => window.lost.game.room));
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
   writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
 }

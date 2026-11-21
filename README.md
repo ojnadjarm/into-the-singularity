@@ -51,7 +51,7 @@ Data flow, each frame: `Input` -> `Camera` (yaw, lift, move) -> `world.collide/a
 | one-shots (`EVENTS`) | state changes | `enter` `leave` (a body crosses), `open` (wall gone), `inside`, `meet` (the two sheets), `done`, `act`, `step`/`slide`, `tick` |
 
 ## The pilot: Lost in the 4th Dimension (T1785)
-A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of five rooms, a 4D presence, three looks.
+A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of five rooms, a 4D creature, three looks.
 - Survey, movement: Miegakure swaps one seen axis with the fourth at a button and walks (ten Bosch: moving along an
   unseen axis hits walls you cannot see, so turn first); 4D Miner turns the view through w with the wheel and gives a
   compass; 4D Toys only shows slices. 4D Golf was not confirmed by the search (from memory: a free turn of the slice).
@@ -62,10 +62,10 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
 | File | Job |
 |---|---|
 | `src/lost/level.ts` | level data: air boxes in x y z w (the rock is the rest), rooms (line, start), `air`, `free`, `marks` |
-| `src/lost/presence.ts` | the presence: a 4D ball with ten limbs, six along w; `sdPresence`, `tips`, `REACH`, `presGain` |
+| `src/lost/creature.ts` | the creature: 4D skeleton, gait, hunt (`Creature.step`), `sdCreature`, `sections`, `REACH`, `presGain` |
 | `src/lost/game.ts` | rules, no DOM: `Intent` -> `Game.step` (walk, slide, turn, square, rooms, the hunt, gentle fail) -> `Frame` |
 | `src/lost/bot.ts` | one scripted path per room: the tests walk it, the capture films it |
-| `src/lost/shader.ts` | GLSL written from `BOXES` (one source for walls), `pres`, cues, the three looks |
+| `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), lamps, cues, the three looks |
 | `src/lost/render.ts` `score.ts` `main.ts` | the shared `Renderer`, `Synth` and `Sound` with the pilot's shader, sound mapping and page |
 
 Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `LostRenderer.paint(frame, look)` and
@@ -77,15 +77,47 @@ Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `
 | The cell | slide along w (Q E) | a wall across the cell ends at w 1.5: no way past in his slice, a way past through w |
 | The fold | turn the slice (R F, lever, wheel) | a 2 x 2 cell is a corridor 6 long along the axis he could not see |
 | Two rooms | bearings | the same x y z on another w is another room; rock between them on that spot |
-| The hall | leave its slice | its cross-sections are 0, 3, 1, 3, 0 bodies as w passes; heard before seen; it hunts only what its slice holds |
+| The hall | leave its slice | the creature's cross-sections are 0, 1, 2, 6, 3, 0 pieces as w passes; heard before seen; it hunts only what its slice holds |
 | The way out | all of them | no single slice holds a way out; half a turn through w brings him back mirrored |
 
 Reading w and the turn without numbers: strokes cut in every wall (`marks`: one more per unit of w, slanted the other
 way for his mirror image), the colour of light or ink (kata cold, ana warm), lines of equal w that show only when the
 slice holds w. Cues: a wall that glows is not there a step along the hidden axis; floor seams glow where he can slide.
-Looks (keys 1 2 3): Ossuary (lamp, ribbed bone stone, ember haze), Etching (hatching on paper, ink colour reads w),
-Dead Signal (four tones, dither, 300-row raster, red alarm). Sound: fixed chord per room, all tones under 400 Hz, the
-presence is two low tones and a sub rumble by its distance along the hidden axis, the bed thins as it nears.
+Sound: fixed chord per room, all tones under 400 Hz; the creature's voice (two fixed low notes and breath) and its
+footfalls are scaled by its distance along the hidden axis (`presGain`), so it is heard before any of it is seen.
+
+### Victorian gothic looks and a 4D creature (T1791)
+- Survey, look: Doré's London and Dante plates (black block, light as white line), Piranesi's Carceri and John Martin
+  (vaults too large for the figure), Grimshaw's gaslit fog and moonlight, Pugin and the Sainte-Chapelle (painted, gilt
+  Gothic Revival), Haeckel and the natural-history plate (a specimen drawn banded, labelled, calm).
+- Survey, 4D bodies: ten Bosch (4D Toys, Miegakure) slices tetrahedral meshes of rigid bodies turned by bivectors;
+  4D Miner slices mesh creatures; neither needs joints. Here the repo already ray-marches distance fields in a slice,
+  so the body is a 4D skeleton of capsules: joints are points in x y z w, a pose is rotations in planes that hold w.
+- Nothing is taken from Bloodborne or any game: mood and era only.
+
+Gothic form (`level.ts`): every air box stands under a pointed vault, two arcs per span axis (x, z or w) of radius
+`(1 + e) h` from the springing `ys`; ribs are slabs let down on odd z and odd w above the corbel. A vault that spans w
+is a 4D fact: its crown comes down as he slides towards the hidden wall. All of it is above head height: the floor plan,
+and so every path, is as it was. `LAMPS` are gas jets, points in 4D: one beside him in w is dim in his slice.
+
+The creature (`creature.ts`), one animal, 24 joints, 23 bones (tapered 4D capsules, `BONES`, `RADII`):
+- Skeleton: spine of two girdles, neck, head, beak, tail of two; six legs (knee, foot), three round each girdle, four
+  of them with knees that bend in planes holding w; two arms (elbow, hand).
+- Pose: `bend(a, b, la, lb, pole)` is two-bone IK in 4D with a pole vector, lengths exact; the body turns by the angle
+  `phi` in the z-w plane; the head and beak follow `gaze`, the direction to him in 4D.
+- Gait: duty 2/3, so four feet are always down (a 4D walker on a 3D floor needs four); each foot steps `STRIDE`.
+- Behaviour: it walks its beat; when the hall holds him it turns through w into his slice and comes, arms reaching
+  inside `GRASP`; it never leaves `ZONE`, so the gallery (z under `GALLERY_Z`) is safe: stand there, turn the slice.
+- Slice: `sdCreature(p, J)` is the one field for the shader and for `Game.touch`; `sections(J, at)` predicts the number
+  of pieces a slice holds from the skeleton alone, tested against a voxel flood fill (`test/pieces.ts`).
+
+Looks (keys 1 2 3, `LOOKS`). A look is one GLSL function of the hit `S` (position, normal, ashlar joint, rib, lamp
+terms, fog halo, cue, bone) and one CSS block under `body[data-look]` (palette, type); to add one, add both and a name.
+| Look | Stone, detail | Light, fog | Line, type |
+|---|---|---|---|
+| Gaslight | soot ashlar, wet flags, leaded lancets | gas jets with halos in green-black fog, moon in the glass | none; IM Fell italic |
+| Black Plate (boldest) | black block of a wood engraving | light is white line alone, cut along the stone, crossed where bright | hatch by tone, red and blue ink for w; IM Fell small caps, plate numbers |
+| Vespers | painted Gothic Revival: diaper dado, gilt, stained glass | gilt answers the lamp, ruby eye, violet dark | flat pattern; Fraktur titles |
 
 ```bash
 node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | video <dir> | fps | live

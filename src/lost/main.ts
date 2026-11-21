@@ -42,6 +42,7 @@ function hud(fr: Frame): void {
     shown = key;
     $('line').textContent = line;
     $('room').textContent = fr.out > 0 ? '' : ROOMS[fr.room].name;
+    $('room').dataset.n = ['I', 'II', 'III', 'IV', 'V'][fr.room];
     document.body.dataset.ask = ask;
     document.body.classList.toggle('out', fr.out > 0);
     document.body.classList.toggle('asleep', !awake);

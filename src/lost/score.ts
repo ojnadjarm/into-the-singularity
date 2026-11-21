@@ -4,7 +4,7 @@ import { P, NP, BODY, type Ping } from '../synth.ts';
 import type { Msg } from '../score.ts';
 import type { Frame } from './game.ts';
 import { HALL, EXIT_Z } from './level.ts';
-import { presGain } from './presence.ts';
+import { presGain } from './creature.ts';
 
 /** Per room: bed root (Hz), chord (ratios of it), bed level, reverb. Every tone stays under 400 Hz. */
 export const TONE: { root: number; chord: number[]; bed: number; space: number }[] = [
@@ -23,6 +23,10 @@ export const EVENTS: Record<string, Ping[]> = {
   room: [{ f: 2, a: 0.4, t: 1.6, g: 0.1, i: 0.3, pan: -0.3 }, { d: 0.5, f: 3, a: 0.4, t: 1.8, g: 0.08, i: 0.3, pan: 0.3 }],
   enter: [{ f: 1, a: 0.25, t: 1.4, g: 0.2, r: 0.5, i: 0.8 }, { n: 1, f: 90, f2: 50, a: 0.3, t: 0.8, g: 0.14 }],
   leave: [{ f: 2, a: 0.3, t: 1.2, g: 0.08, i: 0.3 }, { n: 1, f: 200, f2: 90, a: 0.2, t: 0.5, g: 0.05 }],
+  // the creature: a two-note call and the taps of its feet, both by how near it is along w; no pitch slides
+  voice: [{ f: 3, a: 0.12, t: 0.7, g: 0.2, r: 0.5, i: 1.2 }, { d: 0.55, f: 2, a: 0.15, t: 1.5, g: 0.26, r: 0.5, i: 1.4 },
+    { d: 0.5, n: 1, f: 170, f2: 170, a: 0.25, t: 1.1, g: 0.05 }],
+  foot: [{ n: 1, f: 75, f2: 75, a: 0.004, t: 0.08, g: 0.14 }, { f: 1, a: 0.004, t: 0.1, g: 0.08 }],
   caught: [{ f: 1, a: 0.03, t: 2.2, g: 0.4, r: 0.5, i: 1.2 }, { n: 1, f: 140, f2: 45, a: 0.02, t: 1.2, g: 0.3 }],
   out: [
     { f: 2, a: 0.6, t: 3.5, g: 0.14, i: 0.3 }, { d: 0.4, f: 3, a: 0.6, t: 3.5, g: 0.12, i: 0.3, pan: -0.4 },
@@ -42,11 +46,13 @@ export class Score {
   private cues: string[] = [];
 
   /** Queue a one-shot by name, tuned to the room. */
-  cue(name: string, pan = 0): void {
+  cue(name: string, pan = 0, gain = 1): void {
     const root = TONE[this.room].root;
     this.cues.push(name);
-    for (const e of EVENTS[name])
-      this.pings.push(e.n ? { ...e, pan: e.pan ?? pan } : { ...e, f: e.f * root, f2: (e.f2 ?? e.f) * root, pan: e.pan ?? pan });
+    for (const e of EVENTS[name]) {
+      const k = e.n ? 1 : root;
+      this.pings.push({ ...e, f: e.f * k, f2: (e.f2 ?? e.f) * k, g: e.g * gain, pan: e.pan ?? pan });
+    }
   }
 
   step(fr: Frame, _done: boolean, dt: number): Msg {
@@ -59,7 +65,7 @@ export class Score {
     const it = hall ? presGain(fr.dw) / (1 + (fr.ds / 9) ** 2) : 0;
     const hush = fr.out > 0 ? clamp(1 - fr.out / 3) : 1;
 
-    // bed: fixed chord per room; it thins to near silence as the presence closes in
+    // bed: fixed chord per room; it thins to near silence as the creature closes in
     p[P.root] = T.root;
     T.chord.forEach((c, j) => { p[P.chord + j] = c; });
     p[P.bed] = T.bed * (1 - 0.85 * it) * hush;
@@ -77,7 +83,7 @@ export class Score {
     p[P.levN] = 2;
     p[P.bow] = 0.012 * clamp(this.liftSpeed * 2.5);
 
-    // the presence: two fixed low tones and a sub rumble, by how near it is
+    // the creature: two fixed low tones and a sub rumble, by how near it is
     const q = P.body;
     p[q] = T.root; p[q + 1] = 0.3 * it; p[q + 2] = pan; p[q + 3] = 0.15 + 0.5 * it; p[q + 4] = 0.5; p[q + 6] = 0.6;
     p[q + BODY] = 1.5 * T.root; p[q + BODY + 1] = 0.12 * it * it; p[q + BODY + 2] = -pan; p[q + BODY + 3] = 0.2;
@@ -100,7 +106,10 @@ export class Score {
       this.foot = -this.foot;
       this.cue('step', 0.25 * this.foot);
     }
-    for (const e of fr.events) if (EVENTS[e]) this.cue(e, e === 'enter' || e === 'leave' ? pan : 0);
+    for (const e of fr.events) {
+      // its voice and feet come through w: heard while his slice is still empty
+      if (e === 'voice' || e === 'foot') { if (it > 0.02) this.cue(e, pan, it); } else if (EVENTS[e]) this.cue(e, e === 'enter' || e === 'leave' ? pan : 0);
+    }
 
     const pings = this.pings, cues = this.cues;
     this.pings = [];

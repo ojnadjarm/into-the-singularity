@@ -1,8 +1,8 @@
-/** The pilot's rules: one intent per frame in, the walker, the room and the presence out. No DOM. */
+/** The pilot's rules: one intent per frame in, the walker, the room and the creature out. No DOM. */
 import { type V4, v4, add, sub, scale, dot, len, norm } from '../math4.ts';
 import { Camera, EYE } from '../camera.ts';
 import { ROOMS, HALL, EXIT_Z, free, roomAt } from './level.ts';
-import { HOME, ZONE, W_SPEED, Z_SPEED, TOUCH, REACH, tips, sdPresence } from './presence.ts';
+import { Creature, TOUCH, REACH, sdCreature } from './creature.ts';
 
 export const WALK = 2.4;
 export const SLIDE = 1.2;
@@ -31,9 +31,12 @@ export interface Frame {
   time: number;
   lift: number;
   pos: V4; r: V4; u: V4; f: V4; a: V4;
+  /** The creature: its root, its joints, where its eye points, whether it hunts. */
   pres: V4;
-  tips: V4[];
-  /** The presence's offset along his hidden axis, and its distance within his slice. */
+  joints: V4[];
+  gaze: V4;
+  hunting: boolean;
+  /** Its offset along his hidden axis, and its distance within his slice. */
   dw: number;
   ds: number;
   /** 0 far, 1 touching. */
@@ -69,7 +72,7 @@ export class Game {
   cam = new Camera();
   room = 0;
   time = 0;
-  pres: V4 = [...HOME];
+  creature = new Creature();
   fade = 0;
   caught = 0;
   out = false;
@@ -77,9 +80,10 @@ export class Game {
   private speed = 0;
   private stuck = false;
   private inSlice = false;
-  /** Its slice has held him since he came into the hall. */
-  private met = false;
   private events: string[] = [];
+
+  /** The creature's root. */
+  get pres(): V4 { return this.creature.pos; }
 
   constructor(room = 0) { this.place(room); }
 
@@ -89,10 +93,9 @@ export class Game {
     this.cam = new Camera();
     this.cam.pos = v4(x, EYE, z, w);
     this.room = room;
-    this.pres = [...HOME];
+    this.creature = new Creature();
     this.out = false;
     this.outT = 0;
-    this.met = false;
   }
 
   step(i: Intent, dt: number): void {
@@ -128,15 +131,8 @@ export class Game {
     if (r >= 0 && r !== this.room) { this.room = r; this.events.push('room'); }
     if (cam.pos[2] > EXIT_Z) { this.out = true; this.events.push('out'); }
 
-    // the presence comes for him when he enters the hall, then follows only while its slice holds him
-    const gap = cam.pos[3] - this.pres[3];
-    if (this.room !== HALL) this.met = false;
-    else if (Math.abs(gap) < REACH) this.met = true;
-    const hunt = this.room === HALL && (!this.met || Math.abs(gap) < REACH);
-    const tw = this.room === HALL ? (hunt ? cam.pos[3] : this.pres[3]) : HOME[3];
-    const tz = this.room === HALL ? (hunt ? clamp(cam.pos[2], ZONE[0], ZONE[1]) : this.pres[2]) : HOME[2];
-    this.pres[3] += clamp(tw - this.pres[3], -W_SPEED * dt, W_SPEED * dt);
-    this.pres[2] += clamp(tz - this.pres[2], -Z_SPEED * dt, Z_SPEED * dt);
+    this.creature.step([cam.pos[0], 1.2, cam.pos[2], cam.pos[3]], this.room === HALL, dt);
+    this.events.push(...this.creature.events.splice(0));
     if (this.touch() < TOUCH) {
       // gentle fail: back to the hall's door
       this.caught++;
@@ -150,13 +146,13 @@ export class Game {
     this.inSlice = inSlice;
   }
 
-  /** Distance from his body to the presence. */
+  /** Distance from his body to the creature. */
   touch(): number {
     const p = this.cam.pos;
-    return sdPresence([p[0], 1.3, p[2], p[3]], this.pres, tips(this.time));
+    return Math.min(...[0.4, 1.3].map((y) => sdCreature([p[0], y, p[2], p[3]], this.creature.joints)));
   }
 
-  /** The presence from where he stands: along the hidden axis, and within the slice. */
+  /** The creature from where he stands: along the hidden axis, and within the slice. */
   private offset(): [number, number] {
     const d = sub(this.pres, this.cam.pos), a = this.cam.viewA(), dw = dot(d, a);
     return [dw, len(sub(d, scale(a, dw)))];
@@ -170,7 +166,7 @@ export class Game {
     return {
       room: this.room, time: this.time, lift: this.cam.lift,
       pos: this.cam.pos, r: b.r, u: b.u, f: b.f, a: b.a,
-      pres: this.pres, tips: tips(this.time), dw, ds,
+      pres: this.pres, joints: this.creature.joints, gaze: this.creature.gaze, hunting: this.creature.hunting, dw, ds,
       near: clamp(1 - this.touch() / 4, 0, 1),
       fade: this.fade, out: this.outT, speed: this.speed, mirrored: mirrored(this.cam), events,
     };
