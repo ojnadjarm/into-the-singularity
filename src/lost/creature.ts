@@ -38,8 +38,6 @@ export const OFF = 0.7;
  * Two stand in the root's slice, knees beside it; two hold their knees in it, feet beside it; two brace beyond the trunk. */
 const LEGS4: number[][] = [[-0.95, 0.8, -0.05, 1, 0], [0.95, 0.75, 0.9, 1, -1], [0.3, 0.55, OFF + 0.55, 0, 0.3],
   [-0.9, -0.8, 0.9, 1, -1], [0.95, -0.75, -0.06, 1, 0], [-0.3, -0.5, OFF + 0.55, 0, 0.3]];
-/** A bone's flat sides: its section is |round|^4 + |hidden|^4 = r^4, so it stays inside a tube `FAT` r wide. */
-export const FAT = 1.2;
 /** Lost, it finds him again only this near, or where its head points (cosine). */
 export const FEEL = 2.2;
 export const BLIND = 0.3;
@@ -85,9 +83,6 @@ for (let k = 0; k < 6; k++) { bone(ARM + 2 * (k < 3 ? 0 : 1) + 1, FINGER + 2 * k
 bone(MID, HEART, 0.7, 0.17, 0.7, VITAL); bone(HEART, HEART + 1, 0.14, 0.13, -0.15, VITAL);
 bone(HEAD, CREST, 0.55, 0.06, -0.1, TRUNK); bone(BEAK, HOOK, 0.32, 0.045, 0, JAW);
 
-/** The radius of bone `k` at `h` along it: thick ends, a thin shaft. */
-export const rad = (k: number, h: number): number =>
-  (RADII[BONES[k][0]] + (RADII[BONES[k][1]] - RADII[BONES[k][0]]) * h) * (1 - WAIST[k] * 4 * h * (1 - h));
 /** Where in the cycle each leg is: neighbours round the ring never swing together. */
 const PHASE = [0, 2 / 6, 4 / 6, 3 / 6, 5 / 6, 1 / 6];
 
@@ -322,6 +317,77 @@ export class Creature {
 
 }
 
+/** Shards: a bone is a faceted prism of black glass, five faces round its axis (`FACE` r out), flat on its two hidden sides (r out),
+ * bent at a kink along its length and drawn to a point beyond each joint. Every face is a plane: no round caps, no blends. */
+export const POLY: [number, number][] = [0, 1.15, 2.45, 3.7, 5].map((t) => [Math.cos(t), Math.sin(t)]);
+export const FACE = 0.9, CAP = 1.3;
+const rnd = (k: number, i: number): number => frac(Math.sin(k * 12.9898 + i * 78.233) * 43758.5453);
+const LEAF = BONES.map(([, b]) => !BONES.some(([a]) => a === b));
+/** Per bone: how much its section is squashed, where it kinks (0..1), how far its points reach past its ends. No two alike. */
+export const SQUASH = BONES.map((_, k) => 0.85 + 0.15 * rnd(k, 1));
+export const KINK = BONES.map((_, k) => 0.3 + 0.4 * rnd(k, 2));
+export const TIP_A = BONES.map(([a], k) => (1 + 0.6 * rnd(k, 3)) * RADII[a]);
+export const TIP_B = BONES.map(([, b], k) => (LEAF[k] ? 1.4 + 1.2 * rnd(k, 4) : 1 + 0.8 * rnd(k, 4)) * RADII[b]);
+const ROUND = FACE / Math.cos(Math.max(...POLY.map(([c, s], i) => {
+  const [c2, s2] = POLY[(i + 1) % POLY.length];
+  return Math.acos(c * c2 + s * s2);
+})) / 2) / Math.min(...SQUASH);
+/** A shard stays inside a tube this many times its largest radius wide; `SPAN` bounds its two section widths summed. */
+export const FAT = Math.hypot(CAP, ROUND), SPAN = CAP + ROUND;
+/** Its tube: the largest radius times `FAT`. */
+const tube = (k: number): number => Math.max(RADII[BONES[k][0]], RADII[BONES[k][1]]) * (1 + Math.max(0, -WAIST[k])) * FAT;
+
+const d3 = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const u3 = (a: number[]): number[] => { const l = Math.hypot(a[0], a[1], a[2]); return a.map((x) => x / l); };
+/** Per bone, its rest direction in the frame (x, up, forward) square to its hidden side, and two axes round it, turned by a twist of its own. */
+const REST = new Creature().joints, S0 = sideOf(REST);
+const ROT = BONES.map(([a, b], k) => {
+  const e = sub(REST[b], REST[a]), P = u3([e[0], e[1], e[2] * S0[3] - e[3] * S0[2]]);
+  const t = Math.abs(P[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], c1 = u3(t.map((x, i) => x - P[i] * d3(P, t)));
+  const c2 = [P[1] * c1[2] - P[2] * c1[1], P[2] * c1[0] - P[0] * c1[2], P[0] * c1[1] - P[1] * c1[0]], th = 2 * Math.PI * rnd(k, 0);
+  return [c1.map((x, i) => Math.cos(th) * x + Math.sin(th) * c2[i]), c1.map((x, i) => -Math.sin(th) * x + Math.cos(th) * c2[i]), P];
+});
+
+/** A bone's frame for this pose: e (its axis over its length), s (its hidden side), u v (its section, v squashed), l (its length). */
+export interface Shard { e: V4; s: V4; u: V4; v: V4; l: number; ds: number }
+/** The frame turns with the bone without a jump: its section axes are built round its direction from its rest direction (Frisvad). */
+export function shardOf(a: V4, b: V4, k: number, s: V4): Shard {
+  const ba = sub(b, a), l = len(ba), e = scale(ba, 1 / l), f: V4 = [0, 0, s[3], -s[2]];
+  const sp = sub(s, scale(e, dot(e, s))), n0 = [e[0], e[1], dot(e, f)], [r1, r2, P] = ROT[k];
+  const n = Math.hypot(...n0) > 1e-9 ? u3(n0) : P, x = d3(r1, n), y = d3(r2, n), z = Math.max(d3(P, n), -0.9999);
+  const A = 1 / (1 + z), B = -x * y * A, b1 = [1 - x * x * A, B, -x], b2 = [B, 1 - y * y * A, -y];
+  const lift = (c: number[], k2: number): V4 => {
+    const w = [0, 1, 2].map((i) => (r1[i] * c[0] + r2[i] * c[1] + P[i] * c[2]) * k2);
+    return [w[0], w[1], w[2] * f[2], w[2] * f[3]];
+  };
+  return { e: scale(e, 1 / l), s: len(sp) > 1e-9 ? norm(sp) : f, u: lift(b1, 1), v: lift(b2, SQUASH[k]), l, ds: dot(ba, s) };
+}
+const cache: { a: V4; b: V4; s: V4; f: Shard }[] = [];
+const same = (x: V4, y: V4): boolean => x[0] === y[0] && x[1] === y[1] && x[2] === y[2] && x[3] === y[3];
+function shard(a: V4, b: V4, k: number, s: V4): Shard {
+  const c = cache[k];
+  if (c && same(c.a, a) && same(c.b, b) && same(c.s, s)) return c.f;
+  const f = shardOf(a, b, k, s);
+  cache[k] = { a: [...a], b: [...b], s: [...s], f };
+  return f;
+}
+
+/** The radius of bone `k` at its kink. */
+export function kink(k: number): number {
+  const ra = RADII[BONES[k][0]], rb = RADII[BONES[k][1]], m = KINK[k];
+  return (ra + (rb - ra) * m) * (1 - WAIST[k] * 4 * m * (1 - m));
+}
+
+/** The radius of bone `k` at h (0 at a, 1 at b), its hidden half-width there (held past its joints), and its slope along the bone:
+ * a point, its joint, the shaft bent at its kink, its joint, a point. */
+export function profile(k: number, h: number, l: number): [number, number, number] {
+  const ra = RADII[BONES[k][0]], rb = RADII[BONES[k][1]], m = KINK[k], rm = kink(k);
+  if (h < 0) return [ra + h * l * ra / TIP_A[k], ra, ra / TIP_A[k]];
+  if (h < m) { const r = ra + (rm - ra) * h / m; return [r, r, (rm - ra) / (m * l)]; }
+  if (h < 1) { const r = rm + (rb - rm) * (h - m) / (1 - m); return [r, r, (rb - rm) / ((1 - m) * l)]; }
+  return [rb - (h - 1) * l * rb / TIP_B[k], rb, rb / TIP_B[k]];
+}
+
 /** How far beside his slice the two slices lie whose contents haze in his. */
 export const BESIDE = 0.7;
 /** Parts the shader bounds with one sphere each: head, trunk, ribs, each arm with its hand, each leg bone. */
@@ -329,39 +395,52 @@ export const PARTS = 17;
 const part = ([a, b]: [number, number, number], k: number): number =>
   KIND[k] === LIMB ? 5 + b - LEG : KIND[k] === ARMS ? 3 + ((b - ARM) >> 1) : KIND[k] === DIGIT ? 3 + Math.floor((b - FINGER) / 6)
     : KIND[k] === RIBS ? 2 : KIND[k] === JAW || b === HEAD || b === CREST || a === NECK ? 0 : 1;
-const sphere = (J: V4[], ids: number[], pad: number): number[] => {
-  const c = scale(ids.reduce<V4>((s, i) => add(s, J[i]), v4()), 1 / ids.length);
-  return [...c, Math.max(...ids.map((i) => len(sub(J[i], c)) + RADII[i])) + pad];
+/** Bone k from point to point. */
+const ends = (J: V4[], k: number): [V4, V4] => {
+  const a = J[BONES[k][0]], b = J[BONES[k][1]], e = norm(sub(b, a));
+  return [sub(a, scale(e, TIP_A[k])), add(b, scale(e, TIP_B[k]))];
+};
+const sphere = (J: V4[], ks: number[], pad: number): number[] => {
+  const pts = ks.flatMap((k) => ends(J, k).map((p) => ({ p, r: tube(k) })));
+  const c = scale(pts.reduce<V4>((s, { p }) => add(s, p), v4()), 1 / pts.length);
+  return [...c, Math.max(...pts.map(({ p, r }) => len(sub(p, c)) + r)) + pad];
 };
 
-/** What his slice can hold of it. Bones in reach of the slice (`n`: ends `a` `b`, then ra rb waist id in `p`), part by part (`ranges`, one sphere x y z w r each in `spheres`); bones in the slice beside it one way (the first `hp`) and the other (to `hn`), moved into his (`ha` `hb` `hq`); a sphere round it all. */
+/** What his slice can hold of it. Bones in reach of the slice (`n`: ends `a` `b`, then ra rb waist id in `p`; their frames `e` `s` `u` `v`, kink and points over length, length in `q`), part by part (`ranges`, one sphere x y z w r each in `spheres`); bones in the slice beside it one way (the first `hp`) and the other (to `hn`), moved into his (`ha` `hb` `hq`); a sphere round it all. */
 export interface Slice {
   parts: number; ranges: number[]; spheres: number[]; n: number; a: number[]; b: number[]; p: number[];
+  e: number[]; s: number[]; u: number[]; v: number[]; q: number[];
   hp: number; hn: number; ha: number[]; hb: number[]; hq: number[]; all: number[];
 }
 
 /** Cut the skeleton `J` by the slice through `pos` with hidden axis `a`. */
 export function inSlice(J: V4[], pos: V4, a: V4): Slice {
-  const out: Slice = { parts: 0, ranges: [], spheres: [], n: 0, a: [], b: [], p: [], hp: 0, hn: 0, ha: [], hb: [], hq: [], all: [0, 0, 0, 0, 0] };
+  const out: Slice = { parts: 0, ranges: [], spheres: [], n: 0, a: [], b: [], p: [], e: [], s: [], u: [], v: [], q: [], hp: 0, hn: 0, ha: [], hb: [], hq: [], all: [0, 0, 0, 0, 0] };
   if (len(sub(J[MID], pos)) > 16) return out;
   // how far bone k stays from the slice moved by `by` along a
   const off = (k: number, by: number): number => {
-    const [ia, ib] = BONES[k], sa = dot(sub(J[ia], pos), a) - by, sb = dot(sub(J[ib], pos), a) - by;
-    return (sa * sb < 0 ? 0 : Math.min(Math.abs(sa), Math.abs(sb))) - Math.max(RADII[ia], RADII[ib]) * (1 + Math.max(0, -WAIST[k])) * FAT;
+    const [ea, eb] = ends(J, k), sa = dot(sub(ea, pos), a) - by, sb = dot(sub(eb, pos), a) - by;
+    return (sa * sb < 0 ? 0 : Math.min(Math.abs(sa), Math.abs(sb))) - tube(k);
   };
   const all = BONES.map((_, k) => k), list: number[] = [];
   for (let g = 0; g < PARTS; g++) {
     const near = all.filter((k) => off(k, 0) < 0.02 && part(BONES[k], k) === g);
     if (!near.length) continue;
     out.ranges.push(list.length, list.length + near.length);
-    out.spheres.push(...sphere(J, near.flatMap((k) => [BONES[k][0], BONES[k][1]]), 0.14));
+    out.spheres.push(...sphere(J, near, 0.02));
     list.push(...near);
     out.parts++;
   }
   out.n = list.length;
   out.a = list.flatMap((k) => J[BONES[k][0]]);
   out.b = list.flatMap((k) => J[BONES[k][1]]);
-  out.p = list.flatMap((k) => [RADII[BONES[k][0]], RADII[BONES[k][1]], WAIST[k], k]);
+  out.p = list.flatMap((k) => [RADII[BONES[k][0]], RADII[BONES[k][1]], kink(k), k]);
+  const side = sideOf(J);
+  for (const k of list) {
+    const f = shard(J[BONES[k][0]], J[BONES[k][1]], k, side);
+    out.e.push(...f.e); out.s.push(...f.s); out.u.push(...f.u); out.v.push(...f.v);
+    out.q.push(KINK[k], TIP_A[k] / f.l, TIP_B[k] / f.l, f.ds);
+  }
   for (const side of [1, -1]) {
     const by = scale(a, side * BESIDE);
     // only its thick bones haze: the thin ones would not show
@@ -373,7 +452,7 @@ export function inSlice(J: V4[], pos: V4, a: V4): Slice {
     }
     if (side > 0) out.hp = out.hn;
   }
-  out.all = sphere(J, all.flatMap((k) => [BONES[k][0], BONES[k][1]]), 0.6);
+  out.all = sphere(J, all, 0.6);
   return out;
 }
 
@@ -383,18 +462,20 @@ export function sideOf(J: V4[]): V4 {
   return [0, 0, -w / l, z / l];
 }
 
-/** One bone's field at p: a capsule from a to b, round in three directions and flat on its two hidden sides `s`; mirrors `bone` in the shader. */
+/** One bone's field at p: the largest of its face planes, over the steepness of its slope so a ray may step by it; mirrors `bone` in the shader. */
 export function sdBone(p: V4, a: V4, b: V4, k: number, s: V4): number {
-  let pb = 0, bb = 0;
-  for (let i = 0; i < 4; i++) { pb += (p[i] - a[i]) * (b[i] - a[i]); bb += (b[i] - a[i]) ** 2; }
-  const h = clamp(pb / bb, 0, 1);
-  let qq = 0, qs = 0;
-  for (let i = 0; i < 4; i++) { const q = p[i] - a[i] - (b[i] - a[i]) * h; qq += q * q; qs += q * s[i]; }
-  const y = qs * qs, x = Math.max(qq - y, 0);
-  return Math.sqrt(Math.sqrt(x * x + y * y)) - rad(k, h);
+  const f = shard(a, b, k, s), e = f.e, fs = f.s, u = f.u, v = f.v;
+  let h = 0, qs = 0, qu = 0, qv = 0, y = 0;
+  for (let i = 0; i < 4; i++) { const d = p[i] - a[i]; h += d * e[i]; qs += d * fs[i]; qu += d * u[i]; qv += d * v[i]; y += d * s[i]; }
+  // along its hidden side: from its axis, and past its joints from the joint itself, so the bones of a joint share the line through it
+  y -= clamp(h, 0, 1) * f.ds;
+  const [r, ry, sl] = profile(k, h, f.l);
+  let pg = -1e9;
+  for (let j = 0; j < POLY.length; j++) pg = Math.max(pg, POLY[j][0] * qu + POLY[j][1] * qv);
+  return Math.max(pg - FACE * r, Math.abs(y) - ry, Math.abs(qs) - CAP * ry) / Math.sqrt(1 + sl * sl);
 }
 
-/** Signed distance to its body: the nearest of its bones. Never more than the true distance, so a ray may step by it. */
+/** Signed distance to its body: the nearest of its bones, a hard union. Never more than the true distance, so a ray may step by it. */
 export function sdCreature(p: V4, J: V4[]): number {
   const s = sideOf(J);
   let best = 1e9;

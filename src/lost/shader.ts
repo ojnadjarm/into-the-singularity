@@ -1,6 +1,6 @@
 /** GLSL for the pilot: the level's vaulted boxes and the creature's bones written out as 4D distance fields, and the three looks. */
 import { type Box, BOXES, OVER, EXIT_Z, RIB, RIB_W, CORBEL, TORN, TALL } from './level.ts';
-import { BONES, RADII, KIND, PARTS, BESIDE, FAT, HEAD, VITAL } from './creature.ts';
+import { BONES, RADII, KIND, PARTS, BESIDE, FAT, SPAN, HEAD, VITAL, POLY, FACE, CAP } from './creature.ts';
 
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 const v = (a: number[]): string => `vec4(${a.map(f).join(', ')})`;
@@ -10,7 +10,7 @@ export const LOOKS = ['Tidewater', 'Burin', 'Eclipse'];
 /** Gas jets the shader lights at once: the nearest to him. */
 export const LIT = 4;
 
-export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uLook', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBb', 'uBp', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uSide', 'uLamp', 'uLampK'];
+export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uLook', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uSide', 'uLamp', 'uLampK'];
 
 /** One box of air: walls, one pointed arch per spanned axis, floor and cap, ribs; `full` also keeps the distance to its walls (dv) and to its long walls (gx). */
 const boxSrc = (full: boolean) => (b: Box): string => {
@@ -42,12 +42,12 @@ uniform int uLook;
 uniform vec4 uPos, uR, uU, uF, uA, uGaze, uSide;
 uniform vec4 uLamp[${LIT}], uHead, uHeart, uHz;
 uniform float uLampK[${LIT}], uHzR;
-// what his slice can hold of the creature: uN bones (two ends, then ra rb waist id), part by part, a sphere and a run of bones each
+// what his slice can hold of the creature: uN bones (start, axis over length, hidden side, section u v, then ra rb its kink's radius id, then kink, points over length, rise along its side), part by part, a sphere and a run of bones each
 uniform int uParts, uN;
 uniform ivec2 uRange[${PARTS}], uNh;
 uniform vec4 uSph[${PARTS}];
 uniform float uSphR[${PARTS}];
-uniform vec4 uBa[${N}], uBb[${N}], uBp[${N}];
+uniform vec4 uBa[${N}], uBe[${N}], uBs[${N}], uBu[${N}], uBv[${N}], uBp[${N}], uBq[${N}];
 // the bones of the slice beside his one way (the first uNh.x) and the other (to uNh.y), moved into his
 uniform vec4 uHa[${2 * N}], uHb[${2 * N}], uHq[${2 * N}];
 const int KIND[${N}] = int[${N}](${KIND.join(', ')});
@@ -126,33 +126,78 @@ vec4 sky(vec4 rd){
   return vec4(x, st * lit, arm, r);
 }
 
-// a bone: a capsule in 4D, round in three directions and flat on its two hidden sides uSide, thick at its joints, thinner by c along its shaft
-// gX is the squared distance from its axis in the round directions, gS the distance along the hidden side, gR its radius there
-float gX, gS, gR;
-float bone(vec4 p, vec4 a, vec4 b, float ra, float rb, float c){
-  vec4 pa = p - a, ba = b - a;
-  float h = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.);
-  vec4 q = pa - ba * h;
-  gS = dot(q, uSide);
-  gR = mix(ra, rb, h) * (1. - c * 4. * h * (1. - h));
-  float y = gS * gS, x = max(dot(q, q) - y, 0.);
-  gX = x;
-  return sqrt(sqrt(x * x + y * y)) - gR;
+// a bone: a shard of black glass, every face a plane; mirrors sdBone. h along it, its section (qs hidden side, qu qv the five faces), y along the creature's hidden side
+const vec2 P0 = vec2(${POLY[0].map(f).join(', ')}), P1 = vec2(${POLY[1].map(f).join(', ')}), P2 = vec2(${POLY[2].map(f).join(', ')}), P3 = vec2(${POLY[3].map(f).join(', ')}), P4 = vec2(${POLY[4].map(f).join(', ')});
+// at the hit only: rings (the five faces over their radius), the hidden coordinate, its half-width, the face's normal, how far to the nearest edge
+vec3 gHit;
+vec4 gN;
+float gEdge;
+float bone(vec4 p, int k){
+  vec4 pa = p - uBa[k], pr = uBp[k], q = uBq[k], e = uBe[k];
+  float h = dot(pa, e), qs = dot(pa, uBs[k]), y = dot(pa, uSide) - clamp(h, 0., 1.) * q.w;
+  vec2 c = vec2(dot(pa, uBu[k]), dot(pa, uBv[k]));
+  float rm = pr.z, r, ry, sh;
+  if (h < 0.) { sh = pr.x / q.y; r = pr.x + h * sh; ry = pr.x; }
+  else if (h < q.x) { sh = (rm - pr.x) / q.x; r = pr.x + h * sh; ry = r; }
+  else if (h < 1.) { sh = (pr.y - rm) / (1. - q.x); r = rm + (h - q.x) * sh; ry = r; }
+  else { sh = -pr.y / q.z; r = pr.y + (h - 1.) * sh; ry = pr.y; }
+  float pg = max(max(max(dot(P0, c), dot(P1, c)), max(dot(P2, c), dot(P3, c))), dot(P4, c));
+  return max(max(pg - ${f(FACE)} * r, abs(y) - ry), abs(qs) - ${f(CAP)} * ry) * inversesqrt(1. + sh * sh * dot(e, e));
+}
+
+// the two faces p lies most outside of so far: their values and normals
+float gV1, gV2;
+vec4 gN1, gN2;
+void plane(float val, vec4 g){
+  g = normalize(g);
+  if (val > gV1) { gV2 = gV1; gN2 = gN1; gV1 = val; gN1 = g; } else if (val > gV2) { gV2 = val; gN2 = g; }
+}
+
+// the face of bone k that p lies on, its normal, and the nearest edge: of its own faces, its kinks, or where another bone meets it (d2)
+void facet(vec4 p, int k, float d2){
+  vec4 pa = p - uBa[k], pr = uBp[k], q = uBq[k], e = uBe[k], u = uBu[k], v = uBv[k];
+  float h = dot(pa, e), qs = dot(pa, uBs[k]), ys = dot(pa, uSide) - clamp(h, 0., 1.) * q.w;
+  vec2 c = vec2(dot(pa, u), dot(pa, v));
+  float rm = pr.z, r, ry, sh, shy;
+  if (h < 0.) { sh = pr.x / q.y; r = pr.x + h * sh; ry = pr.x; shy = 0.; }
+  else if (h < q.x) { sh = (rm - pr.x) / q.x; r = pr.x + h * sh; ry = r; shy = sh; }
+  else if (h < 1.) { sh = (pr.y - rm) / (1. - q.x); r = rm + (h - q.x) * sh; ry = r; shy = sh; }
+  else { sh = -pr.y / q.z; r = pr.y + (h - 1.) * sh; ry = pr.y; shy = 0.; }
+  gV1 = gV2 = -1e9;
+  plane(dot(P0, c) - ${f(FACE)} * r, P0.x * u + P0.y * v - ${f(FACE)} * sh * e);
+  plane(dot(P1, c) - ${f(FACE)} * r, P1.x * u + P1.y * v - ${f(FACE)} * sh * e);
+  plane(dot(P2, c) - ${f(FACE)} * r, P2.x * u + P2.y * v - ${f(FACE)} * sh * e);
+  plane(dot(P3, c) - ${f(FACE)} * r, P3.x * u + P3.y * v - ${f(FACE)} * sh * e);
+  plane(dot(P4, c) - ${f(FACE)} * r, P4.x * u + P4.y * v - ${f(FACE)} * sh * e);
+  plane(abs(ys) - ry, sign(ys) * (uSide - (h > 0. && h < 1. ? q.w : 0.) * e) - shy * e);
+  plane(abs(qs) - ${f(CAP)} * ry, sign(qs) * uBs[k] - ${f(CAP)} * shy * e);
+  float pg = max(max(max(dot(P0, c), dot(P1, c)), max(dot(P2, c), dot(P3, c))), dot(P4, c));
+  gN = gN1;
+  float cs = dot(gN1, gN2), il = inversesqrt(dot(e, e));
+  gEdge = min((gV1 - gV2) * inversesqrt(max(1. - cs * cs, .01)), min(min(abs(h), abs(h - 1.)), abs(h - q.x)) * il * .5);
+  gEdge = min(gEdge, max(d2, 0.));
+  gHit = vec3(pg / (${f(FACE)} * max(r, 1e-4)), ys, ry);
 }
 
 // the parts and the bones this pixel's ray passes close to, a bit each
 int gParts;
 uint gLo, gHi;
 
-// the creature at p on this pixel's ray: only the bones the ray passes; gK is the nearest, gHit what its bone told (gX, gS, gR)
+// the creature at p on this pixel's ray: only the bones the ray passes; gK is the nearest, gD2 the next
 int gK;
-vec3 gHit;
-float pres(vec4 p){
-  float d = 1e5;
+float gD2;
+// fast: a bone whose section lies surely farther than the nearest so far, or than cap, is skipped (its field is at least a fifth of how far p is beyond it)
+float pres(vec4 p, bool fast, float cap){
+  float d = cap;
+  gD2 = 1e5;
   for (int g = 0; g < uParts; g++) if ((gParts >> g & 1) != 0)
     for (int k = uRange[g].x; k < uRange[g].y; k++) if (((k < 32 ? gLo >> k : gHi >> (k - 32)) & 1u) != 0u) {
-      float e = bone(p, uBa[k], uBb[k], uBp[k].x, uBp[k].y, uBp[k].z);
-      if (e < d) { d = e; gK = k; gHit = vec3(gX, gS, gR); }
+      vec4 pa = p - uBa[k], pr = uBp[k];
+      float h = dot(pa, uBe[k]), far = sqrt(max(dot(pa, pa) - h * h / dot(uBe[k], uBe[k]), 0.)) - max(max(pr.x, pr.y), pr.z) * ${f(SPAN)};
+      if (!fast || far <= 0. || .2 * far < d) {
+        float e = bone(p, k);
+        if (e < d) { gD2 = d; d = e; gK = k; } else gD2 = min(gD2, e);
+      }
     }
   return d;
 }
@@ -174,7 +219,7 @@ struct S {
   float tc, tally, strata, grout, ca, ck, exitl, joint, tone;
   float flame, fmin, glow, core, eyeg, hg, ga, gk;
   float rk, rt, rg, rf;    // the mirror: rock (1) or sky, how far, lamp light, the nearest flame
-  float spec, beat, eye, cut, cs, rings, leak, ry;
+  float spec, beat, eye, cut, cs, rings, leak, ry, fx, ex;  // fx: a facet lit by what it mirrors; ex: its edges
   bool fl;
 };
 
@@ -245,8 +290,9 @@ vec3 tide(S s, vec2 fc){
   } else {
     // black glass: the sky on its rim, one sharp light; colour only where his slice cuts it
     vec3 em = s.cs > 0. ? ana : kata;
-    col = TK * .5 + TB * .9 * pow(1. - s.facing, 2.5) * smoothstep(-.4, .5, s.ry) + TW * 2. * s.spec;
+    col = TK * .5 + TB * .9 * pow(1. - s.facing, 2.5) * smoothstep(-.4, .5, s.ry) + TW * 2. * s.spec + TB * .7 * s.fx;
     col = mix(col + em * .25 * s.leak, em * (.25 + 1.5 * s.rings), s.cut);
+    col = mix(col, mix(TB, TK, s.cut), .55 * s.ex);
     if (s.bk == ${VITAL}) col += vec3(1., .12, .05) * (.1 + 1.3 * s.beat) * (.3 + .7 * s.facing);
     col = mix(col, vec3(.8, 1., .85) * (.3 + .9 * uNear), smoothstep(0., .5, s.eye));
   }
@@ -300,8 +346,8 @@ vec3 burin(S s, vec2 fc){
     // black glass: a solid of ink, a white rim, one white light; the cut faces ringed in the inks of w
     float wh = max(1. - smoothstep(.14, .24, s.facing), step(.2, s.spec));
     if (s.bk == ${VITAL}) wh = max(wh, hatch(s.p.y * 3., 1. - min(s.beat, 1.), s.t));
-    wh = max(wh, smoothstep(0., .2, s.eye));
-    k = (1. - wh) * (1. - s.cut);
+    wh = max(max(wh, smoothstep(0., .2, s.eye)), max(s.fx * hatch(s.p.y * 2. + s.p.x + s.p.z, .45, s.t), s.ex * (1. - s.cut)));
+    k = max((1. - wh) * (1. - s.cut), s.ex * s.cut);
     ka = s.cs > 0. ? s.cut * step(.42, s.rings) : 0.;
     kk = s.cs > 0. ? 0. : s.cut * step(.42, s.rings);
   }
@@ -361,7 +407,9 @@ vec3 eclipse(S s, vec2 fc){
     // black glass: black with a bone keyline; the cuts are flat ink, ringed
     vec3 em = s.cs > 0. ? C : I;
     col = mix(K, B, max(1. - smoothstep(.2, .22, s.facing), step(.2, s.spec)));
+    col = mix(col, P, s.fx * (1. - step(.2, s.spec)));
     col = mix(col, mix(K, em, step(.42, s.rings)), s.cut);
+    col = mix(col, mix(B, K, s.cut), s.ex);
     if (s.bk == ${VITAL}) col = mix(col, C, step(h, .2 + s.beat));
     col = mix(col, I, smoothstep(0., .2, s.eye));
   }
@@ -392,9 +440,9 @@ void main(){
     vec4 oc = ro - uSph[g];
     float bq = dot(oc, rd);
     if (bq * bq - dot(oc, oc) + uSphR[g] * uSphR[g] > 0.) for (int k = uRange[g].x; k < uRange[g].y; k++) {
-      vec4 ba = uBb[k] - uBa[k], w0 = ro - uBa[k], wm = w0 - .5 * ba;
+      vec4 q = uBq[k], ba = uBe[k] / dot(uBe[k], uBe[k]), w0 = ro - uBa[k], wm = w0 - (.5 + .5 * (q.z - q.y)) * ba;
       float l2 = dot(ba, ba), b = dot(rd, ba), d0 = dot(rd, w0), den = max(l2 - b * b, 1e-4 * l2);
-      float R = max(uBp[k].x, uBp[k].y) * (1. + max(-uBp[k].z, 0.)) * ${f(FAT)} + .06, rs = .5 * sqrt(l2) + R, h = (dot(ba, w0) - d0 * b) / den, tc = b * h - d0, bm = dot(wm, rd);
+      float R = max(max(uBp[k].x, uBp[k].y), uBp[k].z) * ${f(FAT)} + .06, rs = .5 * sqrt(l2) * (1. + q.y + q.z) + R, h = (dot(ba, w0) - d0 * b) / den, tc = b * h - d0, bm = dot(wm, rd);
       vec4 c = w0 + rd * tc - ba * h;
       float cy = (R * R - dot(c, c)) * l2 / den, sp = bm * bm - dot(wm, wm) + rs * rs;
       if (cy > 0. && sp > 0.) {
@@ -410,7 +458,7 @@ void main(){
     float da = seen(p), dp = 1e5, lim = 1e5;
     s.fmin = min(s.fmin, gFl);
     if (t < tA) lim = tA - t + .02;
-    else if (t < tB) dp = pres(p);
+    else if (t < tB) dp = pres(p, true, da);
     float d = min(da, dp);
     if (d < .001 + .0012 * t) { s.kind = dp < da ? 2 : 1; break; }
     // a silhouette: the ray came near something and left it again
@@ -439,11 +487,8 @@ void main(){
     float c0 = seen(p); fl0 = gFl;
     if (p.y > .003) n = normalize(vec4(seen(p + E.xyyy), seen(p + E.yxyy), seen(p + E.yyxy), seen(p + E.yyyx)) - c0);
   }
-  if (s.kind == 2) {
-    vec4 g = vec4(pres(p + E.xyyy), pres(p + E.yxyy), pres(p + E.yyxy), pres(p + E.yyyx));
-    n = normalize(g - pres(p));
-  }
   int hit = gK;
+  if (s.kind == 2) { pres(p, false, 1e5); hit = gK; facet(p, hit, gD2 - bone(p, hit)); n = gN; }
   vec3 at = gHit;
   vec3 ns = vec3(dot(n, uR), dot(n, uU), dot(n, uF));
   s.p = p; s.n = n; s.t = t;
@@ -452,7 +497,7 @@ void main(){
   s.hz = smoothstep(3., 12., t);
   s.fl = s.kind == 1 && n.y > .5 && p.y < .02;
   s.ao = 1.; s.crease = 0.; s.tally = 0.; s.grout = 0.; s.ca = 0.; s.ck = 0.; s.tc = 0.; s.exitl = 0.; s.joint = 0.; s.tone = .5;
-  s.eye = -1.; s.cut = 0.; s.cs = 1.; s.rings = 0.; s.leak = 0.; s.ry = 0.; s.bk = 0;
+  s.eye = -1.; s.cut = 0.; s.cs = 1.; s.rings = 0.; s.leak = 0.; s.ry = 0.; s.bk = 0; s.fx = 0.; s.ex = 0.;
   s.gl = 0.; s.fac = 0.; s.fe = 0.; s.tr = 0.; s.rec = 0.; s.flame = 0.; s.cold = 0.; s.warm = 0.;
   s.rk = 0.; s.rt = 0.; s.rg = 0.; s.rf = 9.; s.sk = vec4(0.); s.rs = vec4(0.);
   if (s.kind == 0) s.sk = sky(rd);
@@ -479,18 +524,25 @@ void main(){
     s.bk = KIND[int(uBp[hit].w)];
     // the cut: the surface faces the axis he cannot see, and the body goes on behind it into ana or kata
     float na = dot(n, uA), sg = na > 0. ? 1. : -1.;
-    float deep = clamp(-pres(p - sg * uA * .2) / .2, 0., 1.);
+    float deep = clamp(-pres(p - sg * uA * .2, true, 1e5) / .2, 0., 1.);
     s.cut = smoothstep(.62, .8, abs(na));
     // the cut seen through the glass: light near the face the slice makes, none in the middle of a piece
-    float sw = dot(uSide, uA), rho = sqrt(at.x) / at.z;
+    float sw = dot(uSide, uA), rho = at.x;
     s.leak = pow(clamp(abs(at.y) / at.z, 0., 1.), 9.) * abs(sw) * (.25 + .75 * s.facing) * (1. - s.cut);
     s.cs = s.cut > .01 ? -sg : -sign(at.y * sw);
     // a section: rings round the bone's axis, a little veined, brightest at its middle where the body is thick through w
     float fine = smoothstep(.25, .08, s.aa / at.z);
     s.rings = mix(.5, .5 + .5 * cos(rho * 25. + 2. * noise(p.xyz * 7. + p.w * 3.)), fine) * (.25 + .75 * deep) * (1.15 - rho) + .8 * pow(max(1. - rho, 0.), 4.);
     s.ry = reflect(rd3, normalize(ns + 1e-5)).y;
-    // the eye opens as it nears
-    if (length(p - uHead) < ${f(RADII[HEAD] * FAT + 0.02)}) s.eye = (1. - abs(dot(n, uGaze) - .45) / (.05 + .1 * uNear)) * (1. - s.cut);
+    // each facet mirrors one thing: the torn sky above, a jet, or the black of the hall; so one facet is lit beside a black one
+    vec4 rf = reflect(rd, n);
+    float fx = sky(rf).x * smoothstep(.25, .5, rf.y);
+    for (int i = 0; i < ${LIT}; i++) { vec4 l = uLamp[i] - p; fx += uLampK[i] * smoothstep(.9, .96, dot(rf, l) * inversesqrt(dot(l, l))); }
+    s.fx = smoothstep(.55, .75, fx) * (1. - s.cut);
+    s.ex = 1. - smoothstep(.6 * s.aa, 1.6 * s.aa + .002, gEdge);
+    // the eye opens as it nears: a ring round where it looks
+    vec4 dh = p - uHead;
+    if (length(dh) < ${f(RADII[HEAD] * 1.3)}) s.eye = (1. - abs(dot(normalize(dh), uGaze) - .45) / (.05 + .1 * uNear)) * (1. - s.cut);
   }
   float wmix = length(vec3(uR.w, uU.w, uF.w));
   s.strata = (1. - smoothstep(.012, .014 + s.aa, abs(fract(p.w + .5) - .5))) * smoothstep(.03, .2, wmix);

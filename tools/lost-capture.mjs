@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir> [look]`, `turn <dir> [look]`, `video <dir>` (frames + tape.json), `fps [scale]`, `bench [scale]`.
+// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir> [look]`, `turn <dir> [look]`, `video <dir>` (frames + tape.json), `fps [scale]`, `bench [scale]`, `load` (fails on a blocked page).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -29,7 +29,7 @@ async function open(w, h, query) {
   page.on('pageerror', (e) => { console.error('page error:', e.message); process.exitCode = 1; });
   page.on('console', (m) => { if (m.type() === 'error') console.error('console:', m.text()); });
   await page.goto(base + query);
-  await page.waitForFunction(() => window.lost);
+  await page.waitForFunction(() => window.lost?.renderer.ready(), null, { timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -73,6 +73,7 @@ const VIEWS = {
   near: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 16, keys: ['KeyW'] }, { n: 200 }, { n: 1, set: { pres: 0, presZ: 16.4 } }, { n: 8, pitch: 0.45 }],
   heart: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 16, keys: ['KeyW'] }, { n: 200 }, { n: 1, set: { pres: -0.42, presZ: 16.4 } }, { n: 8, pitch: 0.45 }],
   hand: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 16, keys: ['KeyW'] }, { n: 200 }, { n: 1, set: { pres: -1.45, presZ: 16.4 } }, { n: 40 }, { n: 8, pitch: 0.3 }],
+  close: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 16, keys: ['KeyW'] }, { n: 380 }, { n: 1, set: { pres: 0, presZ: 17.4 } }, { n: 2 }, { n: 6, pitch: 0.6 }],
   body: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 62, keys: ['KeyW'] }, { n: 1, set: { pres: -0.4, presZ: 21 } }],
 };
 const view = async (page, name) => { for (const o of VIEWS[name]) await run(page, o); };
@@ -183,6 +184,23 @@ if (mode === 'live') {
   console.log('look 2 by button, muted by M:', await state());
 }
 
+if (mode === 'load') {
+  // the page stays free while the driver compiles: no main-thread task over 200 ms, a first frame within 3 s, a bounded fragment shader
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  await page.addInitScript(() => {
+    const P = WebGL2RenderingContext.prototype, M = (window.__load = { long: [], first: 0, frag: 0 });
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) M.long.push(e.duration); }).observe({ type: 'longtask', buffered: true });
+    const src = P.shaderSource, draw = P.drawArrays;
+    P.shaderSource = function (sh, s) { M.frag = Math.max(M.frag, s.length); return src.call(this, sh, s); };
+    P.drawArrays = function (...a) { M.first ||= performance.now(); return draw.apply(this, a); };
+  });
+  await page.goto(base);
+  await page.waitForFunction(() => window.__load.first > 0, null, { timeout: 30000 });
+  await page.waitForTimeout(1000);
+  const m = await page.evaluate(() => window.__load), longest = Math.max(0, ...m.long);
+  console.log(`load: longest main-thread task ${longest.toFixed(0)} ms, first frame ${m.first.toFixed(0)} ms, fragment shader ${m.frag} bytes`);
+  if (longest > 200 || m.first > 3000 || m.frag > 56000) { console.error('load: FAIL (limits 200 ms, 3000 ms, 56000 bytes)'); process.exitCode = 1; }
+}
 if (mode === 'bench') {
   // ms a frame, no vsync: the cell, the hall with the creature far along w, the hall with it in his slice
   const page = await open(1366, 768, `?manual&scale=${process.argv[3] ?? 0.75}`);

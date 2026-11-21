@@ -13,6 +13,7 @@ export class LostRenderer extends Renderer {
   constructor(canvas: HTMLCanvasElement, fixedScale?: number) { super(canvas, fixedScale, FRAG, UNIFORMS); }
 
   paint(fr: Frame, look: number): void {
+    if (!this.ready()) return;
     const { gl, loc } = this;
     this.resize();
     // the jets nearest him in 4D, each fading out with distance so none pops
@@ -37,7 +38,8 @@ export class LostRenderer extends Renderer {
       gl.uniform2iv(loc.uRange, bs.ranges);
       gl.uniform4fv(loc.uSph, bs.spheres.filter((_, i) => i % 5 < 4));
       gl.uniform1fv(loc.uSphR, bs.spheres.filter((_, i) => i % 5 === 4));
-      gl.uniform4fv(loc.uBa, bs.a); gl.uniform4fv(loc.uBb, bs.b); gl.uniform4fv(loc.uBp, bs.p);
+      gl.uniform4fv(loc.uBa, bs.a); gl.uniform4fv(loc.uBp, bs.p);
+      gl.uniform4fv(loc.uBe, bs.e); gl.uniform4fv(loc.uBs, bs.s); gl.uniform4fv(loc.uBu, bs.u); gl.uniform4fv(loc.uBv, bs.v); gl.uniform4fv(loc.uBq, bs.q);
     }
     if (bs.hn) { gl.uniform4fv(loc.uHa, bs.ha); gl.uniform4fv(loc.uHb, bs.hb); gl.uniform4fv(loc.uHq, bs.hq); }
     gl.uniform4fv(loc.uHz, bs.all.slice(0, 4));

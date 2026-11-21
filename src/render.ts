@@ -17,6 +17,13 @@ export class Renderer {
   private fixed: boolean;
   private acc = 0;
   private n = 0;
+  private prog: WebGLProgram | null = null;
+  private shaders: WebGLShader[] = [];
+  private uniforms: string[];
+  private frag: string;
+  private asks = 0;
+  private parallel: KHR_parallel_shader_compile | null;
+  private linked = false;
   fps = 0;
 
   constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG,
@@ -27,22 +34,48 @@ export class Renderer {
     this.canvas = canvas;
     this.fixed = fixedScale !== undefined;
     this.scale = fixedScale ?? 0.6;
-    const prog = gl.createProgram()!;
-    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]] as const) {
+    this.uniforms = uniforms;
+    this.frag = frag;
+    this.parallel = gl.getExtension('KHR_parallel_shader_compile');
+  }
+
+  /** True once the program is linked; never blocks while the driver still compiles. */
+  ready(): boolean {
+    if (this.linked) return true;
+    const { gl } = this;
+    // asked first in the page's first frame: the compile starts on the next, once the page has painted
+    if (!this.prog) {
+      if (this.asks++ > 0) this.prog = this.compile();
+      return false;
+    }
+    const prog = this.prog;
+    if (this.parallel && !gl.getProgramParameter(prog, this.parallel.COMPLETION_STATUS_KHR)) return false;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error(this.shaders.map((sh) => gl.getShaderInfoLog(sh)).join('\n') + (gl.getProgramInfoLog(prog) ?? 'link'));
+    }
+    gl.useProgram(prog);
+    for (const k of this.uniforms) this.loc[k] = gl.getUniformLocation(prog, k);
+    this.linked = true;
+    return true;
+  }
+
+  /** Compile and link without asking how it went, so a slow driver works in the background (KHR_parallel_shader_compile). */
+  private compile(): WebGLProgram {
+    const { gl } = this, prog = gl.createProgram()!;
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, this.frag]] as const) {
       const sh = gl.createShader(type)!;
       gl.shaderSource(sh, src);
       gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) ?? 'shader');
       gl.attachShader(prog, sh);
+      this.shaders.push(sh);
     }
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? 'link');
-    gl.useProgram(prog);
-    for (const k of uniforms) this.loc[k] = gl.getUniformLocation(prog, k);
+    return prog;
   }
 
   /** Feed a measured frame time (seconds); the scale chases 40 fps. */
   tune(dt: number): void {
+    if (!this.linked) return;
     this.acc += dt;
     if (++this.n < 20) return;
     const avg = this.acc / this.n;
@@ -66,6 +99,7 @@ export class Renderer {
   }
 
   draw(fr: Frame): void {
+    if (!this.ready()) return;
     const { gl, loc } = this;
     this.resize();
     gl.uniform1f(loc.uTime, fr.time);

@@ -48,6 +48,10 @@ function hud(fr: Frame): void {
     document.body.classList.toggle('asleep', !awake);
     for (const [k, v] of Object.entries(did)) $(`k-${k}`).classList.toggle('did', v);
   }
+  const loading = !renderer.ready();
+  document.body.classList.toggle('loading', loading);
+  // drawn by this loop, so it moving shows the page is free while the driver compiles
+  if (loading) $('wait').textContent = 'Opening the place' + '.'.repeat(1 + Math.floor(performance.now() / 400) % 3);
   $('knob').style.bottom = `${fr.lift * 100}%`;
   if (q.has('fps')) $('fps').textContent = `${renderer.fps.toFixed(0)} fps, scale ${renderer.scale.toFixed(2)}`;
 }
@@ -106,7 +110,7 @@ if (manual) {
     const real = (now - last) / 1000;
     last = now;
     renderer.tune(real);
-    frame(awake ? Math.min(real, 0.05) : 0);
+    frame(awake && renderer.ready() ? Math.min(real, 0.05) : 0);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

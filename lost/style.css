@@ -106,6 +106,10 @@ button:focus-visible, #lever:focus-visible { outline: 2px solid var(--accent); o
 }
 
 body:not(.asleep) #wake { opacity: 0; }
+/* while the driver still compiles the place */
+.wait, .loading #wake .desk, .loading #wake .touch { display: none; }
+.loading #wake .wait { display: inline; }
+body.loading #wake { opacity: 1; }
 
 #wake p { font-family: var(--head); font-style: normal; letter-spacing: 0.14em; }
 
