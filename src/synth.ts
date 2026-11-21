@@ -3,7 +3,7 @@
 /** Slots of the parameter vector. */
 export const P = {
   root: 0, bed: 1, bright: 2, cut: 3, width: 4,
-  wFreq: 5, wGain: 6, wBeat: 7,
+  wFreq: 5, wGain: 6, wPan: 7,
   levN: 8, lev: 9, bow: 10,
   wall: 11, wallCut: 12, air: 13, airCut: 14, space: 15,
   chord: 16, body: 22,
@@ -13,6 +13,9 @@ export const BODIES = 5;
 /** Per body: f, g, pan, bright, ratio, spread, trem. */
 export const BODY = 7;
 export const NP = P.body + BODIES * BODY;
+/** Slots that hold a pitch: never glided, changed only under a dip of the continuous layers. */
+export const PITCH = [P.root, P.wFreq, ...Array.from({ length: CHORD }, (_, j) => P.chord + j),
+  ...Array.from({ length: BODIES }, (_, b) => [P.body + b * BODY, P.body + b * BODY + 4]).flat()];
 
 /** A one-shot: sine (FM by ratio r, index i) or band noise (n) from f to f2, attack a, decay t. */
 export interface Ping {
@@ -31,7 +34,7 @@ const CHUNK = 16;
 const SLOT = [1, 0.7, 0.55, 0.4, 0.3, 0.22];
 const LFO = [0.05, 0.071, 0.043, 0.089, 0.113, 0.061];
 const DELAY = [0.0531, 0.0677, 0.0797, 0.0913];
-const HARM = 12;
+const HARM = 3;
 /** Output ceiling, -1 dBFS. */
 export const CEIL = 0.89;
 
@@ -60,6 +63,7 @@ export class Synth {
   private sr: number;
   private t = new Float64Array(NP);
   private s = new Float64Array(NP);
+  private pitch = new Float64Array(NP);
   private fresh = true;
   private fade = 0;
   private seed = 22222;
@@ -68,8 +72,9 @@ export class Synth {
   private lfo = new Float64Array(CHORD);
   private amp = new Float64Array(CHORD);
   private lp = new Float64Array(4);
+  private lpW = new Float64Array(2);
+  private xf = 1;
   private phW = 0;
-  private phBeat = 0;
   private phLev = 0;
   private hg = new Float64Array(HARM);
   private bph = new Float64Array(BODIES * 4);
@@ -87,12 +92,13 @@ export class Synth {
   constructor(sampleRate: number) {
     this.sr = sampleRate;
     this.lines = DELAY.map((d) => new Float32Array(Math.round(d * sampleRate)));
+    for (let j = 0; j < CHORD; j++) this.bedB[j] = 1.1 + 0.7 * j;
   }
 
   /** New targets; the first call sets them at once. */
   set(p: ArrayLike<number>): void {
     for (let k = 0; k < NP; k++) this.t[k] = p[k];
-    if (this.fresh) { this.s.set(this.t); this.fresh = false; }
+    if (this.fresh) { this.s.set(this.t); this.pitch.set(this.t); this.fresh = false; }
   }
 
   play(p: Ping): void {
@@ -116,27 +122,35 @@ export class Synth {
   render(L: Float32Array, R: Float32Array, n = L.length): void {
     const { sr, s, t } = this;
     const w = TAU / sr;
-    const fast = 1 - Math.exp(-CHUNK / (0.05 * sr)), slow = 1 - Math.exp(-CHUNK / (0.5 * sr));
+    const ease = 1 - Math.exp(-CHUNK / (0.3 * sr)), slow = 1 - Math.exp(-CHUNK / (0.6 * sr));
     const glide = 1 - Math.exp(-CHUNK / (0.12 * sr));
     for (let o = 0; o < n; o += CHUNK) {
       const m = Math.min(CHUNK, n - o);
-      for (let k = 0; k < NP; k++) s[k] += (t[k] - s[k]) * (k === P.root || (k >= P.chord && k < P.body) ? slow : fast);
+      for (let k = 0; k < NP; k++) s[k] += (t[k] - s[k]) * (k === P.levN ? slow : ease);
+      // a new pitch: the continuous layers fade out, the pitches change in silence, the layers fade back in
+      if (PITCH.some((k) => t[k] !== this.pitch[k])) {
+        this.xf = Math.max(0, this.xf - m / (0.35 * sr));
+        if (this.xf === 0) for (const k of PITCH) this.pitch[k] = t[k];
+      } else this.xf = Math.min(1, this.xf + m / (1.5 * sr));
+      for (const k of PITCH) s[k] = this.pitch[k];
+      const xf = this.xf;
 
-      const root = s[P.root], bright = s[P.bright], width = s[P.width], bed = s[P.bed];
+      const root = s[P.root], bright = s[P.bright], width = s[P.width], bed = s[P.bed] * xf;
       for (let j = 0; j < CHORD; j++) {
         this.lfo[j] += LFO[j] * w * m;
         this.amp[j] = SLOT[j] * (0.65 + 0.35 * Math.sin(this.lfo[j]));
       }
       const cut = 1 - Math.exp(-w * s[P.cut]);
-      const incW = s[P.wFreq] * w, incBeat = s[P.wBeat] * w, wGain = s[P.wGain];
-      const lev = s[P.lev], incLev = 2 * root * w, levN = s[P.levN];
+      const incW = s[P.wFreq] * w, wGain = s[P.wGain] * xf, wPan = (s[P.wPan] + 1) * 0.785398;
+      const wl = Math.cos(wPan), wr = Math.sin(wPan);
+      const lev = s[P.lev] * xf, incLev = root * w, levN = s[P.levN];
       if (lev > 1e-4) for (let k = 0; k < HARM; k++) {
-        const x = (k + 2 - levN) / 0.9;
+        const x = (k + 2 - levN) / 0.6;
         this.hg[k] = Math.exp(-x * x) / Math.sqrt(1 + k * 0.5);
       }
-      const bowG = s[P.bow], wallG = s[P.wall], airG = s[P.air];
-      if (bowG > 1e-4) this.bow.set(levN * 2 * root, 9, sr);
-      if (wallG > 1e-4) this.wall.set(s[P.wallCut], 1.2, sr);
+      const bowG = s[P.bow] * xf, wallG = s[P.wall] * xf, airG = s[P.air] * xf;
+      if (bowG > 1e-4) this.bow.set(levN * root, 2, sr);
+      if (wallG > 1e-4) this.wall.set(s[P.wallCut], 0.9, sr);
       if (airG > 1e-4) { this.airL.set(s[P.airCut], 0.8, sr); this.airR.set(s[P.airCut] * 1.13, 0.8, sr); }
       for (let b = 0; b < BODIES; b++) this.tremPh[b] += s[P.body + b * BODY + 6] * w * m;
       const fb = 0.55 + 0.4 * Math.min(1, Math.max(0, s[P.space]));
@@ -150,7 +164,7 @@ export class Synth {
         let bl = 0, br = 0;
         for (let j = 0; j < CHORD; j++) {
           const inc = root * s[P.chord + j] * w;
-          let a = this.bedA[j] + inc, b = this.bedB[j] + inc * 1.004;
+          let a = this.bedA[j] + inc, b = this.bedB[j] + inc;
           if (a > TAU) a -= TAU;
           if (b > TAU) b -= TAU;
           this.bedA[j] = a;
@@ -166,18 +180,19 @@ export class Synth {
         l += lp[1] * bed; r += lp[3] * bed;
         sl += lp[1] * bed * 0.35; sr2 += lp[3] * bed * 0.35;
 
-        // where he is in w
+        // where he is in w: one held tone, through the bed's low-pass, panned by w
         this.phW += incW; if (this.phW > TAU) this.phW -= TAU;
-        this.phBeat += incBeat; if (this.phBeat > TAU) this.phBeat -= TAU;
-        const wv = Math.sin(this.phW) * (1 - 0.45 * (0.5 - 0.5 * Math.cos(this.phBeat))) * wGain;
-        l += wv; r += wv; sl += wv; sr2 += wv;
+        const lw = this.lpW;
+        lw[0] += cut * (Math.sin(this.phW + 0.8 * Math.sin(this.phW)) - lw[0]); lw[1] += cut * (lw[0] - lw[1]);
+        const wv = lw[1] * wGain;
+        l += wv * wl; r += wv * wr; sl += wv * wl; sr2 += wv * wr;
 
         // the lever: one overtone of the root picked by the angle
         if (lev > 1e-4) {
           this.phLev += incLev; if (this.phLev > TAU) this.phLev -= TAU;
           let hl = 0, hr = 0;
           for (let k = 0; k < HARM; k++) {
-            const y = this.hg[k] * Math.sin((k + 2) * this.phLev);
+            const x = (k + 2) * this.phLev, y = this.hg[k] * Math.sin(x + 0.3 * Math.sin(x));
             if (k & 1) { hl += y * 0.3; hr += y; } else { hl += y; hr += y * 0.3; }
           }
           l += hl * lev; r += hr * lev; sl += hl * lev; sr2 += hr * lev;
@@ -189,7 +204,7 @@ export class Synth {
 
         // 4D bodies
         for (let b = 0; b < BODIES; b++) {
-          const q = P.body + b * BODY, g = s[q + 1];
+          const q = P.body + b * BODY, g = s[q + 1] * xf;
           if (g < 1e-4) continue;
           const inc = s[q] * w, bi = s[q + 3], spread = s[q + 5], p4 = b * 4, ph = this.bph;
           ph[p4] += inc; if (ph[p4] > TAU) ph[p4] -= TAU;
@@ -199,10 +214,8 @@ export class Synth {
           const pan = (s[q + 2] + 1) * 0.785398;
           let yl = y * Math.cos(pan), yr = y * Math.sin(pan);
           if (spread > 0.01) {
-            ph[p4 + 2] += inc * 1.012; if (ph[p4 + 2] > TAU) ph[p4 + 2] -= TAU;
-            ph[p4 + 3] += inc * 0.988; if (ph[p4 + 3] > TAU) ph[p4 + 3] -= TAU;
-            yl += Math.sin(ph[p4 + 2] + mod) * g * spread * 0.6;
-            yr += Math.sin(ph[p4 + 3] + mod) * g * spread * 0.6;
+            yl += Math.sin(ph[p4] + mod + 1.3) * g * spread * 0.6;
+            yr += Math.sin(ph[p4] + mod - 1.3) * g * spread * 0.6;
           }
           l += yl; r += yr; sl += yl; sr2 += yr;
         }

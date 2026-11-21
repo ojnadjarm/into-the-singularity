@@ -37,14 +37,16 @@ Data flow, each frame: `Input` -> `Camera` (yaw, lift, move) -> `world.collide/a
 - All synthesis, no samples: Web Audio only carries it (`AudioWorklet` -> gain -> output).
 - Data flow, each frame: the `Frame` given to `Renderer.draw` -> `Score.step(frame, done, dt)` -> `{p, pings}` ->
   worklet port -> `Synth.set/play` -> `Synth.render`. Tests and `tools/tape.mjs` run the same `Score` and `Synth` in node.
+- Calm (T1784): no pitch moves with w or the lever; a pitch changes only at an act change, under a fade of the
+  held layers. No detune, slow attacks (0.3 s), energy above 2 kHz kept 12 dB or more under the energy below 500 Hz.
 
 | Heard | Fed by | Law |
 |---|---|---|
-| bed, one chord per act | `pos.w`, lift | low-pass `wCutoff(w)`: kata dark, ana bright; lift widens and enriches it |
-| w voice | `pos.w` | `wPitch`: a major third per unit of w, in tune at w = 0, beating faster with distance |
-| lever | lift angle, its speed | `leverPartial`: overtone 2..12 of the root; a bowed noise while it moves |
-| bodies | centre minus `pos`, split along the hidden axis `a` | `bodyGain`: heard out of the slice, loudest at the crossing; `bodyPitch`: sharp ana, flat kata; pan in the slice |
-| wall | `pos.w` near a vault | noise that rises and thins until the wall is gone; the gem inside is muffled by it |
+| bed, one chord per act, every tone under 400 Hz | `pos.w`, lift | low-pass `wCutoff(w)`: kata dark, ana a little brighter; lift widens and opens it |
+| w voice | `pos.w` | one held fifth of the root: `wPan` (kata left, ana right), louder and brighter away from w = 0 |
+| lever | lift angle, its speed | `leverPartial`: overtone 2, 3, 4 of the root in steps, crossfaded; a low breath while it moves |
+| bodies | centre minus `pos`, split along the hidden axis `a` | `bodyGain`: heard out of the slice, loudest at the crossing; `bodyBright`: opens as it nears; pan in the slice; a chord tone, fixed |
+| wall | `pos.w` near a vault | low noise that rises a little and thins until the wall is gone; the gem inside is muffled by it |
 | air, steps | his speed | quiet noise |
 | one-shots (`EVENTS`) | state changes | `enter` `leave` (a body crosses), `open` (wall gone), `inside`, `meet` (the two sheets), `done`, `act`, `step`/`slide`, `tick` |
 

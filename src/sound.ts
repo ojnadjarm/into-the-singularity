@@ -6,12 +6,13 @@ const KEY = 'fourd.sound';
 
 export class Sound {
   private score = new Score();
-  private pref: { on: boolean; vol: number } = { on: true, vol: 0.8 };
+  private pref: { on: boolean; vol: number } = { on: true, vol: 0.6 };
   private ctx?: AudioContext;
   private gain?: GainNode;
   private port?: MessagePort;
-  /** Every message, kept when there is no audio device to play it (captures). */
-  tape: (Msg & { dt: number })[] | null;
+  /** Every message and the frame behind it, kept when there is no audio device to play it (captures). */
+  tape: (Msg & { dt: number; fr: Frame; done: boolean; ui: string[] })[] | null;
+  private ui: string[] = [];
   private btn: HTMLButtonElement;
   private slider: HTMLInputElement;
   private silent: boolean;
@@ -36,12 +37,13 @@ export class Sound {
   /** Feed the frame the renderer just drew. */
   update(fr: Frame, done: boolean, dt: number): void {
     const m = this.score.step(fr, done, dt);
-    this.tape?.push({ ...m, dt });
+    this.tape?.push({ ...m, dt, fr, done, ui: this.ui });
+    this.ui = [];
     this.port?.postMessage(m);
   }
 
   /** An interface sound by name. */
-  cue(name: string): void { this.score.cue(name); }
+  cue(name: string): void { this.score.cue(name); this.ui.push(name); }
 
   private toggle(): void {
     this.pref.on = !this.pref.on;
