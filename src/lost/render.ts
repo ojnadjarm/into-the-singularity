@@ -3,6 +3,7 @@ import { Renderer } from '../render.ts';
 import { sub, len } from '../math4.ts';
 import { FRAG, UNIFORMS, LIT } from './shader.ts';
 import { LAMPS } from './level.ts';
+import { HEAD, HEART } from './creature.ts';
 import type { Frame } from './game.ts';
 
 /** A gas jet lights nothing beyond this 4D distance. */
@@ -28,8 +29,21 @@ export class LostRenderer extends Renderer {
     gl.uniform4fv(loc.uU, fr.u);
     gl.uniform4fv(loc.uF, fr.f);
     gl.uniform4fv(loc.uA, fr.a);
-    gl.uniform4fv(loc.uPres, fr.pres);
-    gl.uniform4fv(loc.uJ, fr.joints.flat());
+    const bs = fr.bones;
+    gl.uniform1i(loc.uParts, bs.parts);
+    gl.uniform1i(loc.uN, bs.n);
+    gl.uniform2i(loc.uNh, bs.hp, bs.hn);
+    if (bs.n) {
+      gl.uniform2iv(loc.uRange, bs.ranges);
+      gl.uniform4fv(loc.uSph, bs.spheres.filter((_, i) => i % 5 < 4));
+      gl.uniform1fv(loc.uSphR, bs.spheres.filter((_, i) => i % 5 === 4));
+      gl.uniform4fv(loc.uBa, bs.a); gl.uniform4fv(loc.uBb, bs.b); gl.uniform4fv(loc.uBp, bs.p);
+    }
+    if (bs.hn) { gl.uniform4fv(loc.uHa, bs.ha); gl.uniform4fv(loc.uHb, bs.hb); gl.uniform4fv(loc.uHq, bs.hq); }
+    gl.uniform4fv(loc.uHz, bs.all.slice(0, 4));
+    gl.uniform1f(loc.uHzR, bs.all[4]);
+    gl.uniform4fv(loc.uHead, fr.joints[HEAD]);
+    gl.uniform4fv(loc.uHeart, fr.joints[HEART]);
     gl.uniform4fv(loc.uGaze, fr.gaze);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

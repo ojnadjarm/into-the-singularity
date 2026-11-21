@@ -27,12 +27,20 @@ export const EVENTS: Record<string, Ping[]> = {
   voice: [{ f: 3, a: 0.12, t: 0.7, g: 0.2, r: 0.5, i: 1.2 }, { d: 0.55, f: 2, a: 0.15, t: 1.5, g: 0.26, r: 0.5, i: 1.4 },
     { d: 0.5, n: 1, f: 170, f2: 170, a: 0.25, t: 1.1, g: 0.05 }],
   foot: [{ n: 1, f: 75, f2: 75, a: 0.004, t: 0.08, g: 0.14 }, { f: 1, a: 0.004, t: 0.1, g: 0.08 }],
+  // short and dry, fixed bands: it listens, a joint cracks, the mandibles part
+  breath: [{ n: 1, f: 190, f2: 190, a: 0.5, t: 1.3, g: 0.07 }],
+  click: [{ n: 1, f: 330, f2: 330, a: 0.002, t: 0.03, g: 0.12 }, { d: 0.09, n: 1, f: 330, f2: 330, a: 0.002, t: 0.03, g: 0.09 },
+    { d: 0.21, n: 1, f: 290, f2: 290, a: 0.002, t: 0.04, g: 0.11 }],
+  wet: [{ n: 1, f: 120, f2: 120, a: 0.03, t: 0.16, g: 0.12 }, { d: 0.13, n: 1, f: 150, f2: 150, a: 0.02, t: 0.22, g: 0.1 }],
   caught: [{ f: 1, a: 0.03, t: 2.2, g: 0.4, r: 0.5, i: 1.2 }, { n: 1, f: 140, f2: 45, a: 0.02, t: 1.2, g: 0.3 }],
   out: [
     { f: 2, a: 0.6, t: 3.5, g: 0.14, i: 0.3 }, { d: 0.4, f: 3, a: 0.6, t: 3.5, g: 0.12, i: 0.3, pan: -0.4 },
     { d: 0.8, f: 4, a: 0.6, t: 3.5, g: 0.1, i: 0.3, pan: 0.4 }, { d: 1.2, f: 5, a: 0.6, t: 4, g: 0.08, i: 0.3 },
   ],
 };
+
+/** Its own sounds: scaled by how near it is along w. */
+const ITS = ['voice', 'foot', 'breath', 'click', 'wet'];
 
 const clamp = (x: number, a = 0, b = 1): number => Math.max(a, Math.min(b, x));
 
@@ -108,7 +116,7 @@ export class Score {
     }
     for (const e of fr.events) {
       // its voice and feet come through w: heard while his slice is still empty
-      if (e === 'voice' || e === 'foot') { if (it > 0.02) this.cue(e, pan, it); } else if (EVENTS[e]) this.cue(e, e === 'enter' || e === 'leave' ? pan : 0);
+      if (ITS.includes(e)) { if (it > 0.02) this.cue(e, pan, it); } else if (EVENTS[e]) this.cue(e, e === 'enter' || e === 'leave' ? pan : 0);
     }
 
     const pings = this.pings, cues = this.cues;

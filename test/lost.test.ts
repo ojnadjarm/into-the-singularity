@@ -88,7 +88,7 @@ test('room 4, the creature: its cross-sections appear, are several pieces of one
   assert.equal(pieces(J, w + REACH + 0.05), 0, 'beyond its reach the slice is empty');
   assert.equal(pieces(J, w + 1.15), 1, 'first one shin, standing alone');
   assert.equal(pieces(J, w + 0.85), 2, 'then two pieces');
-  assert.equal(pieces(J, w - 0.4), 6, 'in the thick of it, six');
+  assert.equal(pieces(J, w - 0.4), 7, 'in the thick of it, seven');
   assert.equal(pieces(J, w), 3, 'in its own slice: its body, and its two hands apart from it');
   assert.equal(pieces(J, w - REACH - 0.05), 0);
 });

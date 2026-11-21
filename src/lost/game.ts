@@ -2,7 +2,7 @@
 import { type V4, v4, add, sub, scale, dot, len, norm } from '../math4.ts';
 import { Camera, EYE } from '../camera.ts';
 import { ROOMS, HALL, EXIT_Z, free, roomAt } from './level.ts';
-import { Creature, TOUCH, REACH, sdCreature } from './creature.ts';
+import { Creature, TOUCH, REACH, sdCreature, inSlice, type Slice } from './creature.ts';
 
 export const WALK = 2.4;
 export const SLIDE = 1.2;
@@ -34,6 +34,8 @@ export interface Frame {
   /** The creature: its root, its joints, where its eye points, whether it hunts. */
   pres: V4;
   joints: V4[];
+  /** What his slice can hold of it: see `inSlice`. */
+  bones: Slice;
   gaze: V4;
   hunting: boolean;
   /** Its offset along his hidden axis, and its distance within his slice. */
@@ -166,7 +168,7 @@ export class Game {
     return {
       room: this.room, time: this.time, lift: this.cam.lift,
       pos: this.cam.pos, r: b.r, u: b.u, f: b.f, a: b.a,
-      pres: this.pres, joints: this.creature.joints, gaze: this.creature.gaze, hunting: this.creature.hunting, dw, ds,
+      pres: this.pres, joints: this.creature.joints, bones: inSlice(this.creature.joints, this.cam.pos, b.a), gaze: this.creature.gaze, hunting: this.creature.hunting, dw, ds,
       near: clamp(1 - this.touch() / 4, 0, 1),
       fade: this.fade, out: this.outT, speed: this.speed, mirrored: mirrored(this.cam), events,
     };

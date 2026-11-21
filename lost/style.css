@@ -90,7 +90,7 @@ button:focus-visible, #lever:focus-visible { outline: 2px solid var(--accent); o
   .touch { display: inline; }
 }
 
-/* the title, until his first touch */
+/* the veil, until his first touch */
 #wake {
   position: fixed;
   inset: 0;
@@ -107,19 +107,7 @@ button:focus-visible, #lever:focus-visible { outline: 2px solid var(--accent); o
 
 body:not(.asleep) #wake { opacity: 0; }
 
-h1 {
-  font: 400 clamp(2rem, 1rem + 6.5vw, 7.5rem)/0.95 var(--font);
-  font-style: var(--style);
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-
-h1 em { color: var(--title); }
 #wake p { font-family: var(--head); font-style: normal; letter-spacing: 0.14em; }
-body[data-look="2"] h1 { font-family: var(--head); letter-spacing: 0.04em; }
-body[data-look="2"] h1 em { font-family: var(--font); font-style: italic; }
-body[data-look="3"] h1 { font-family: var(--head); line-height: 1.05; }
-body[data-look="3"] h1 em { font-style: normal; color: var(--accent); }
 
 .asleep #looks, .asleep #lever, .asleep #foot { opacity: 0; }
 #looks, #lever, #foot { transition: opacity 1.2s; }

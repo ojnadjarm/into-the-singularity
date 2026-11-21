@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { type V4, sub, len } from '../src/math4.ts';
 import { P } from '../src/synth.ts';
 import { BOXES, HALL, GALLERY_Z, BODY, CORBEL, LAMPS, air } from '../src/lost/level.ts';
-import { Creature, BONES, RADII, JOINTS, LEGS, LEG, G0, G1, REACH, HOME, sections, bend } from '../src/lost/creature.ts';
+import { Creature, BONES, RADII, JOINTS, LEGS, LEG, ARM, G0, G1, REACH, HOME, SIGHT, SIGHT_T, sections, bend, inSlice, sdCreature, rad } from '../src/lost/creature.ts';
 import { Game, type Frame } from '../src/lost/game.ts';
 import { PATHS, walk, type Move } from '../src/lost/bot.ts';
 import { Score } from '../src/lost/score.ts';
@@ -21,7 +21,8 @@ function poses(each: (g: Game) => void): void {
   for (const run of RUNS) { const g = new Game(HALL); walk(g, run, 1 / 30, () => each(g)); }
 }
 
-test('the skeleton: 24 joints, 23 bones, one tree', () => {
+test('the skeleton: 60 joints, 59 bones, one tree', () => {
+  assert.equal(JOINTS, 60);
   assert.equal(RADII.length, JOINTS);
   assert.equal(BONES.length, JOINTS - 1);
   const seen = new Set([G0]);
@@ -155,4 +156,62 @@ test('the vault is 4D: its crown comes down as he nears the wall he cannot see',
 
 test('gas jets are points in 4D: every one burns in the air', () => {
   for (const l of LAMPS) assert.ok(air(l) > 0.1, `a jet in the rock: ${l}`);
+});
+
+test('the first sighting: once, as it nears his slice, it stands dead still, then comes on', () => {
+  const g = new Game(HALL);
+  let still = 0, sights = 0, last = g.creature.act, at = g.pres;
+  walk(g, [[0.6, { strafe: -1 }], [16, {}]], 1 / 30, () => {
+    if (g.creature.act === 'sight') {
+      if (last !== 'sight') sights++;
+      else { assert.ok(len(sub(g.pres, at)) < 1e-9, 'it moved while it stared'); still++; }
+      assert.ok(Math.abs(g.cam.pos[3] - g.pres[3]) < SIGHT);
+    }
+    last = g.creature.act; at = g.pres;
+  });
+  assert.equal(sights, 1);
+  assert.ok(Math.abs(still / 30 - SIGHT_T) < 0.1, `it stared for ${still} frames`);
+  assert.ok(Math.abs(g.cam.pos[3] - g.pres[3]) < 0.01, 'it never came on');
+});
+
+test('he leaves its slice: it stands where it lost him, listens, and feels for him along w with one hand', () => {
+  const g = new Game(HALL);
+  walk(g, [[0.6, { strafe: -1 }], [14, {}], [8, { slide: 1 }]]);
+  assert.ok(Math.abs(g.cam.pos[3] - g.pres[3]) > REACH && !g.creature.hunting);
+  const at = g.pres, hand: V4[] = [];
+  g.frame();
+  walk(g, [[8, {}]], 1 / 30, () => {
+    assert.ok(len(sub(g.pres, at)) < 1e-9, 'it walked with nothing to follow');
+    hand.push(g.creature.joints[ARM + 3]);
+  });
+  const breaths = g.frame().events.filter((e) => e === 'breath').length;
+  assert.ok(breaths >= 2, `${breaths} breaths in 8 s`);
+  const toHim = Math.sign(g.cam.pos[3] - at[3]), late = hand.slice(60);
+  assert.ok(late.every((h) => (h[3] - at[3]) * toHim > 0.8), 'its hand is not out along w, his way');
+  assert.ok(Math.max(...late.map((h) => len(sub(h, late[0])))) > 0.3, 'the hand does not feel about');
+});
+
+test('the bones the renderer is given for his slice are all that the slice holds, in every pose', () => {
+  let checked = 0, frame = 0;
+  poses((g) => {
+    if (frame++ % 6) return;
+    const J = g.creature.joints, pos = g.cam.pos, a = g.cam.basis().a, s = inSlice(J, pos, a);
+    assert.ok(s.n <= BONES.length && s.hn <= 2 * BONES.length && s.parts === s.spheres.length / 5);
+    for (const j of J) {
+      // each joint, dropped into his slice
+      const d = (j[3] - pos[3]) * a[3] + (j[0] - pos[0]) * a[0] + (j[1] - pos[1]) * a[1] + (j[2] - pos[2]) * a[2];
+      const q = j.map((v, i) => v - a[i] * d) as V4, full = sdCreature(q, J);
+      if (full > 0.02) continue;
+      let best = 1e9;
+      for (let k = 0; k < s.n; k++) {
+        const A = s.a.slice(4 * k, 4 * k + 4) as V4, ba = sub(s.b.slice(4 * k, 4 * k + 4) as V4, A), pa = sub(q, A);
+        const h = Math.min(1, Math.max(0, (pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2] + pa[3] * ba[3]) / len(ba) ** 2));
+        best = Math.min(best, len(pa.map((v, i) => v - ba[i] * h) as V4) - rad(s.p[4 * k + 3], h));
+        assert.ok(s.spheres.some((_, i) => i % 5 === 0 && len(sub(A, s.spheres.slice(i, i + 4) as V4)) < s.spheres[i + 4]), 'a bone outside every sphere');
+      }
+      assert.ok(Math.abs(best - full) < 1e-9, `a bone his slice holds was left out: ${best} against ${full}`);
+      checked++;
+    }
+  });
+  assert.ok(checked > 2000, `only ${checked} points checked`);
 });

@@ -1,6 +1,9 @@
 /** GLSL for the pilot: the level's vaulted boxes and the creature's bones written out as 4D distance fields, and the three looks. */
 import { type Box, BOXES, EXIT_Z, RIB, RIB_W, CORBEL } from './level.ts';
-import { BONES, RADII, JOINTS, HEAD } from './creature.ts';
+import { BONES, RADII, KIND, PARTS, BESIDE, HEAD, TRUNK, LIMB, ARMS, VITAL } from './creature.ts';
+
+/** Rings cut round each bone: about one every 0.11 of its length. */
+const RINGS = BONES.map(([, , l]) => Math.max(2, Math.round(l / 0.11)));
 
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 const v = (a: number[]): string => `vec4(${a.map(f).join(', ')})`;
@@ -10,7 +13,7 @@ export const LOOKS = ['Gaslight', 'Black Plate', 'Vespers'];
 /** Gas jets the shader lights at once: the nearest to him. */
 export const LIT = 4;
 
-export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uLook', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uPres', 'uJ', 'uGaze', 'uLamp', 'uLampK'];
+export const UNIFORMS = ['uRes', 'uTime', 'uFade', 'uOut', 'uNear', 'uLook', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uParts', 'uN', 'uNh', 'uRange', 'uSph', 'uSphR', 'uBa', 'uBb', 'uBp', 'uHa', 'uHb', 'uHq', 'uHz', 'uHzR', 'uHead', 'uHeart', 'uGaze', 'uLamp', 'uLampK'];
 
 /** One box of air: walls, one pointed arch per spanned axis, floor and cap, ribs. */
 const boxSrc = (b: Box): string => {
@@ -21,19 +24,29 @@ const boxSrc = (b: Box): string => {
   return `  q = abs(p - ${v(b.c)}) - ${v(b.h)}; u = max(p.y - ${f(b.ys)}, 0.); v = -max(q.x, max(q.z, q.w));${arch} k = min(v, -q.y);`
     + (b.rib ? ` k = min(k, max(max(v - ${f(RIB)}, rs), ${f(b.ys - CORBEL)} - p.y));` : '') + ' d = max(d, k);';
 };
-const boneSrc = (k: number): string => `bone(p, uJ[${BONES[k][0]}], uJ[${BONES[k][1]}], ${f(RADII[BONES[k][0]])}, ${f(RADII[BONES[k][1]])})`;
+const N = BONES.length;
 
 export const FRAG = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime, uFade, uOut, uNear;
 uniform int uLook;
-uniform vec4 uPos, uR, uU, uF, uA, uPres, uGaze;
-uniform vec4 uJ[${JOINTS}], uLamp[${LIT}];
-uniform float uLampK[${LIT}];
+uniform vec4 uPos, uR, uU, uF, uA, uGaze;
+uniform vec4 uLamp[${LIT}], uHead, uHeart, uHz;
+uniform float uLampK[${LIT}], uHzR;
+// what his slice can hold of the creature: uN bones (two ends, then ra rb waist id), part by part, a sphere and a run of bones each
+uniform int uParts, uN;
+uniform ivec2 uRange[${PARTS}], uNh;
+uniform vec4 uSph[${PARTS}];
+uniform float uSphR[${PARTS}];
+uniform vec4 uBa[${N}], uBb[${N}], uBp[${N}];
+// the bones of the slice beside his one way (the first uNh.x) and the other (to uNh.y), moved into his
+uniform vec4 uHa[${2 * N}], uHb[${2 * N}], uHq[${2 * N}];
+const int KIND[${N}] = int[${N}](${KIND.join(', ')});
+const float RINGS[${N}] = float[${N}](${RINGS.map(f).join(', ')});
 out vec4 o;
 
-const float GD = .7;
+const float GD = ${f(BESIDE)};
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float hash3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -54,28 +67,34 @@ ${BOXES.map(boxSrc).join('\n')}
   return d;
 }
 
-// a bone: a tapered capsule in 4D; gH is how far along it the nearest point lies
+// a bone: a capsule in 4D, thick at its two joints, thinner by c along its shaft; gH is how far along it the nearest point lies
 float gH;
-float bone(vec4 p, vec4 a, vec4 b, float ra, float rb){
+float bone(vec4 p, vec4 a, vec4 b, float ra, float rb, float c){
   vec4 pa = p - a, ba = b - a;
   gH = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.);
-  return length(pa - ba * gH) - mix(ra, rb, gH);
+  return length(pa - ba * gH) - mix(ra, rb, gH) * (1. - c * 4. * gH * (1. - gH));
 }
 
-// the creature: its skeleton, joints from the game
+// the parts and the bones this pixel's ray passes close to, a bit each
+int gParts;
+uint gLo, gHi;
+
+// the creature at p on this pixel's ray: only the bones the ray passes
 float pres(vec4 p){
-  vec4 q = p - uPres; q.y = p.y - 1.8;
-  float l = length(q);
-  if (l > 3.4) return l - 2.8;
   float d = 1e5;
-${BONES.map((_, k) => `  d = min(d, ${boneSrc(k)});`).join('\n')}
+  for (int g = 0; g < uParts; g++) if ((gParts >> g & 1) != 0)
+    for (int k = uRange[g].x; k < uRange[g].y; k++) if (((k < 32 ? gLo >> k : gHi >> (k - 32)) & 1u) != 0u)
+      d = min(d, bone(p, uBa[k], uBb[k], uBp[k].x, uBp[k].y, uBp[k].z));
   return d;
 }
 
 // which bone, and where along it
 void presAt(vec4 p, out int id, out float h){
-  float d, best = 1e5;
-${BONES.map((_, k) => `  d = ${boneSrc(k)}; if (d < best) { best = d; id = ${k}; h = gH; }`).join('\n')}
+  float best = 1e5;
+  for (int k = 0; k < uN; k++) {
+    float d = bone(p, uBa[k], uBb[k], uBp[k].x, uBp[k].y, uBp[k].z);
+    if (d < best) { best = d; id = int(uBp[k].w); h = gH; }
+  }
 }
 
 // light gathered along a ray from a point of light at L: the integral of 1 / (1 + k r^2), in closed form
@@ -89,6 +108,7 @@ struct S {
   int kind, bid;       // 0 nothing, 1 rock, 2 the creature; its bone
   vec4 p, n;
   float t, facing, aa, lamp, ao, crease, wn, wmix, tc, tally, strata, grout, ca, ck, edge, ga, gk, exitl;
+  int bk; float spec, beat, skull, hg, ring; // its bone's kind, wet light, the heartbeat, on the skull, the heart's glow
   float bh, eye;       // along the bone; its eye, a ring round the root of its beak: 1 on the ring's middle, under 0 off it
   float win, wd, lead; // a lancet window: inside, distance to its edge, its leading
   float rib, joint, tone;        // on a rib; mortar; each stone's own tone
@@ -136,13 +156,19 @@ vec3 gaslight(S s){
     else col += (ana * s.ca + kata * s.ck) * (.03 + .8 * s.joint) * (.75 + .25 * sin(uTime * 1.3 + q.y * 2.));
     col = mix(col, EXIT, s.exitl);
   } else if (s.kind == 2) {
-    // wet black against the lit fog, bone showing at every joint
-    float knuckle = smoothstep(.34, .5, abs(s.bh - .5)), stria = .8 + .2 * sin(s.bh * 60.);
-    col = mix(vec3(.012, .013, .016), vec3(.42, .39, .32) * stria, .8 * knuckle) * (light + .03) + moon * .7 * pow(1. - s.facing, 3.);
-    col = mix(col, vec3(.75, 1., .82) * 1.8, smoothstep(0., .3, s.eye));
+    // wet black hide against the lit fog; ivory at every joint, in ribs, spines, fingers and beak; the heart bare
+    float skin = fbm(s.p.xyz * 14. + s.p.w * 5.);
+    float bony = s.bk == ${TRUNK} ? .5 * smoothstep(.2, .9, sin(s.bh * 25.)) * smoothstep(.1, .6, s.n.y)
+      : s.bk == ${LIMB} || s.bk == ${ARMS} ? .85 * smoothstep(.3, .5, abs(s.bh - .5)) : .8;
+    bony = max(bony, s.skull * (.9 - .7 * smoothstep(.45, .5, skin)));
+    col = mix(vec3(.010, .011, .014) * (.5 + skin), vec3(.36, .33, .26) * (.5 + .7 * skin), bony) * (light + .03) * (1. - .75 * s.ring);
+    col += vec3(1., .85, .6) * .7 * s.spec * (1. - .8 * bony) * (1. - s.ring) + moon * .6 * pow(1. - s.facing, 3.);
+    if (s.bk == ${VITAL}) col = vec3(.30, .02, .015) * (.25 + 1.4 * s.beat) * (.3 + 1.4 * skin * skin) * (.3 + s.facing)
+      + vec3(1., .25, .08) * .5 * s.beat * smoothstep(.5, .62, skin);
+    col = mix(col, vec3(.75, 1., .82) * (.25 + .9 * uNear), smoothstep(0., .5, s.eye));
   }
   col = mix(col, fog * (1. + 3. * s.exitl), 1. - exp(-s.t * .09));
-  col += gas * fk * (.07 * s.glow + 4. * s.core) + vec3(.6, 1., .8) * .2 * s.eyeg;
+  col += gas * fk * (.07 * s.glow + 4. * s.core) + vec3(.6, 1., .8) * .2 * s.eyeg + vec3(1., .12, .05) * .35 * s.hg;
   col = mix(col, ana * .45, .35 * (1. - exp(-s.ga * .6)));
   col = mix(col, kata * .35, .35 * (1. - exp(-s.gk * .6)));
   if (s.kind != 2) col *= .45 + .55 * smoothstep(.0, .012, s.edge);
@@ -173,14 +199,17 @@ vec3 plate(S s, vec2 fc){
     }
   } else if (s.kind == 2) {
     // a specimen: rings cut round every bone, a white rim, a white eye
-    float tone = clamp(.14 + 1.4 * L + .3 * pow(1. - s.facing, 2.), 0., 1.);
+    float bony = s.bk == ${TRUNK} || s.bk == ${LIMB} || s.bk == ${ARMS} ? smoothstep(.3, .5, abs(s.bh - .5)) * .3 : .4;
+    float tone = clamp(.14 + 1.4 * L + .3 * pow(1. - s.facing, 2.) + bony + s.spec, 0., 1.);
+    if (s.bk == ${VITAL}) tone = .15 + .85 * min(s.beat, 1.);
+    tone *= 1. - .8 * s.ring;
     k = hatch(s.bh * 1.3 + float(s.bid) * .13, 1. - tone, s.t);
     k = max(k, 1. - smoothstep(.16, .3, s.facing));
     k = max(k, smoothstep(0., .2, s.eye));
   }
   if (s.kind == 1) k = max(k, (1. - smoothstep(.004, .008, s.edge)) * smoothstep(.0, .25, L + .1));
   // lamplight in the fog: level lines that swell toward the flame
-  float g = clamp(.07 * s.glow + 3. * s.core + .15 * s.eyeg, 0., 1.);
+  float g = clamp(.07 * s.glow + 3. * s.core + .15 * s.eyeg + .2 * s.hg, 0., 1.);
   k = max(k, 1. - smoothstep(g - .12, g + .12, abs(fract(fc.y / max(4., uRes.y / 190.)) - .5) * 2. + .12));
   vec3 col = mix(ink, paper, clamp(k, 0., 1.));
   col = mix(col, ana, ka * .95);
@@ -241,13 +270,14 @@ vec3 vespers(S s){
   } else if (s.kind == 2) {
     // a reliquary that walks: gilt bone, niello bands, a ruby at every joint
     float niello = step(.5, fract(s.bh * 6.)), cab = smoothstep(.38, .46, abs(s.bh - .5));
-    col = mix(gold * (.1 + 1.5 * lum + 1.4 * pow(s.facing, 12.)), vec3(.008), .88 * niello);
+    col = mix(gold * (.1 + 1.5 * lum + 1.4 * pow(s.facing, 12.)), vec3(.008), .88 * max(niello, s.ring));
     col = mix(col, ruby * (.3 + 2. * lum + 1.2 * pow(s.facing, 6.)), cab);
-    col += vec3(.3, .1, .5) * pow(1. - s.facing, 3.);
+    col += vec3(.3, .1, .5) * pow(1. - s.facing, 3.) + gold * 2. * s.spec;
+    if (s.bk == ${VITAL}) col = ruby * (.25 + 2.4 * s.beat) + vec3(1., .5, .3) * s.beat * pow(s.facing, 4.);
     col = mix(col, vec3(1., .12, .1) * 2., smoothstep(0., .3, s.eye));
   }
   col = mix(col, fog * (1. + 3. * s.exitl), 1. - exp(-s.t * .08));
-  col += gold * fk * (.06 * s.glow + 4. * s.core) + ruby * .3 * s.eyeg;
+  col += gold * fk * (.06 * s.glow + 4. * s.core) + ruby * (.3 * s.eyeg + .4 * s.hg);
   col = mix(col, ana * .45, .35 * (1. - exp(-s.ga * .6)));
   col = mix(col, kata * .35, .35 * (1. - exp(-s.gk * .6)));
   if (s.kind != 2) col *= .45 + .55 * smoothstep(.0, .012, s.edge);
@@ -261,28 +291,63 @@ void main(){
   S s;
   s.kind = 0; s.edge = 1.; s.ga = 0.; s.gk = 0.;
   float t = .02, last = 1e5, lastT = 1.;
+  // which bones the ray passes: inside the sphere of the bone's part, then the tube round the bone; near any of them from tA to tB
+  vec4 hz = ro - uHz;
+  float hq = dot(hz, rd), tA = 1e5, tB = -1e5;
+  bool passes = hq * hq - dot(hz, hz) + uHzR * uHzR > 0.;
+  gParts = 0; gLo = 0u; gHi = 0u;
+  for (int g = 0; g < (passes ? uParts : 0); g++) {
+    vec4 oc = ro - uSph[g];
+    float bq = dot(oc, rd);
+    if (bq * bq - dot(oc, oc) + uSphR[g] * uSphR[g] > 0.) for (int k = uRange[g].x; k < uRange[g].y; k++) {
+      vec4 ba = uBb[k] - uBa[k], w0 = ro - uBa[k], wm = w0 - .5 * ba;
+      float l2 = dot(ba, ba), b = dot(rd, ba), d0 = dot(rd, w0), den = max(l2 - b * b, 1e-4 * l2);
+      float R = max(uBp[k].x, uBp[k].y) * 1.15 + .1, rs = .5 * sqrt(l2) + R, h = (dot(ba, w0) - d0 * b) / den, tc = b * h - d0, bm = dot(wm, rd);
+      vec4 c = w0 + rd * tc - ba * h;
+      float cy = (R * R - dot(c, c)) * l2 / den, sp = bm * bm - dot(wm, wm) + rs * rs;
+      if (cy > 0. && sp > 0.) {
+        gParts |= 1 << g;
+        if (k < 32) gLo |= 1u << k; else gHi |= 1u << (k - 32);
+        tA = min(tA, max(tc - sqrt(cy), -bm - sqrt(sp)));
+        tB = max(tB, min(tc + sqrt(cy), -bm + sqrt(sp)));
+      }
+    }
+  }
   for (int i = 0; i < 100; i++) {
     vec4 p = ro + rd * t;
-    float da = air(p), dp = pres(p), d = min(da, dp), st = d;
+    float da = air(p), dp = 1e5, lim = 1e5;
+    if (t < tA) lim = tA - t + .02;
+    else if (t < tB) dp = pres(p);
+    float d = min(da, dp);
     if (d < .001 + .0012 * t) { s.kind = dp < da ? 2 : 1; break; }
     // a silhouette: the ray came near something and left it again
     if (d > last && last < .5 * lastT) s.edge = min(s.edge, last / lastT);
     last = d; lastT = t;
-    if (dp < 1.6) {
-      // what of it lies in the two slices beside his
-      float a = pres(p + uA * GD), k = pres(p - uA * GD);
-      st = min(d, max(min(a, k), 0.) * .9 + .12);
-      s.ga += smoothstep(0., .3, dp - a) * exp(-6. * max(a, 0.)) * st;
-      s.gk += smoothstep(0., .3, dp - k) * exp(-6. * max(k, 0.)) * st;
-    }
-    t += st;
+    t += min(d, lim);
     if (t > 70.) break;
+  }
+  // what of it lies in the two slices beside his: each bone's glow along the ray, in closed form
+  for (int k = 0; k < (passes ? uNh.y : 0); k++) {
+    vec4 ba = uHb[k] - uHa[k], w0 = ro - uHa[k], q = uHq[k], wm = w0 - .5 * ba;
+    float l2 = dot(ba, ba), bm = dot(wm, rd), rs = .5 * sqrt(l2) + max(q.x, q.y) + .5, g = 0.;
+    if (dot(wm, wm) - bm * bm < rs * rs) {
+      float b = dot(rd, ba), d0 = dot(rd, w0), h = clamp((dot(ba, w0) - d0 * b) / max(l2 - b * b, 1e-6), 0., 1.), tt = b * h - d0;
+      vec4 c = w0 + rd * tt - ba * h;
+      float r = mix(q.x, q.y, h) * (1. - q.z * 4. * h * (1. - h)), cc = dot(c, c);
+      g = (.35 * exp(-6. * max(sqrt(cc) - r, 0.)) + 2. * sqrt(max(r * r - cc, 0.))) * step(0., tt) * step(tt, t);
+    }
+    if (k < uNh.x) s.ga += g; else s.gk += g;
   }
   if (s.kind == 2) { s.ga *= .2; s.gk *= .2; }
   vec4 p = ro + rd * t, n = vec4(0., 1., 0., 0.);
   const vec2 E = vec2(.004, 0.);
   if (s.kind == 1) n = normalize(vec4(air(p + E.xyyy), air(p + E.yxyy), air(p + E.yyxy), air(p + E.yyyx)) - air(p));
-  if (s.kind == 2) n = normalize(vec4(pres(p + E.xyyy), pres(p + E.yxyy), pres(p + E.yyxy), pres(p + E.yyyx)) - pres(p));
+  if (s.kind == 2) {
+    n = normalize(vec4(pres(p + E.xyyy), pres(p + E.yxyy), pres(p + E.yyxy), pres(p + E.yyyx)) - pres(p));
+    // pitted hide: the normal follows a grain too fine to march
+    vec3 gq = p.xyz * 22. + p.w * 9.;
+    n = normalize(n + .45 * (vec4(noise(gq), noise(gq + 17.), noise(gq + 31.), noise(gq + 53.)) - .5));
+  }
   vec3 ns = vec3(dot(n, uR), dot(n, uU), dot(n, uF));
   s.p = p; s.n = n; s.t = t;
   s.facing = clamp(-dot(normalize(ns + 1e-5), rd3), 0., 1.);
@@ -294,20 +359,30 @@ void main(){
   s.ao = 1.; s.crease = 0.; s.tally = 0.; s.grout = 0.; s.ca = 0.; s.ck = 0.; s.tc = 0.; s.exitl = 0.;
   s.bid = 0; s.bh = 0.; s.eye = -1.; s.win = 0.; s.wd = 1.; s.lead = 0.; s.wuv = vec2(0.); s.rib = 0.; s.joint = 0.; s.tone = .5;
   // gas jets and its eye: points of light in 4D, on the surface and gathered along the ray
-  s.gas = 0.; s.glow = 0.; s.core = 0.;
+  s.gas = 0.; s.glow = 0.; s.core = 0.; s.bk = 0; s.skull = 0.;
+  s.spec = s.kind == 2 ? pow(s.facing, 50.) / (1. + t * t * .1) : 0.;
+  // its heart: two beats, quicker as it nears; a point of light in 4D
+  float hb = fract(uTime * (.9 + 1.1 * uNear));
+  s.beat = exp(-9. * hb) + .6 * exp(-9. * fract(hb + .72));
+  s.hg = s.beat * halo(ro, rd, t, uHeart, 14.);
   for (int i = 0; i < ${LIT}; i++) {
     vec4 l = uLamp[i] - p;
     float d2 = dot(l, l);
     s.glow += uLampK[i] * halo(ro, rd, t, uLamp[i], 2.5);
     s.core += uLampK[i] * halo(ro, rd, t, uLamp[i], 150.);
     if (s.kind != 0) s.gas += uLampK[i] * max(dot(n, l) * inversesqrt(d2), 0.) / (1. + .6 * d2);
+    if (s.kind == 2) s.spec += uLampK[i] * pow(max(dot(n, normalize(l * inversesqrt(d2) - rd)), 0.), 90.) / (1. + .3 * d2);
   }
-  vec4 eye = uJ[${HEAD}] + uGaze * .2, le = eye - p;
+  vec4 eye = uHead + uGaze * .2, le = eye - p;
   s.eyeg = halo(ro, rd, t, eye, 5.);
   s.eyed = s.kind == 1 ? max(dot(n, le) * inversesqrt(dot(le, le)), 0.) / (1. + 1.4 * dot(le, le)) : 0.;
   if (s.kind == 2) {
     presAt(p, s.bid, s.bh);
-    if (length(p - uJ[${HEAD}]) < ${f(RADII[HEAD] + 0.02)}) s.eye = 1. - abs(dot(n, uGaze) - .45) / .16;
+    s.bk = KIND[s.bid];
+    // a groove between segments, and the hide's own grain in the light
+    s.ring = 1. - smoothstep(.0, .22, abs(fract(s.bh * RINGS[s.bid]) - .5) * 2.);
+    // the eye opens as it nears
+    if (length(p - uHead) < ${f(RADII[HEAD] + 0.02)}) { s.skull = 1.; s.eye = 1. - abs(dot(n, uGaze) - .45) / (.05 + .1 * uNear); }
   }
   s.strata = (1. - smoothstep(.012, .014 + s.aa, abs(fract(p.w + .5) - .5))) * smoothstep(.03, .2, s.wmix);
   if (s.kind == 1) {

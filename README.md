@@ -100,7 +100,7 @@ Gothic form (`level.ts`): every air box stands under a pointed vault, two arcs p
 is a 4D fact: its crown comes down as he slides towards the hidden wall. All of it is above head height: the floor plan,
 and so every path, is as it was. `LAMPS` are gas jets, points in 4D: one beside him in w is dim in his slice.
 
-The creature (`creature.ts`), one animal, 24 joints, 23 bones (tapered 4D capsules, `BONES`, `RADII`):
+The creature (`creature.ts`), one animal, at first 24 joints, 23 bones (tapered 4D capsules, `BONES`, `RADII`):
 - Skeleton: spine of two girdles, neck, head, beak, tail of two; six legs (knee, foot), three round each girdle, four
   of them with knees that bend in planes holding w; two arms (elbow, hand).
 - Pose: `bend(a, b, la, lb, pole)` is two-bone IK in 4D with a pole vector, lengths exact; the body turns by the angle
@@ -111,6 +111,22 @@ The creature (`creature.ts`), one animal, 24 joints, 23 bones (tapered 4D capsul
 - Slice: `sdCreature(p, J)` is the one field for the shader and for `Game.touch`; `sections(J, at)` predicts the number
   of pieces a slice holds from the skeleton alone, tested against a voxel flood fill (`test/pieces.ts`).
 
+### The creature, made to frighten (T1793)
+Bible: `~/drop/T1793/creature.md`; sources: `~/agent-work/research/2026-11-21/T1793/refs.md`. The T1791 animal, pushed:
+- Skeleton: 60 joints, 59 bones. Added: tail of four, hooked beak, two mandibles, crest, three rib pairs, four dorsal
+  spines (ana and kata by turns), three fingers a hand, a heart hung inside the trunk. `bone(a, b, l, rb, waist, kind)`
+  builds `BONES`, `RADII`, `WAIST`, `KIND`; `rad(k, h)` is a bone's radius along it (thin shaft, thick ends).
+- 4D horror: the heart is closed in 3D and open along w (a slice beside the trunk holds it bare); hands and shins
+  stand in his slice with nothing joining them; the ring eye is whole on one slice only.
+- Behaviour (`Creature.step`, `act`): surges and rests; one first sighting (`sight`: dead still for `SIGHT_T`); in his
+  slice `wind`, `rush`, `settle`; it stoops its head to him; out of its slice it stands where it lost him, breathes,
+  and feels for him along w with one hand. One-shots `breath`, `click`, `wet` (`score.ts`), all under 400 Hz.
+- Cost: `inSlice(J, pos, a)` cuts the skeleton each frame: the bones his slice can hold, part by part with a sphere
+  each, and the bones of the two slices beside it, moved into his. The shader marks, per ray, the bones whose tube it
+  passes (a bit each, no arrays: Mesa makes an indexed local array an if-ladder) and marches only those between the
+  first tube and the last; the haze of the slices beside is closed form. Hall, 1366x768, Iris Xe: 26 fps at scale 0.75
+  before, 46 to 50 after.
+
 Looks (keys 1 2 3, `LOOKS`). A look is one GLSL function of the hit `S` (position, normal, ashlar joint, rib, lamp
 terms, fog halo, cue, bone) and one CSS block under `body[data-look]` (palette, type); to add one, add both and a name.
 | Look | Stone, detail | Light, fog | Line, type |
@@ -120,7 +136,7 @@ terms, fog halo, cue, bone) and one CSS block under `body[data-look]` (palette, 
 | Vespers | painted Gothic Revival: diaper dado, gilt, stained glass | gilt answers the lamp, ruby eye, violet dark | flat pattern; Fraktur titles |
 
 ```bash
-node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | video <dir> | fps | live
+node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> | slices <dir> [look] | video <dir> | fps [scale] | bench [scale] | live
 ```
 Query flags: `?room=0..4`, `?look=1..3`, `?fps`, `?scale=`, `?manual` (frames driven by `lost.frame(dt)`).
 
