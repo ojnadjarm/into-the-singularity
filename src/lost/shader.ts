@@ -33,6 +33,8 @@ const unit = (a: number[]): number[] => { const l = Math.hypot(...a); return a.m
 const off = (a: number[], b: number[]): number[] => { const k = a.reduce((t, x, i) => t + x * b[i], 0); return a.map((x, i) => x - k * b[i]); };
 const SC = unit([0, 0.86, 0.36, 0.36]), S1 = [1, 0, 0, 0], S3 = unit(off([0, 0, 0, 1], SC)), S2 = unit(off(off([0, 0, 1, 0], SC), S3));
 const N = BONES.length;
+/** A bone's bound is widened by this much a unit of distance, so the rays that pass just outside it still draw its silhouette. */
+const EDGE = 0.013;
 
 export const FRAG = `#version 300 es
 precision highp float;
@@ -200,6 +202,43 @@ float pres(vec4 p, bool fast, float cap){
       }
     }
   return d;
+}
+
+// one face of a shard along the ray, f.x + f.y t <= 0: it narrows the span iv of t inside
+void cut(vec2 f, inout vec2 iv){
+  float t = -f.x / f.y;
+  if (f.y > 0.) iv.y = min(iv.y, t); else if (f.y < 0.) iv.x = max(iv.x, t); else if (f.x > 0.) iv.y = -1.;
+}
+// one convex piece of a shard: its section radius r and hidden half-width ry, linear in h (each a value at t = 0 and a slope), y its offset along the creature's hidden side; h from lo to hi
+float piece(vec2 C[5], vec2 H, vec2 S, vec2 Y, vec2 R, vec2 RY, float lo, float hi, float tmax){
+  vec2 iv = vec2(.02, tmax);
+  cut(vec2(lo, 0.) - H, iv); cut(H - vec2(hi, 0.), iv);
+  for (int j = 0; j < 5; j++) cut(C[j] - ${f(FACE)} * R, iv);
+  cut(Y - RY, iv); cut(-Y - RY, iv);
+  cut(S - ${f(CAP)} * RY, iv); cut(-S - ${f(CAP)} * RY, iv);
+  return iv.x < iv.y ? iv.x : 1e5;
+}
+// bone k along the ray from ro: a prism round all of it (its five faces at its largest radius, its span along h and its own hidden side) widened by m a unit of t,
+// then, when the ray passes that and could come nearer than tmax, where it first enters the bone, exactly: its point, the shaft to its kink, the shaft from it, the point beyond.
+// The same solid as bone(). x: entry (1e5 none), y: 1 when the ray passes the prism
+vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
+  vec4 e = uBe[k], pr = uBp[k], q = uBq[k];
+  vec2 H = vec2(dot(w0, e), dot(rd, e)), S = vec2(dot(w0, uBs[k]), dot(rd, uBs[k]));
+  vec2 U = vec2(dot(w0, uBu[k]), dot(rd, uBu[k])), V = vec2(dot(w0, uBv[k]), dot(rd, uBv[k]));
+  vec2 C[5] = vec2[5](P0.x * U + P0.y * V, P1.x * U + P1.y * V, P2.x * U + P2.y * V, P3.x * U + P3.y * V, P4.x * U + P4.y * V);
+  vec2 rm = vec2(max(max(pr.x, pr.y), pr.z), -m), iv = vec2(.02, 1e5);
+  cut(vec2(-q.y, 0.) - H, iv); cut(H - vec2(1. + q.z, 0.), iv);
+  cut(S - ${f(CAP)} * rm, iv); cut(-S - ${f(CAP)} * rm, iv);
+  for (int j = 0; j < 5; j++) cut(C[j] - ${f(FACE)} * rm, iv);
+  if (iv.x >= iv.y) return vec2(1e5, 0.);
+  if (iv.x >= tmax) return vec2(1e5, 1.);
+  vec2 Y = vec2(dot(w0, uSide), dot(rd, uSide)), Yh = Y - q.w * H;
+  float s1 = (pr.z - pr.x) / q.x, s2 = (pr.y - pr.z) / (1. - q.x), t;
+  vec2 R1 = vec2(pr.x, 0.) + s1 * H, R2 = vec2(pr.z - q.x * s2, 0.) + s2 * H;
+  t = piece(C, H, S, Y, vec2(pr.x, 0.) + pr.x / q.y * H, vec2(pr.x, 0.), -1e5, 0., tmax);
+  t = min(t, piece(C, H, S, Yh, R1, R1, 0., q.x, min(t, tmax)));
+  t = min(t, piece(C, H, S, Yh, R2, R2, q.x, 1., min(t, tmax)));
+  return vec2(min(t, piece(C, H, S, Y - vec2(q.w, 0.), vec2(pr.y * (1. + 1. / q.z), 0.) - pr.y / q.z * H, vec2(pr.y, 0.), 1., 1e5, min(t, tmax))), 1.);
 }
 
 // light gathered along a ray from a point of light at L: the integral of 1 / (1 + k r^2), in closed form
@@ -431,9 +470,9 @@ void main(){
   S s;
   s.kind = 0; s.edge = 1.; s.ga = 0.; s.gk = 0.; s.fmin = 9.;
   float t = .02, last = 1e5, lastT = 1.;
-  // which bones the ray passes: inside the sphere of the bone's part, then the tube round the bone; near any of them from tA to tB
+  // which bones the ray passes: inside the sphere of the bone's part, then the tube round the bone; then where it enters the nearest, tC
   vec4 hz = ro - uHz;
-  float hq = dot(hz, rd), tA = 1e5, tB = -1e5;
+  float hq = dot(hz, rd), tC = 1e5;
   bool passes = hq * hq - dot(hz, hz) + uHzR * uHzR > 0.;
   gParts = 0; gLo = 0u; gHi = 0u;
   for (int g = 0; g < (passes ? uParts : 0); g++) {
@@ -445,27 +484,31 @@ void main(){
       float R = max(max(uBp[k].x, uBp[k].y), uBp[k].z) * ${f(FAT)} + .06, rs = .5 * sqrt(l2) * (1. + q.y + q.z) + R, h = (dot(ba, w0) - d0 * b) / den, tc = b * h - d0, bm = dot(wm, rd);
       vec4 c = w0 + rd * tc - ba * h;
       float cy = (R * R - dot(c, c)) * l2 / den, sp = bm * bm - dot(wm, wm) + rs * rs;
-      if (cy > 0. && sp > 0.) {
+      vec2 hk = cy > 0. && sp > 0. ? shard(w0, rd, k, tC, ${f(EDGE)}) : vec2(1e5, 0.);
+      if (hk.y > 0.) {
         gParts |= 1 << g;
         if (k < 32) gLo |= 1u << k; else gHi |= 1u << (k - 32);
-        tA = min(tA, max(tc - sqrt(cy), -bm - sqrt(sp)));
-        tB = max(tB, min(tc + sqrt(cy), -bm + sqrt(sp)));
+        tC = min(tC, hk.x);
       }
     }
   }
   for (int i = 0; i < 80; i++) {
     vec4 p = ro + rd * t;
-    float da = seen(p), dp = 1e5, lim = 1e5;
+    float d = seen(p);
     s.fmin = min(s.fmin, gFl);
-    if (t < tA) lim = tA - t + .02;
-    else if (t < tB) dp = pres(p, true, da);
-    float d = min(da, dp);
-    if (d < .001 + .0012 * t) { s.kind = dp < da ? 2 : 1; break; }
+    if (d < .001 + .0012 * t) { s.kind = 1; break; }
     // a silhouette: the ray came near something and left it again
     if (d > last && last < .5 * lastT) s.edge = min(s.edge, last / lastT);
     last = d; lastT = t;
-    t += min(d, lim);
+    t += d;
+    if (t >= tC) { t = tC; s.kind = 2; break; }
     if (t > 30. || (p.y > 14. && rd.y > 0.)) { t = 30.; break; }
+  }
+  // its silhouette: how near the ray came to each bone it passed, where it passed the bone's axis
+  if (s.kind != 2) for (int k = 0; k < uN; k++) if (((k < 32 ? gLo >> k : gHi >> (k - 32)) & 1u) != 0u) {
+    vec4 ba = uBe[k] / dot(uBe[k], uBe[k]), w0 = ro - uBa[k];
+    float l2 = dot(ba, ba), b = dot(rd, ba), d0 = dot(rd, w0), tc = clamp(b * (dot(ba, w0) - d0 * b) / max(l2 - b * b, 1e-4 * l2) - d0, .02, t);
+    s.edge = min(s.edge, max(bone(ro + rd * tc, k), 0.) / tc);
   }
   // what of it lies in the two slices beside his: each bone's glow along the ray, in closed form
   for (int k = 0; k < (passes ? uNh.y : 0); k++) {

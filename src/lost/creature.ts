@@ -406,6 +406,27 @@ const sphere = (J: V4[], ks: number[], pad: number): number[] => {
   return [...c, Math.max(...pts.map(({ p, r }) => len(sub(p, c)) + r)) + pad];
 };
 
+/** The corners of a shard's section at radius 1, in its section coordinates (u, v). */
+const CORNERS = POLY.map(([c1, s1], i) => {
+  const [c2, s2] = POLY[(i + 1) % POLY.length], det = c1 * s2 - s1 * c2;
+  return [FACE * (s2 - s1) / det, FACE * (c1 - c2) / det];
+});
+/** How far bone k stays from the slice through pos with hidden axis a (0 when it crosses): its prism (its span, its hidden side, its section at its
+ * largest radius), read once on its own frame and once through the creature's hidden side, where it is no thicker than its radius. */
+function gap(J: V4[], k: number, side: V4, pos: V4, a: V4): number {
+  const A = J[BONES[k][0]], f = shard(A, J[BONES[k][1]], k, side), rm = Math.max(RADII[BONES[k][0]], RADII[BONES[k][1]], kink(k));
+  const h0 = -TIP_A[k] / f.l, h1 = 1 + TIP_B[k] / f.l, at = dot(sub(A, pos), a), sq = SQUASH[k] * SQUASH[k];
+  // the least and most of (p - A) . d over the prism with h held to hs, plus `y` (the hidden side's share) and `hy` (its rise with h)
+  const range = (d: V4, hs: number[], y: number, hy: number): [number, number] => {
+    const el = dot(f.e, d) * f.l * f.l, sw = Math.abs(dot(f.s, d)) * CAP * rm, g = dot(f.u, d), dd = dot(f.v, d) / sq;
+    const cs = CORNERS.map(([x, z]) => (x * g + z * dd) * rm), hv = hs.map((h) => h * el + hy * clamp(h, 0, 1));
+    return [Math.min(...hv) - sw + Math.min(...cs) - y, Math.max(...hv) + sw + Math.max(...cs) + y];
+  };
+  const s = dot(side, a), [lo1, hi1] = range(a, [h0, h1], 0, 0), [lo2, hi2] = range(sub(a, scale(side, s)), [h0, 0, 1, h1], Math.abs(s) * rm, s * f.ds);
+  const lo = at + Math.max(lo1, lo2), hi = at + Math.min(hi1, hi2);
+  return lo > 0 ? lo : hi < 0 ? -hi : 0;
+}
+
 /** What his slice can hold of it. Bones in reach of the slice (`n`: ends `a` `b`, then ra rb waist id in `p`; their frames `e` `s` `u` `v`, kink and points over length, length in `q`), part by part (`ranges`, one sphere x y z w r each in `spheres`); bones in the slice beside it one way (the first `hp`) and the other (to `hn`), moved into his (`ha` `hb` `hq`); a sphere round it all. */
 export interface Slice {
   parts: number; ranges: number[]; spheres: number[]; n: number; a: number[]; b: number[]; p: number[];
@@ -422,9 +443,9 @@ export function inSlice(J: V4[], pos: V4, a: V4): Slice {
     const [ea, eb] = ends(J, k), sa = dot(sub(ea, pos), a) - by, sb = dot(sub(eb, pos), a) - by;
     return (sa * sb < 0 ? 0 : Math.min(Math.abs(sa), Math.abs(sb))) - tube(k);
   };
-  const all = BONES.map((_, k) => k), list: number[] = [];
+  const all = BONES.map((_, k) => k), list: number[] = [], side = sideOf(J);
   for (let g = 0; g < PARTS; g++) {
-    const near = all.filter((k) => off(k, 0) < 0.02 && part(BONES[k], k) === g);
+    const near = all.filter((k) => part(BONES[k], k) === g && off(k, 0) < 0.02 && gap(J, k, side, pos, a) < 0.02);
     if (!near.length) continue;
     out.ranges.push(list.length, list.length + near.length);
     out.spheres.push(...sphere(J, near, 0.02));
@@ -435,7 +456,6 @@ export function inSlice(J: V4[], pos: V4, a: V4): Slice {
   out.a = list.flatMap((k) => J[BONES[k][0]]);
   out.b = list.flatMap((k) => J[BONES[k][1]]);
   out.p = list.flatMap((k) => [RADII[BONES[k][0]], RADII[BONES[k][1]], kink(k), k]);
-  const side = sideOf(J);
   for (const k of list) {
     const f = shard(J[BONES[k][0]], J[BONES[k][1]], k, side);
     out.e.push(...f.e); out.s.push(...f.s); out.u.push(...f.u); out.v.push(...f.v);

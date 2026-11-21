@@ -142,6 +142,15 @@ Bible: `~/drop/T1797/creature.md`. The same 60 joints, as one connected 4D body 
   north only through the door's own w (`DOOR_Z`, `DOOR_W`), as far as `DEN_Z`: the closed cell there does not save him.
 - Cost: only bones thicker than 0.15 haze from the slices beside. Bench at 0.75, Gaslight: gallery 9.1 ms (was 13.9).
 
+### Shards (T1801, T1802)
+- Field: a bone is a five-faced prism of black glass (`POLY`, `FACE`), flat on its hidden sides, kinked and pointed past
+  its joints: four convex pieces along it, every face a plane (`sdBone`, `bone` in the shader).
+- Cost (T1802): the march no longer steps toward the creature. Per ray, each bone whose tube it passes is clipped by a
+  prism round it (its largest radius, widened by `EDGE` a unit of distance for the silhouette), then the ray is clipped
+  by the planes of its four pieces: the exact entry; the march of the walls stops there. `inSlice` keeps a bone only
+  when that prism, also held by its hidden half-width, reaches his slice (`gap`). Hall at 0.75, Iris Xe: 36-37 fps
+  (T1801) to 48-50.
+
 ### Undertow: one world, three treatments (T1799)
 Sources: `~/agent-work/research/2026-11-21/T1799/refs.md`. The three T1791 looks are gone; the world is one.
 - Two fields (`level.ts`, the shader writes the same): `air` is the rooms, and all the game reads; `seen` is what is
