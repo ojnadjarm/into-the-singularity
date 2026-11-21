@@ -1,12 +1,12 @@
 /** The pilot's rules: one intent per frame in, the walker, the room and the creature out. No DOM. */
-import { type V4, v4, add, sub, scale, dot, len, norm } from '../math4.ts';
+import { type V4, v4, add, sub, scale, dot, len } from '../math4.ts';
 import { Camera, EYE } from '../camera.ts';
 import { ROOMS, HALL, EXIT_Z, free, roomAt } from './level.ts';
 import { Creature, TOUCH, REACH, DEN_Z, sdCreature, inSlice, type Slice } from './creature.ts';
 
 export const WALK = 2.4;
 export const SLIDE = 1.2;
-/** Slice turn, in quarter turns a second. */
+/** The held look's swing, in quarter turns a second, eased at both ends. */
 export const TURN = 0.8;
 
 export interface Intent {
@@ -17,13 +17,11 @@ export interface Intent {
   /** Radians this frame. */
   yaw: number;
   pitch: number;
-  /** Turn rate -1..1, or an absolute turn 0..1 from the lever. */
-  turn: number;
-  turnTo: number | null;
-  square: boolean;
+  /** The look through w, held: the slice swings to it and back to level on release. */
+  turn: boolean;
 }
 
-export const idle = (): Intent => ({ strafe: 0, fwd: 0, slide: 0, yaw: 0, pitch: 0, turn: 0, turnTo: null, square: false });
+export const idle = (): Intent => ({ strafe: 0, fwd: 0, slide: 0, yaw: 0, pitch: 0, turn: false });
 
 /** What the renderer draws and the score hears. */
 export interface Frame {
@@ -48,32 +46,17 @@ export interface Frame {
   out: number;
   /** His speed, units a second. */
   speed: number;
-  mirrored: boolean;
   events: string[];
 }
 
 const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
 
-/** Has he come back as his own mirror image? True when his hidden axis points kata. */
-export const mirrored = (cam: Camera): boolean => cam.viewA()[3] < 0;
-
-/** Snap to the nearest slice that holds no w, keeping his handedness. */
-export function square(cam: Camera): void {
-  const r = cam.viewR(), a = cam.viewA();
-  const flat = (v: V4): V4 => [v[0], 0, v[2], 0];
-  const f = len(flat(cam.F)) > 0.5 ? norm(flat(cam.F)) : norm(flat(r));
-  const up = Math.abs(a[3]) > 0.3 ? Math.sign(a[3]) : Math.abs(r[3]) > 0.3 ? Math.sign(r[3]) : 1;
-  // det[R, F, A] in x, z, w is +1 for every pose he can reach
-  cam.F = f;
-  cam.R = scale([f[2], 0, -f[0], 0], up);
-  cam.A = v4(0, 0, 0, up);
-  cam.lift = 0;
-}
-
 export class Game {
   cam = new Camera();
   room = 0;
   time = 0;
+  /** How far the held look has swung, 0..1, before easing. */
+  swing = 0;
   creature = new Creature();
   fade = 0;
   caught = 0;
@@ -95,6 +78,7 @@ export class Game {
     this.cam = new Camera();
     this.cam.pos = v4(x, EYE, z, w);
     this.room = room;
+    this.swing = 0;
     this.creature = new Creature();
     this.out = false;
     this.outT = 0;
@@ -106,15 +90,16 @@ export class Game {
     this.fade = Math.max(0, this.fade - dt / 1.5);
     if (this.out) { this.outT += dt; this.speed = 0; return; }
 
-    cam.yaw(i.yaw);
+    // he walks and turns his heading only on a level slice, so R and F never hold w and A is w itself
+    const level = cam.lift === 0;
+    if (level) cam.yaw(i.yaw);
     cam.look(i.pitch);
-    cam.lift = clamp(i.turnTo ?? cam.lift + i.turn * TURN * dt, 0, 1);
-    if (i.square) square(cam);
+    this.swing = clamp(this.swing + (i.turn ? 1 : -1) * TURN * dt, 0, 1);
+    cam.lift = this.swing * this.swing * (3 - 2 * this.swing);
 
-    // walk in the slice, slide along the hidden axis; each world axis is tried alone, so walls are slid along
-    const k = Math.max(1, Math.hypot(i.strafe, i.fwd));
-    const d = add(add(scale(cam.viewR(), i.strafe / k * WALK * dt), scale(cam.F, i.fwd / k * WALK * dt)),
-      scale(cam.viewA(), i.slide * SLIDE * dt));
+    // walk in the level slice, slide along w; each world axis is tried alone, so walls are slid along
+    const k = Math.max(1, Math.hypot(i.strafe, i.fwd)), wk = level ? WALK * dt / k : 0;
+    const d = add(add(scale(cam.R, i.strafe * wk), scale(cam.F, i.fwd * wk)), scale(cam.A, i.slide * SLIDE * dt));
     let moved = 0;
     for (const ax of [0, 2, 3]) {
       const q = [...cam.pos] as V4;
@@ -172,7 +157,7 @@ export class Game {
       pos: this.cam.pos, r: b.r, u: b.u, f: b.f, a: b.a,
       pres: this.pres, joints: this.creature.joints, bones: inSlice(this.creature.joints, this.cam.pos, b.a), gaze: this.creature.gaze, hunting: this.creature.hunting, dw, ds,
       near: clamp(1 - this.touch() / 4, 0, 1),
-      fade: this.fade, out: this.outT, speed: this.speed, mirrored: mirrored(this.cam), events,
+      fade: this.fade, out: this.outT, speed: this.speed, events,
     };
   }
 }

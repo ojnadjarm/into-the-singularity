@@ -10,7 +10,8 @@ export class Input {
   /** Lift set by the lever or wheel, or null when untouched this frame. */
   liftTo: number | null = null;
 
-  constructor(canvas: HTMLCanvasElement, lever: HTMLElement, getLift: () => number) {
+  /** With no lever, the wheel turns nothing either. */
+  constructor(canvas: HTMLCanvasElement, lever: HTMLElement | null, getLift: () => number = () => 0) {
     addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey) this.keys.add(e.code); });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -41,6 +42,7 @@ export class Input {
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
+    if (!lever) return;
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.liftTo = clamp01(getLift() - e.deltaY * 0.0012);

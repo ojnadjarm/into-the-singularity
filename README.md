@@ -56,6 +56,8 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
   unseen axis hits walls you cannot see, so turn first); 4D Miner turns the view through w with the wheel and gives a
   compass; 4D Toys only shows slices. 4D Golf was not confirmed by the search (from memory: a free turn of the slice).
 - So here: both moves, slide along the hidden axis (blind, the floor says where it is open) and turn the slice (see it).
+- T1803 (owner, D1): walking never changes w; the slide (Q E) is the one move along w. The turn is a look held on R
+  (touch: hold): the slice swings to it eased and back to level on release; turned, walking and heading are ignored.
 - Survey, horror: Witch House angles, Beksinski's ochre haze and bone, Ito's line, Signalis' coarse raster and red:
   taken as palette, light and line, never as copies. The dread is geometric: it is beside you where you cannot look.
 
@@ -63,7 +65,7 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
 |---|---|
 | `src/lost/level.ts` | level data: air boxes in x y z w (the rock is the rest), rooms (line, start), `air`, `free`, `marks`, `seen` |
 | `src/lost/creature.ts` | the creature: 4D skeleton, gait, hunt (`Creature.step`), `sdCreature`, its senses (`walled`), `REACH`, `presGain` |
-| `src/lost/game.ts` | rules, no DOM: `Intent` -> `Game.step` (walk, slide, turn, square, rooms, the hunt, gentle fail) -> `Frame` |
+| `src/lost/game.ts` | rules, no DOM: `Intent` -> `Game.step` (walk, slide, held look, rooms, the hunt, gentle fail) -> `Frame` |
 | `src/lost/bot.ts` | one scripted path per room: the tests walk it, the capture films it |
 | `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), the sky, cues, the three treatments |
 | `src/lost/render.ts` `score.ts` `main.ts` | the shared `Renderer`, `Synth` and `Sound` with the pilot's shader, sound mapping and page |
@@ -75,10 +77,10 @@ Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `
 | Room | Move | 4D fact (tested in `test/lost.test.ts`) |
 |---|---|---|
 | The cell | slide along w (Q E) | a wall across the cell ends at w 1.5: no way past in his slice, a way past through w |
-| The fold | turn the slice (R F, lever, wheel) | a 2 x 2 cell is a corridor 6 long along the axis he could not see |
+| The fold | hold the look (R), slide along it | a 2 x 2 cell is a corridor 6 long along the axis he could not see |
 | Two rooms | bearings | the same x y z on another w is another room; rock between them on that spot |
 | The hall | leave its slice | the creature's cross-sections are 0, 2, 3, 10, 1, 0 pieces as w passes; heard before seen; it hunts only what its slice holds |
-| The way out | all of them | no single slice holds a way out; half a turn through w brings him back mirrored |
+| The way out | all of them | no single slice holds a way out |
 
 Reading w and the turn without numbers: strokes cut in every wall (`marks`: one more per unit of w, slanted the other
 way for his mirror image), the colour of light or ink (kata cold, ana warm), lines of equal w that show only when the
@@ -172,7 +174,7 @@ Treatments (keys 1 2 3, `LOOKS`). One is a GLSL function of the hit `S` and a CS
 | Eclipse, graphic (boldest) | keylines, flat shapes, a halftone screen | five inks: black, paper, blue, cyan, red | Fraktur titles |
 
 ```bash
-node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> [view] | slices <dir> [look] | turn <dir> [look] | video <dir> | fps [scale] | bench [scale] | live
+node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> [view] | slices <dir> [look] | turn <dir> [look] | video <dir> | fps [scale] | bench [scale] | live | steps <dir>
 ```
 Query flags: `?room=0..4`, `?look=1..3`, `?fps`, `?scale=`, `?manual` (frames driven by `lost.frame(dt)`).
 

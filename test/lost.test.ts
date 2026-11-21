@@ -5,7 +5,7 @@ import { Camera } from '../src/camera.ts';
 import { P, NP, PITCH, Synth } from '../src/synth.ts';
 import { BOXES, ROOMS, HALL, EXIT_Z, BODY, air, free, roomAt, marks } from '../src/lost/level.ts';
 import { REACH, HOME, TOUCH, Creature, sdCreature, presGain } from '../src/lost/creature.ts';
-import { Game, idle, square, mirrored, type Frame } from '../src/lost/game.ts';
+import { Game, idle, TURN, type Frame } from '../src/lost/game.ts';
 import { PATHS, walk } from '../src/lost/bot.ts';
 import { Score, TONE, EVENTS } from '../src/lost/score.ts';
 import { pieces } from './pieces.ts';
@@ -158,33 +158,45 @@ test('every room is solved by its scripted path, in order, never touched', () =>
   });
 });
 
-test('half a turn through w brings him back mirrored; turning in his own slice never does', () => {
-  const g = new Game();
-  const quarter = Math.PI / 2 / 30;
-  for (let i = 0; i < 120; i++) g.step({ ...idle(), yaw: quarter }, 1 / 30);
-  assert.ok(!mirrored(g.cam), 'a full turn in the slice mirrored him');
-  walk(g, [[1.3, { turn: 1 }]]);
-  for (let i = 0; i < 60; i++) g.step({ ...idle(), yaw: quarter }, 1 / 30);
-  walk(g, [[1.3, { turn: -1 }]]);
-  assert.ok(mirrored(g.cam));
-  // the slice is his own space again, yet his right hand points where his left did
-  const { r, f, a } = g.cam.basis();
-  assert.ok(Math.abs(a[3]) > 0.999 && f[2] < -0.999, 'he faces back along z in a slice with no w');
-  assert.ok(r[0] > 0.999, 'turned about in 3D his right would be -x; it is +x');
+test('walking never changes w: random walking, looking and turning, held or not, in every room', () => {
+  let seed = 7;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ROOMS.forEach((_, room) => {
+    const g = new Game(room);
+    for (let n = 0; n < 1500; n++) {
+      const w = g.cam.pos[3], i = { ...idle(), strafe: rnd() * 2 - 1, fwd: rnd() * 2 - 1, yaw: rnd() - 0.5, pitch: rnd() * 0.2 - 0.1, turn: rnd() < 0.4 };
+      g.step(i, 1 / 30 + rnd() * 0.02);
+      if (g.room === room) assert.equal(g.cam.pos[3], w, `room ${room}, step ${n}: w moved without a slide`);
+    }
+  });
 });
 
-test('squaring up gives a slice with no w and keeps his handedness', () => {
-  const g = new Game();
-  for (let i = 0; i < 300; i++) {
-    g.step({ ...idle(), yaw: Math.sin(i) * 0.2, turnTo: (Math.sin(i * 0.37) + 1) / 2 }, 1 / 30);
-    const was = mirrored(g.cam), c = new Camera();
-    Object.assign(c, { R: g.cam.R, F: g.cam.F, A: g.cam.A, lift: g.cam.lift });
-    if (Math.abs(c.viewA()[3]) < 0.35) continue;
-    square(c);
-    const { r, f, a } = c.basis();
-    assert.ok(Math.abs(a[3]) === 1 && r[3] === 0 && f[3] === 0);
-    assert.ok(Math.abs(dot(r, f)) < 1e-9);
-    assert.equal(mirrored(c), was);
+test('the turn is a held look: it swings eased while held, back to level on release, and he does not walk while turned', () => {
+  const g = new Game(1), dt = 1 / 30;
+  g.step({ ...idle(), turn: true }, dt);
+  const at = [...g.cam.pos], lifts = [g.cam.lift];
+  for (let t = 0; t < 1 / TURN + 0.1; t += dt) { g.step({ ...idle(), turn: true, fwd: 1, yaw: 0.1 }, dt); lifts.push(g.cam.lift); }
+  assert.equal(g.cam.lift, 1, 'held, the slice is fully turned');
+  assert.ok(lifts[0] > 0 && lifts[0] < 0.01 && lifts[1] - lifts[0] < lifts[Math.floor(lifts.length / 2)] - lifts[Math.floor(lifts.length / 2) - 1], 'it starts slow');
+  assert.ok(lifts.every((l, k) => k === 0 || l >= lifts[k - 1]));
+  assert.deepEqual(g.cam.pos, at, 'turned, he walked');
+  assert.ok(Math.abs(g.cam.viewR()[3]) > 0.999, 'turned, his right is w');
+  for (let t = 0; t < 1 / TURN + 0.1; t += dt) g.step(idle(), dt);
+  assert.equal(g.cam.lift, 0, 'released, the slice is level again');
+  const { r, f, a } = g.cam.basis();
+  assert.ok(a[3] === 1 && r[3] === 0 && f[3] === 0, 'level: no w in his slice, the same handedness');
+  g.step({ ...idle(), fwd: 1 }, dt);
+  assert.ok(g.cam.pos[2] > at[2], 'level, he walks again');
+});
+
+test('the slide is the one way along w, level or turned', () => {
+  for (const turn of [false, true]) {
+    const g = new Game(1);
+    for (let k = 0; k < 45; k++) g.step({ ...idle(), turn }, 1 / 30);
+    const p = [...g.cam.pos];
+    for (let k = 0; k < 30; k++) g.step({ ...idle(), turn, slide: 1 }, 1 / 30);
+    assert.ok(g.cam.pos[3] - p[3] > 1, `turned ${turn}: no slide along w`);
+    assert.ok(g.cam.pos[0] === p[0] && g.cam.pos[2] === p[2], `turned ${turn}: the slide left w`);
   }
 });
 

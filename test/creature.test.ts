@@ -13,7 +13,7 @@ import { pieces } from './pieces.ts';
 const RUNS: Move[][] = [
   PATHS[HALL],
   [[0.6, { strafe: -1 }], [3.5, { fwd: 1 }], [20, {}]],
-  [[0.6, { strafe: -1 }], [14, {}], [3, { slide: 1 }], [3, { slide: -1 }], [1.3, { turn: 1 }], [4, {}]],
+  [[0.6, { strafe: -1 }], [14, {}], [3, { slide: 1 }], [3, { slide: -1 }], [1.3, { turn: true }], [4, { turn: true }]],
   [[0.6, { strafe: -1 }], [2, { fwd: 1 }], [3, { slide: 1 }], [4, { fwd: 1 }], [6, { slide: -1 }], [3, { fwd: -1 }], [8, {}]],
 ];
 /** Every frame of every run. */
@@ -96,7 +96,7 @@ test('cross-sections: the piece count changes with w as the body is designed', (
 test('the gallery is safe: whatever he does south of the screen, it cannot reach him', () => {
   const g = new Game(HALL);
   const roam: Move[] = [[1.2, { strafe: -1 }], [0.3, { fwd: 1 }], [14, {}], [1, { slide: 1 }], [6, {}], [3, { strafe: 1 }], [1.3, { slide: -1 }],
-    [1, { fwd: -1 }], [3, { strafe: -1 }], [1.3, { turn: 1 }], [6, {}], [1.3, { turn: -1 }], [2, { fwd: 1 }], [10, {}]];
+    [1, { fwd: -1 }], [3, { strafe: -1 }], [1.3, { turn: true }], [6, { turn: true }], [1.3, {}], [2, { fwd: 1 }], [10, {}]];
   let north = 0, held = 0;
   walk(g, roam, 1 / 30, () => {
     north = Math.max(north, g.cam.pos[2]);

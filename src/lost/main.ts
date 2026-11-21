@@ -16,7 +16,7 @@ const LOOK_KEY = 'fourd.lost.look';
 const canvas = $<HTMLCanvasElement>('view');
 const game = new Game(Math.max(0, Math.min(ROOMS.length - 1, Number(q.get('room') ?? 0))));
 const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined);
-const input = new Input(canvas, $('lever'), () => game.cam.lift);
+const input = new Input(canvas, null);
 const sound = new Sound<Frame>($('mute'), $('volume'), manual, new Score());
 let look = 0;
 let awake = manual;
@@ -33,10 +33,10 @@ function setLook(i: number): void {
 }
 
 let shown = '';
-/** The room's one line, the legend and the lever; words are rewritten only when they change. */
+/** The room's one line and the legend; words are rewritten only when they change. */
 function hud(fr: Frame): void {
-  const ask = !did.look ? 'look' : !did.walk ? 'walk' : fr.room === 0 && !did.slide ? 'slide' : fr.room === 1 && !did.turn ? 'turn' : '';
-  const line = fr.out > 0 ? (fr.mirrored ? 'Out. Look at your hands: you came back mirrored.' : 'Out.') : ROOMS[fr.room].line;
+  const ask = !did.look ? 'look' : !did.walk ? 'walk' : fr.room === 0 && !did.turn ? 'turn' : fr.room === 0 && !did.slide ? 'slide' : '';
+  const line = fr.out > 0 ? 'Out.' : ROOMS[fr.room].line;
   const key = [line, ask, fr.out > 0, awake, Object.values(did).join()].join('|');
   if (key !== shown) {
     shown = key;
@@ -52,7 +52,6 @@ function hud(fr: Frame): void {
   document.body.classList.toggle('loading', loading);
   // drawn by this loop, so it moving shows the page is free while the driver compiles
   if (loading) $('wait').textContent = 'Opening the place' + '.'.repeat(1 + Math.floor(performance.now() / 400) % 3);
-  $('knob').style.bottom = `${fr.lift * 100}%`;
   if (q.has('fps')) $('fps').textContent = `${renderer.fps.toFixed(0)} fps, scale ${renderer.scale.toFixed(2)}`;
 }
 
@@ -64,10 +63,7 @@ function frame(dt: number): void {
   i.strafe = input.axis(['KeyD'], ['KeyA']) + input.stickX;
   i.fwd = input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']) + input.stickY;
   i.slide = input.axis(['KeyE'], ['KeyQ']);
-  i.turn = input.axis(['KeyR'], ['KeyF']);
-  i.turnTo = input.liftTo;
-  i.square = input.keys.has('Space');
-  input.liftTo = null;
+  i.turn = input.keys.has('KeyR');
   did.look ||= Math.abs(i.yaw) > 0.002;
   did.walk ||= did.look && (i.strafe !== 0 || i.fwd !== 0);
   did.slide ||= i.slide !== 0;
@@ -86,15 +82,13 @@ document.querySelectorAll<HTMLButtonElement>('#looks button').forEach((b, k) => 
 addEventListener('keydown', (e) => {
   const k = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
   if (k >= 0) setLook(k);
-  if (e.code === 'Space') e.preventDefault();
 });
-// touch: hold to slide along w
-for (const [id, code] of [['kata', 'KeyQ'], ['ana', 'KeyE']] as const) {
+// touch: hold to slide along w, hold to turn
+for (const [id, code] of [['kata', 'KeyQ'], ['ana', 'KeyE'], ['turn', 'KeyR']] as const) {
   const b = $(id);
   b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); input.keys.add(code); });
   for (const ev of ['pointerup', 'pointercancel'] as const) b.addEventListener(ev, () => input.keys.delete(code));
 }
-$('square').addEventListener('click', () => { input.keys.add('Space'); setTimeout(() => input.keys.delete('Space'), 60); });
 $('again').addEventListener('click', () => { game.place(0); sound.cue('tick'); });
 addEventListener('pointerdown', () => { awake = true; }, { once: true });
 addEventListener('keydown', () => { awake = true; }, { once: true });

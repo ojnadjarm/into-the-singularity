@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir> [look]`, `turn <dir> [look]`, `video <dir>` (frames + tape.json), `fps [scale]`, `bench [scale]`, `load` (fails on a blocked page).
+// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir> [look]`, `turn <dir> [look]`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `fps [scale]`, `bench [scale]`, `load` (fails on a blocked page).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -34,12 +34,12 @@ async function open(w, h, query) {
   return page;
 }
 
-// n frames on a virtual clock with keys held; `set` first: look, room, pres (w offset from him), lift
+// n frames on a virtual clock with keys held; `set` first: look, room, pres (w offset from him), swing of the look
 const run = (page, o) => page.evaluate(({ n = 1, keys = [], yaw = 0, pitch = 0, dt = 1 / 30, set = {} }) => {
   const L = window.lost, g = L.game;
   if (set.room !== undefined) g.place(set.room);
   if (set.look !== undefined) L.setLook(set.look);
-  if (set.lift !== undefined) g.cam.lift = set.lift;
+  if (set.swing !== undefined) g.swing = set.swing;
   if (set.pos) [g.cam.pos[0], g.cam.pos[2], g.cam.pos[3]] = set.pos;
   if (set.pres !== undefined) { g.pres[3] = g.cam.pos[3] + set.pres; g.pres[2] = set.presZ ?? g.pres[2]; }
   if (set.did) Object.assign(L.did, { look: true, walk: true, slide: true, turn: true });
@@ -54,13 +54,13 @@ const run = (page, o) => page.evaluate(({ n = 1, keys = [], yaw = 0, pitch = 0, 
 }, o);
 
 // a bot move as held keys
-const KEYS = { strafe: ['KeyA', 'KeyD'], fwd: ['KeyS', 'KeyW'], slide: ['KeyQ', 'KeyE'], turn: ['KeyF', 'KeyR'] };
-const held = (hold) => Object.entries(hold).map(([k, v]) => KEYS[k][v > 0 ? 1 : 0]);
+const KEYS = { strafe: ['KeyA', 'KeyD'], fwd: ['KeyS', 'KeyW'], slide: ['KeyQ', 'KeyE'], turn: ['', 'KeyR'] };
+const held = (hold) => Object.entries(hold).filter(([, v]) => v).map(([k, v]) => KEYS[k][v > 0 ? 1 : 0]);
 
 const VIEWS = {
   cell: [{ set: { room: 0 }, n: 2 }],
   past: [{ set: { room: 0 }, n: 40, keys: ['KeyE'] }],
-  fold: [{ set: { room: 1 }, n: 50, keys: ['KeyR'] }, { n: 12, yaw: 1.2 }],
+  fold: [{ set: { room: 1 }, n: 12, yaw: 1.2 }, { n: 50, keys: ['KeyR'] }],
   two: [{ set: { room: 2 }, n: 20, keys: ['KeyW'] }, { n: 28, keys: ['KeyQ'] }],
   limbs: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 62, keys: ['KeyW'] }, { n: 1, set: { pres: -1.35, presZ: 21 } }],
   exit: [{ set: { room: 4, pos: [-5.5, 34.6, 0.4] }, n: 2 }],
@@ -98,19 +98,19 @@ if (mode === 'shots') {
     await view(page, ['cell', 'fold', 'gallery', 'past', 'turned'][i]);
     const m = await page.evaluate(() => {
       const r = (id) => document.getElementById(id).getBoundingClientRect();
-      const inside = ['looks', 'lever', 'foot', 'say', 'keys', 'sound'].every((id) => r(id).left >= -0.5 && r(id).right <= innerWidth + 0.5
+      const inside = ['looks', 'foot', 'say', 'keys', 'sound'].every((id) => r(id).left >= -0.5 && r(id).right <= innerWidth + 0.5
         && r(id).top >= -0.5 && r(id).bottom <= innerHeight + 0.5);
       return {
         scroll: document.scrollingElement.scrollWidth - innerWidth,
         footL: r('foot').left, footR: innerWidth - r('foot').right, bottom: innerHeight - r('foot').bottom,
         looksL: r('looks').left, looksR: innerWidth - r('looks').right, top: r('looks').top,
-        sayL: r('say').left, sayR: innerWidth - r('say').right, lever: innerWidth - r('lever').right,
-        inside, overlap: r('lever').bottom + 16 > r('foot').top || r('looks').bottom > r('lever').top,
+        sayL: r('say').left, sayR: innerWidth - r('say').right,
+        inside, overlap: r('looks').bottom + 16 > r('foot').top,
       };
     });
     console.log(w, JSON.stringify(m));
     const sym = (a, b) => Math.abs(a - b) <= 1;
-    if (m.scroll > 0 || !sym(m.footL, m.footR) || !sym(m.looksL, m.looksR) || !sym(m.sayL, m.sayR) || !sym(m.footL, m.lever)
+    if (m.scroll > 0 || !sym(m.footL, m.footR) || !sym(m.looksL, m.looksR) || !sym(m.sayL, m.sayR)
       || !sym(m.footL, m.bottom) || !sym(m.footL, m.top) || !m.inside || m.overlap) { console.error('layout fails at', w); process.exitCode = 1; }
     await page.screenshot({ path: join(out, `${w}.png`) });
     await page.close();
@@ -229,14 +229,14 @@ if (mode === 'bench') {
 const SLICES = [-0.3, 0, 0.2, 0.35, 0.5, 0.7, 1, 1.25];
 if (mode === 'slices' || mode === 'turn') {
   const page = await open(960, 540, '?manual&scale=1');
-  await page.addStyleTag({ content: '#looks, #lever, #foot { visibility: hidden }' });
+  await page.addStyleTag({ content: '#looks, #foot { visibility: hidden }' });
   await run(page, { set: { look: Number(process.argv[4] ?? 1) - 1, did: true } });
   await run(page, { set: { room: 3 }, n: 17, keys: ['KeyA'] });
   await run(page, { n: 10, keys: ['KeyS'] });
   await run(page, { n: 420 });
   await run(page, { n: 6, pitch: 0.35 });
   for (let i = 0; i < 8; i++) {
-    await run(page, { set: mode === 'turn' ? { lift: i / 7 } : { pres: SLICES[i] }, n: 1, dt: 1e-4 });
+    await run(page, { set: mode === 'turn' ? { swing: i / 7 } : { pres: SLICES[i] }, n: 1, dt: 1e-4, keys: mode === 'turn' ? ['KeyR'] : [] });
     await page.screenshot({ path: join(out, `${mode}-${i}.png`) });
   }
 }
@@ -274,21 +274,63 @@ if (mode === 'video') {
   await rec(300);
   for (const look of [0, 1, 2]) {
     await rec(look ? 20 : 1, { set: { look } });
-    await rec(40, { keys: ['KeyR'] });
-    await rec(50);
-    await rec(40, { keys: ['KeyF'] });
+    await rec(90, { keys: ['KeyR'] });
+    await rec(40);
   }
   // the sky over the hall: a slide, then a turn
   await rec(26, { set: { look: 0 }, pitch: -1.5 });
   await rec(36, { keys: ['KeyQ'] });
   await rec(36, { keys: ['KeyE'] });
-  await rec(40, { keys: ['KeyR'] });
-  await rec(40);
-  await rec(40, { keys: ['KeyF'] });
-  await rec(30);
+  await rec(80, { keys: ['KeyR'] });
+  await rec(70);
   console.log('state', JSON.stringify(await state()));
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
   writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
+}
+
+if (mode === 'steps') {
+  // the fold: walk, turn, walk, slide, the same keys before and after, with w and the held keys on screen
+  const page = await open(1280, 720, '?manual&scale=0.9');
+  await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.id = 'readout';
+    d.style.cssText = 'position:fixed;left:24px;top:84px;z-index:9;padding:10px 16px;font:600 34px/1.3 monospace;color:#fff;background:rgb(0 0 0/0.72);white-space:pre';
+    document.body.append(d);
+  });
+  let n = 0;
+  const rec = async (frames, label, o = {}) => {
+    for (let i = 0; i < frames; i++) {
+      await run(page, { ...o, n: 1, set: i === 0 ? o.set : undefined });
+      await page.evaluate((label) => {
+        document.getElementById('readout').textContent = `w ${window.lost.game.cam.pos[3].toFixed(2)}\n${label}`;
+      }, label);
+      await page.screenshot({ path: join(out, `f${String(n++).padStart(5, '0')}.jpg`), quality: 92 });
+    }
+  };
+  const ws = [];
+  const w = async (step) => ws.push(`${step} ${(await page.evaluate(() => window.lost.game.cam.pos[3])).toFixed(2)}`);
+  await rec(45, 'start', { set: { room: 1, look: 1, did: true } });
+  await w('start');
+  await rec(36, 'walk: S', { keys: ['KeyS'] });
+  await rec(36, 'walk: W', { keys: ['KeyW'] });
+  await rec(30, '');
+  await w('walk');
+  await rec(60, 'turn: R held', { keys: ['KeyR'] });
+  await w('turn');
+  await rec(90, 'walk: R + D', { keys: ['KeyR', 'KeyD'] });
+  await w('walk turned');
+  await rec(60, 'R released');
+  await rec(60, 'walk: D', { keys: ['KeyD'] });
+  await rec(60, 'walk: A', { keys: ['KeyA'] });
+  await w('walk after');
+  await rec(30, '');
+  await rec(120, 'slide: E', { keys: ['KeyE'] });
+  await w('slide');
+  await rec(60, 'walk: W', { keys: ['KeyW'] });
+  await rec(30, '');
+  await w('end');
+  console.log('w', ws.join(', '));
+  console.log('frames', n, 'seconds', (n / 30).toFixed(1));
 }
 
 await browser.close();
