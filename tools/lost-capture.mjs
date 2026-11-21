@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix>`, `slices <dir> [look]`, `video <dir>` (frames + tape.json), `fps [scale]`, `bench [scale]`.
+// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix>`, `slices <dir> [look]`, `turn <dir> [look]`, `video <dir>` (frames + tape.json), `fps [scale]`, `bench [scale]`.
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -205,17 +205,19 @@ if (mode === 'bench') {
   await view(page, 'turned'); console.log('turned', await time());
 }
 
-if (mode === 'slices') {
-  // the creature held still at 8 offsets along w, seen from one spot in the nave
+// he stands in the gallery, it has come to his slice and faces him: `slices` holds it at 8 offsets along w, `turn` turns his slice in 8 steps
+const SLICES = [-0.3, 0, 0.2, 0.35, 0.5, 0.7, 1, 1.25];
+if (mode === 'slices' || mode === 'turn') {
   const page = await open(960, 540, '?manual&scale=1');
   await page.addStyleTag({ content: '#looks, #lever, #foot { visibility: hidden }' });
   await run(page, { set: { look: Number(process.argv[4] ?? 1) - 1, did: true } });
-  await run(page, { set: { room: 3 }, n: 18, keys: ['KeyA'] });
-  await run(page, { n: 30, keys: ['KeyW'] });
-  await run(page, { n: 8, pitch: 0.4 });
-  for (const [i, dw] of [1.15, 0.9, 0.7, 0.5, 0.3, 0.15, 0, -0.5].entries()) {
-    await run(page, { set: { pres: -dw, presZ: 17.5 }, n: 1, dt: 1e-4 });
-    await page.screenshot({ path: join(out, `slice-${i}.png`) });
+  await run(page, { set: { room: 3 }, n: 17, keys: ['KeyA'] });
+  await run(page, { n: 10, keys: ['KeyS'] });
+  await run(page, { n: 420 });
+  await run(page, { n: 6, pitch: 0.35 });
+  for (let i = 0; i < 8; i++) {
+    await run(page, { set: mode === 'turn' ? { lift: i / 7 } : { pres: SLICES[i] }, n: 1, dt: 1e-4 });
+    await page.screenshot({ path: join(out, `${mode}-${i}.png`) });
   }
 }
 
@@ -230,37 +232,41 @@ if (mode === 'video') {
     }
   };
   const path = async (moves) => { for (const [secs, hold] of moves) await rec(Math.round(secs * 30), { keys: held(hold) }); };
-  // the first sighting, from the gallery: heard through w, a shin, a hand, the freeze, then all of it
+  const state = () => page.evaluate(() => { const g = window.lost.game; return { met: g.creature.met, caught: g.caught, w: g.cam.pos[3], room: g.room }; });
+  // from the gallery: heard through w, points, then the loose pieces
   await rec(18, { set: { room: 3, look: 0, did: true }, keys: ['KeyA'] });
   await rec(24, { keys: ['KeyS'] });
   await rec(6, { pitch: 0.5 });
-  await rec(400);
-  // turned through w in each look: the whole animal
+  await rec(330);
+  // turned through w in each look: the pieces are one animal
   for (const look of [0, 1, 2]) {
-    await rec(30, { set: { look } });
+    await rec(look ? 20 : 1, { set: { look } });
     await rec(40, { keys: ['KeyR'] });
-    await rec(50);
+    await rec(look ? 40 : 70);
     await rec(40, { keys: ['KeyF'] });
   }
-  // a step along w and back: the heart in the open, pieces that move together
-  await rec(12, { set: { look: 0 }, keys: ['KeyE'] });
-  await rec(60);
-  await rec(24, { keys: ['KeyQ'] });
-  await rec(60);
-  await rec(12, { keys: ['KeyE'] });
-  // the hunt: at the screen it stoops to him; he steps through, it sinks, rushes, has him
-  await rec(18, { set: { room: 3, look: 0 }, keys: ['KeyA'] });
-  await rec(330);
-  await rec(16, { keys: ['KeyW'] });
+  // a step along w to where its body is, and back
+  await rec(18, { set: { look: 0 }, keys: ['KeyQ'] });
+  await rec(50);
+  await rec(18, { keys: ['KeyE'] });
+  await rec(50);
+  // the hunt: he steps through the screen, it sinks, rushes, has him
+  await rec(40, { keys: ['KeyW'] });
   await rec(90);
   await rec(60, { keys: ['KeyW'] });
-  await rec(50);
-  console.log('caught', await page.evaluate(() => window.lost.game.caught));
-  // the same hall, Vespers: out of its slice, through where it is
-  await run(page, { set: { room: 3, look: 2 } });
-  await path(paths[3]);
-  await rec(60);
-  console.log('room', await page.evaluate(() => window.lost.game.room));
+  await rec(40);
+  console.log('caught', (await state()).caught);
+  // the closed room: it finds him, he leaves its slice, crosses the nave, shuts himself in a cell on another w; it comes round through w
+  await rec(17, { set: { room: 3, look: 0 }, keys: ['KeyA'] });
+  while (!(await state()).met) await rec(3);
+  await rec(50, { keys: ['KeyE'] });
+  await rec(216, { keys: ['KeyW'] });
+  while ((await state()).w > 3.5) await rec(3, { keys: ['KeyQ'] });
+  await rec(94, { yaw: 1 });
+  const before = (await state()).caught;
+  for (let i = 0; i < 300 && (await state()).caught === before; i++) await rec(3);
+  await rec(45);
+  console.log('room', (await state()).room, 'caught in the cell', (await state()).caught - before);
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
   writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
 }

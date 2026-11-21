@@ -62,7 +62,7 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
 | File | Job |
 |---|---|
 | `src/lost/level.ts` | level data: air boxes in x y z w (the rock is the rest), rooms (line, start), `air`, `free`, `marks` |
-| `src/lost/creature.ts` | the creature: 4D skeleton, gait, hunt (`Creature.step`), `sdCreature`, `sections`, `REACH`, `presGain` |
+| `src/lost/creature.ts` | the creature: 4D skeleton, gait, hunt (`Creature.step`), `sdCreature`, its senses (`walled`), `REACH`, `presGain` |
 | `src/lost/game.ts` | rules, no DOM: `Intent` -> `Game.step` (walk, slide, turn, square, rooms, the hunt, gentle fail) -> `Frame` |
 | `src/lost/bot.ts` | one scripted path per room: the tests walk it, the capture films it |
 | `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), lamps, cues, the three looks |
@@ -77,7 +77,7 @@ Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `
 | The cell | slide along w (Q E) | a wall across the cell ends at w 1.5: no way past in his slice, a way past through w |
 | The fold | turn the slice (R F, lever, wheel) | a 2 x 2 cell is a corridor 6 long along the axis he could not see |
 | Two rooms | bearings | the same x y z on another w is another room; rock between them on that spot |
-| The hall | leave its slice | the creature's cross-sections are 0, 1, 2, 6, 3, 0 pieces as w passes; heard before seen; it hunts only what its slice holds |
+| The hall | leave its slice | the creature's cross-sections are 0, 2, 3, 10, 1, 0 pieces as w passes; heard before seen; it hunts only what its slice holds |
 | The way out | all of them | no single slice holds a way out; half a turn through w brings him back mirrored |
 
 Reading w and the turn without numbers: strokes cut in every wall (`marks`: one more per unit of w, slanted the other
@@ -108,8 +108,8 @@ The creature (`creature.ts`), one animal, at first 24 joints, 23 bones (tapered 
 - Gait: duty 2/3, so four feet are always down (a 4D walker on a 3D floor needs four); each foot steps `STRIDE`.
 - Behaviour: it walks its beat; when the hall holds him it turns through w into his slice and comes, arms reaching
   inside `GRASP`; it never leaves `ZONE`, so the gallery (z under `GALLERY_Z`) is safe: stand there, turn the slice.
-- Slice: `sdCreature(p, J)` is the one field for the shader and for `Game.touch`; `sections(J, at)` predicts the number
-  of pieces a slice holds from the skeleton alone, tested against a voxel flood fill (`test/pieces.ts`).
+- Slice: `sdCreature(p, J)` is the one field for the shader and for `Game.touch`; the pieces a slice holds are counted
+  by a voxel flood fill (`test/pieces.ts`).
 
 ### The creature, made to frighten (T1793)
 Bible: `~/drop/T1793/creature.md`; sources: `~/agent-work/research/2026-11-21/T1793/refs.md`. The T1791 animal, pushed:
@@ -127,6 +127,21 @@ Bible: `~/drop/T1793/creature.md`; sources: `~/agent-work/research/2026-11-21/T1
   first tube and the last; the haze of the slices beside is closed form. Hall, 1366x768, Iris Xe: 26 fps at scale 0.75
   before, 46 to 50 after.
 
+### Severance: one 4D body, loose pieces in his slice (T1797)
+Bible: `~/drop/T1797/creature.md`. The same 60 joints, as one connected 4D body whose mass is beside the slice it hunts in.
+- Body: the trunk hangs `OFF` (0.7) from the root along its hidden side `s2`; the root's slice holds only what reaches
+  back: two shins, two knees, both hands, skull, heart, a spine, the tail (`LEGS4`). Pieces by w offset from the root,
+  at rest: -0.3: 1, -0.15: 7, 0: 10, 0.15: 11, 0.3: 10, 0.7: 3, 1.3: 2. `test/severance.test.ts` flood-fills the body in
+  4D (every joint reached) and counts the slices.
+- Field: `sdBone` is a capsule round in three directions and flat on its two hidden sides (|round|^4 + |hidden|^4 = r^4,
+  inside a tube `FAT` r), so a limb leaving his slice is cut square. `sideOf(J)` gives the shader the hidden side.
+- Material: black glass; the cut (normal along his hidden axis) glows in rings about the bone's axis, brighter where
+  the body runs deep along w; ember where it goes on into ana, cold into kata. The old `sections` predictor is gone.
+- Senses: it knows him wherever he is in its slice unless `walled` (rock on every slice within `REACH`); a wall of one
+  slice it looks round. Lost, it finds him again only where its head points (`BLIND`) or within `FEEL`. It follows him
+  north only through the door's own w (`DOOR_Z`, `DOOR_W`), as far as `DEN_Z`: the closed cell there does not save him.
+- Cost: only bones thicker than 0.15 haze from the slices beside. Bench at 0.75, Gaslight: gallery 9.1 ms (was 13.9).
+
 Looks (keys 1 2 3, `LOOKS`). A look is one GLSL function of the hit `S` (position, normal, ashlar joint, rib, lamp
 terms, fog halo, cue, bone) and one CSS block under `body[data-look]` (palette, type); to add one, add both and a name.
 | Look | Stone, detail | Light, fog | Line, type |
@@ -136,7 +151,7 @@ terms, fog halo, cue, bone) and one CSS block under `body[data-look]` (palette, 
 | Vespers | painted Gothic Revival: diaper dado, gilt, stained glass | gilt answers the lamp, ruby eye, violet dark | flat pattern; Fraktur titles |
 
 ```bash
-node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> | slices <dir> [look] | video <dir> | fps [scale] | bench [scale] | live
+node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> | slices <dir> [look] | turn <dir> [look] | video <dir> | fps [scale] | bench [scale] | live
 ```
 Query flags: `?room=0..4`, `?look=1..3`, `?fps`, `?scale=`, `?manual` (frames driven by `lost.frame(dt)`).
 

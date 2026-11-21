@@ -4,7 +4,7 @@ import { type V4, dot } from '../src/math4.ts';
 import { Camera } from '../src/camera.ts';
 import { P, NP, PITCH, Synth } from '../src/synth.ts';
 import { BOXES, ROOMS, HALL, EXIT_Z, BODY, air, free, roomAt, marks } from '../src/lost/level.ts';
-import { REACH, HOME, TOUCH, Creature, sdCreature, sections, presGain } from '../src/lost/creature.ts';
+import { REACH, HOME, TOUCH, Creature, sdCreature, presGain } from '../src/lost/creature.ts';
 import { Game, idle, square, mirrored, type Frame } from '../src/lost/game.ts';
 import { PATHS, walk } from '../src/lost/bot.ts';
 import { Score, TONE, EVENTS } from '../src/lost/score.ts';
@@ -86,10 +86,10 @@ test('the marks read w: one more stroke per unit, the same along a level slice',
 test('room 4, the creature: its cross-sections appear, are several pieces of one animal, join in its body, and are gone again', () => {
   const J = new Creature().joints, w = HOME[3];
   assert.equal(pieces(J, w + REACH + 0.05), 0, 'beyond its reach the slice is empty');
-  assert.equal(pieces(J, w + 1.15), 1, 'first one shin, standing alone');
-  assert.equal(pieces(J, w + 0.85), 2, 'then two pieces');
-  assert.equal(pieces(J, w - 0.4), 7, 'in the thick of it, seven');
-  assert.equal(pieces(J, w), 3, 'in its own slice: its body, and its two hands apart from it');
+  assert.equal(pieces(J, w + 1.3), 2, 'first the two legs that brace it, far from his slice');
+  assert.equal(pieces(J, w + 0.7), 3, 'then its body, where everything joins');
+  assert.equal(pieces(J, w), 10, 'in the slice it hunts in, ten pieces with nothing between them');
+  assert.equal(pieces(J, w - 0.3), 1, 'then one last point');
   assert.equal(pieces(J, w - REACH - 0.05), 0);
 });
 

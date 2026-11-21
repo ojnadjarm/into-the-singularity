@@ -3,7 +3,7 @@ import { Renderer } from '../render.ts';
 import { sub, len } from '../math4.ts';
 import { FRAG, UNIFORMS, LIT } from './shader.ts';
 import { LAMPS } from './level.ts';
-import { HEAD, HEART } from './creature.ts';
+import { HEAD, HEART, sideOf } from './creature.ts';
 import type { Frame } from './game.ts';
 
 /** A gas jet lights nothing beyond this 4D distance. */
@@ -45,6 +45,7 @@ export class LostRenderer extends Renderer {
     gl.uniform4fv(loc.uHead, fr.joints[HEAD]);
     gl.uniform4fv(loc.uHeart, fr.joints[HEART]);
     gl.uniform4fv(loc.uGaze, fr.gaze);
+    gl.uniform4fv(loc.uSide, sideOf(fr.joints));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { type V4, sub, len } from '../src/math4.ts';
 import { P } from '../src/synth.ts';
 import { BOXES, HALL, GALLERY_Z, BODY, CORBEL, LAMPS, air } from '../src/lost/level.ts';
-import { Creature, BONES, RADII, JOINTS, LEGS, LEG, ARM, G0, G1, REACH, HOME, SIGHT, SIGHT_T, sections, bend, inSlice, sdCreature, rad } from '../src/lost/creature.ts';
+import { Creature, BONES, RADII, JOINTS, LEGS, LEG, ARM, G0, G1, REACH, HOME, SIGHT, SIGHT_T, bend, inSlice, sdCreature, sdBone, sideOf } from '../src/lost/creature.ts';
 import { Game, type Frame } from '../src/lost/game.ts';
 import { PATHS, walk, type Move } from '../src/lost/bot.ts';
 import { Score } from '../src/lost/score.ts';
@@ -54,7 +54,8 @@ test('two bones bend in whatever plane their pole gives, w included, and keep bo
 test('its joints bend in planes that hold w: knees, elbows and neck leave his slice', () => {
   const J = new Creature().joints, w = HOME[3];
   const knees = Array.from({ length: LEGS }, (_, i) => J[LEG + 2 * i][3] - w);
-  assert.equal(knees.filter((k) => Math.abs(k) > 0.4).length, LEGS, `every knee stands off its slice: ${knees}`);
+  assert.equal(knees.filter((k) => Math.abs(k) > 0.4).length, 4, `four knees stand off its slice: ${knees}`);
+  assert.equal(knees.filter((k) => Math.abs(k) < 0.1).length, 2, `two knees arch through it: ${knees}`);
   assert.ok(Math.abs(J[19][3] - w) > 0.5 && Math.abs(J[21][3] - w) > 0.5, 'the elbows point along w');
   // hunting him through w, its head and its heading turn into w
   const g = new Game(HALL);
@@ -81,20 +82,14 @@ test('nothing of it reaches REACH along w, in any pose', () => {
   assert.ok(far < REACH && far > 1, `it reaches ${far} along w`);
 });
 
-test('cross-sections: the piece count changes with w as the skeleton predicts', () => {
-  const g = new Game(HALL);
-  walk(g, [[0.6, { strafe: -1 }], [2.5, {}]]);
-  const counts = new Set<number>();
-  let checked = 0;
-  for (const J of [new Creature().joints, g.creature.joints]) for (let d = -REACH; d <= REACH + 1e-9; d += 0.3) {
-    const w = J[G0][3] + d, n = sections(J, w);
-    // skip the offsets where a piece is just being born or joined: the grid cannot tell there
-    if (sections(J, w - 0.05) !== n || sections(J, w + 0.05) !== n) continue;
-    assert.equal(pieces(J, w), n, `at ${d.toFixed(2)} from it`);
+test('cross-sections: the piece count changes with w as the body is designed', () => {
+  const J = new Creature().joints, counts = new Set<number>();
+  // offset from its root along w: fewest and most pieces
+  for (const [d, lo, hi] of [[-REACH, 0, 0], [-0.3, 1, 3], [-0.15, 7, 11], [0, 7, 11], [0.15, 7, 11], [0.3, 7, 11], [0.7, 1, 3], [1.3, 1, 3], [REACH, 0, 0]]) {
+    const n = pieces(J, HOME[3] + d);
+    assert.ok(n >= lo && n <= hi, `${n} pieces at ${d} from its root`);
     counts.add(n);
-    checked++;
   }
-  assert.ok(checked >= 12, `only ${checked} slices checked`);
   assert.ok(counts.has(0) && counts.size >= 4 && Math.max(...counts) >= 4, `counts seen: ${[...counts]}`);
 });
 
@@ -195,7 +190,7 @@ test('the bones the renderer is given for his slice are all that the slice holds
   let checked = 0, frame = 0;
   poses((g) => {
     if (frame++ % 6) return;
-    const J = g.creature.joints, pos = g.cam.pos, a = g.cam.basis().a, s = inSlice(J, pos, a);
+    const J = g.creature.joints, pos = g.cam.pos, a = g.cam.basis().a, s = inSlice(J, pos, a), side = sideOf(J);
     assert.ok(s.n <= BONES.length && s.hn <= 2 * BONES.length && s.parts === s.spheres.length / 5);
     for (const j of J) {
       // each joint, dropped into his slice
@@ -204,9 +199,8 @@ test('the bones the renderer is given for his slice are all that the slice holds
       if (full > 0.02) continue;
       let best = 1e9;
       for (let k = 0; k < s.n; k++) {
-        const A = s.a.slice(4 * k, 4 * k + 4) as V4, ba = sub(s.b.slice(4 * k, 4 * k + 4) as V4, A), pa = sub(q, A);
-        const h = Math.min(1, Math.max(0, (pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2] + pa[3] * ba[3]) / len(ba) ** 2));
-        best = Math.min(best, len(pa.map((v, i) => v - ba[i] * h) as V4) - rad(s.p[4 * k + 3], h));
+        const A = s.a.slice(4 * k, 4 * k + 4) as V4;
+        best = Math.min(best, sdBone(q, A, s.b.slice(4 * k, 4 * k + 4) as V4, s.p[4 * k + 3], side));
         assert.ok(s.spheres.some((_, i) => i % 5 === 0 && len(sub(A, s.spheres.slice(i, i + 4) as V4)) < s.spheres[i + 4]), 'a bone outside every sphere');
       }
       assert.ok(Math.abs(best - full) < 1e-9, `a bone his slice holds was left out: ${best} against ${full}`);

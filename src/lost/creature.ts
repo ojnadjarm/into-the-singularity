@@ -1,5 +1,6 @@
-/** The creature: one animal with a 4D body: a skeleton of 53 bones, a six-legged gait on a 3D floor, a hunt with stillness in it. */
+/** The creature: one connected 4D body on a skeleton of 59 bones, its mass beside the slice it hunts in; a six-legged gait, a hunt, its senses. */
 import { type V4, v4, add, sub, scale, dot, len, norm } from '../math4.ts';
+import { air } from './level.ts';
 
 /** Beyond this distance along w his slice holds none of it. */
 export const REACH = 1.8;
@@ -30,8 +31,24 @@ const TURN = 1;
 /** Gait: ground a foot covers in one stance, and the share of the cycle it stands. With six legs, four are always down. */
 export const STRIDE = 0.5;
 export const DUTY = 2 / 3;
-const FOOT = 1.15;
 const HALF = 0.42;
+/** Its trunk hangs this far from its root along its hidden side: the slice through the root holds only what reaches back. */
+export const OFF = 0.7;
+/** Per leg: where its foot stands from the root (sideways, along its heading, along its hidden side), and the pole its knee bends to (up, hidden side).
+ * Two stand in the root's slice, knees beside it; two hold their knees in it, feet beside it; two brace beyond the trunk. */
+const LEGS4: number[][] = [[-0.95, 0.8, -0.05, 1, 0], [0.95, 0.75, 0.9, 1, -1], [0.3, 0.55, OFF + 0.55, 0, 0.3],
+  [-0.9, -0.8, 0.9, 1, -1], [0.95, -0.75, -0.06, 1, 0], [-0.3, -0.5, OFF + 0.55, 0, 0.3]];
+/** A bone's flat sides: its section is |round|^4 + |hidden|^4 = r^4, so it stays inside a tube `FAT` r wide. */
+export const FAT = 1.2;
+/** Lost, it finds him again only this near, or where its head points (cosine). */
+export const FEEL = 2.2;
+export const BLIND = 0.3;
+/** North of the nave: the door's stretch of z, the w it is open on, how far in it follows. */
+export const DOOR_Z: [number, number] = [25.4, 27.6];
+export const DOOR_W: [number, number] = [5.05, 5.9];
+export const DEN_Z = 28.8;
+/** In there it stops this short of him, and reaches. */
+const DEN_GAP = 1.2;
 
 export const G0 = 0, MID = 1, G1 = 2, NECK = 3, HEAD = 4, TAIL = 5, LEG = 7, ARM = 19, BEAK = 23;
 export const TAIL2 = 24, MAND = 26, RIB = 28, SPINE = 40, FINGER = 44, HEART = 56, CREST = 58, HOOK = 59;
@@ -51,20 +68,22 @@ export const WAIST: number[] = [], KIND: number[] = [];
 const bone = (a: number, b: number, l: number, rb: number, waist: number, kind: number): void => {
   BONES.push([a, b, l]); RADII[b] = rb; WAIST.push(waist); KIND.push(kind);
 };
-RADII[G0] = 0.2;
-bone(G0, MID, 0.45, 0.17, 0.1, TRUNK); bone(MID, G1, 0.45, 0.22, 0.1, TRUNK);
-bone(G1, NECK, 0.8, 0.09, 0.35, TRUNK); bone(NECK, HEAD, 0.75, 0.23, 0.3, TRUNK);
-bone(G0, TAIL, 0.6, 0.09, 0.2, WHIP); bone(TAIL, TAIL + 1, 0.6, 0.065, 0.2, WHIP);
-for (let i = 0; i < LEGS; i++) { bone(i < 3 ? G1 : G0, LEG + 2 * i, 1.2, 0.095, 0.5, LIMB); bone(LEG + 2 * i, LEG + 2 * i + 1, 2.7, 0.04, 0.3, LIMB); }
-for (const a of [0, 1]) { bone(G1, ARM + 2 * a, 1, 0.08, 0.5, ARMS); bone(ARM + 2 * a, ARM + 2 * a + 1, 1.1, 0.055, 0.4, ARMS); }
+RADII[G0] = 0.3;
+bone(G0, MID, 0.45, 0.27, 0.1, TRUNK); bone(MID, G1, 0.45, 0.32, 0.1, TRUNK);
+bone(G1, NECK, 0.8, 0.11, 0.3, TRUNK); bone(NECK, HEAD, 0.75, 0.24, 0.3, TRUNK);
+bone(G0, TAIL, 0.6, 0.12, 0.2, WHIP); bone(TAIL, TAIL + 1, 0.6, 0.1, 0.1, WHIP);
+for (let i = 0; i < LEGS; i++) { bone(i < 3 ? G1 : G0, LEG + 2 * i, 1.2, 0.19, 0.35, LIMB); bone(LEG + 2 * i, LEG + 2 * i + 1, 2.7, 0.1, -0.35, LIMB); }
+for (const a of [0, 1]) { bone(G1, ARM + 2 * a, 1.15, 0.11, 0.35, ARMS); bone(ARM + 2 * a, ARM + 2 * a + 1, 1.15, 0.09, -0.2, ARMS); }
 bone(HEAD, BEAK, 0.6, 0.07, 0.2, JAW);
-bone(TAIL + 1, TAIL2, 0.55, 0.045, 0.1, WHIP); bone(TAIL2, TAIL2 + 1, 0.5, 0.04, 0, WHIP);
-for (const m of [0, 1]) bone(HEAD, MAND + m, 0.42, 0.04, 0.45, JAW);
-for (let r = 0; r < RIBS_N; r++) { bone([G0, MID, G1][r >> 1], RIB + 2 * r, 0.5, 0.05, 0.5, RIBS); bone(RIB + 2 * r, RIB + 2 * r + 1, 0.6, 0.04, 0, RIBS); }
-[G0, MID, G1, NECK].forEach((from, i) => bone(from, SPINE + i, 0.7, 0.04, 0.4, DORSAL));
-for (let k = 0; k < 6; k++) { bone(ARM + 2 * (k < 3 ? 0 : 1) + 1, FINGER + 2 * k, 0.42, 0.05, 0.15, DIGIT); bone(FINGER + 2 * k, FINGER + 2 * k + 1, 0.36, 0.04, 0, DIGIT); }
-bone(MID, HEART, 0.42, 0.15, 0.7, VITAL); bone(HEART, HEART + 1, 0.14, 0.11, -0.15, VITAL);
-bone(HEAD, CREST, 0.55, 0.06, -0.1, TRUNK); bone(BEAK, HOOK, 0.32, 0.04, 0, JAW);
+bone(TAIL + 1, TAIL2, 0.55, 0.08, 0, WHIP); bone(TAIL2, TAIL2 + 1, 0.5, 0.05, 0, WHIP);
+for (const m of [0, 1]) bone(HEAD, MAND + m, 0.42, 0.045, 0.45, JAW);
+for (let r = 0; r < RIBS_N; r++) { bone([G0, MID, G1][r >> 1], RIB + 2 * r, 0.5, 0.06, 0.5, RIBS); bone(RIB + 2 * r, RIB + 2 * r + 1, 0.6, 0.045, 0, RIBS); }
+/** Dorsal spines: the first is long enough to reach back into the root's slice. */
+const DORSAL_L = [0.85, 0.5, 0.6, 0.5];
+[G0, MID, G1, NECK].forEach((from, i) => bone(from, SPINE + i, DORSAL_L[i], i ? 0.05 : 0.08, 0.3, DORSAL));
+for (let k = 0; k < 6; k++) { bone(ARM + 2 * (k < 3 ? 0 : 1) + 1, FINGER + 2 * k, 0.42, 0.055, 0.1, DIGIT); bone(FINGER + 2 * k, FINGER + 2 * k + 1, 0.36, 0.045, 0, DIGIT); }
+bone(MID, HEART, 0.7, 0.17, 0.7, VITAL); bone(HEART, HEART + 1, 0.14, 0.13, -0.15, VITAL);
+bone(HEAD, CREST, 0.55, 0.06, -0.1, TRUNK); bone(BEAK, HOOK, 0.32, 0.045, 0, JAW);
 
 /** The radius of bone `k` at `h` along it: thick ends, a thin shaft. */
 export const rad = (k: number, h: number): number =>
@@ -114,7 +133,8 @@ export class Creature {
   crouch = 0;
   /** 0..1: its head comes down to his as it nears him in his slice. */
   stoop = 0;
-  private met = false;
+  /** It has had him in its slice, and sensed him there. */
+  met = false;
   private seen = false;
   private hold = 0;
   private rest = 0;
@@ -130,15 +150,24 @@ export class Creature {
 
   constructor() { this.pose(null, 0); }
 
-  /** One frame. `him` is where he stands. It comes for him when he enters the hall, then follows only while its slice holds him. */
+  /** One frame. `him` is where he stands; `inHall`: he is where it can come. It comes when he enters, then follows only what it senses. */
   step(him: V4, inHall: boolean, dt: number): void {
     const p = this.pos, gap = him[3] - p[3], was = this.hunting;
     this.time += dt;
+    // a god in his slice: no wall of that slice hides him; an animal in 4D: reach along w, 4D rock, and where it faces limit it
+    const eye = this.joints[HEAD], line = sub(him, eye), far = len(line);
+    const sense = inHall && Math.abs(gap) < REACH && !walled(eye, him);
     if (!inHall) this.met = this.seen = false;
-    else if (Math.abs(gap) < REACH) this.met = true;
-    this.hunting = inHall && (!this.met || Math.abs(gap) < REACH);
+    else if (sense) this.met = true;
+    this.hunting = inHall && (!this.met || (sense && (was || far < FEEL || dot(this.gaze, line) > BLIND * far)));
     if (gap !== 0) this.side = Math.sign(gap);
-    const to: V4 = !inHall ? HOME : this.hunting ? [clamp(him[0], XS[0], XS[1]), p[1], clamp(him[2], ZONE[0], ZONE[1]), him[3]] : p;
+    let to: V4 = !inHall ? [...HOME] : this.hunting ? [clamp(him[0], XS[0], XS[1]), p[1], him[2] > DOOR_Z[0] ? Math.min(him[2] - DEN_GAP, DEN_Z) : clamp(him[2], ZONE[0], ZONE[1]), him[3]] : p;
+    // a 4D wall is a wall to it too: north of the nave it passes only on the door's own w
+    if (Math.max(to[2], p[2]) > DOOR_Z[0] && Math.min(to[2], p[2]) < DOOR_Z[1]) {
+      const w = clamp(to[3], DOOR_W[0], DOOR_W[1]), inDoor = p[3] >= DOOR_W[0] && p[3] <= DOOR_W[1];
+      const z = inDoor ? to[2] : p[2] <= DOOR_Z[0] ? Math.min(to[2], DOOR_Z[0]) : Math.max(to[2], DOOR_Z[1]);
+      to = [to[0], to[1], z, w];
+    }
 
     // stillness, then speed: it comes in surges, freezes when it first finds him, crouches before a rush
     if (!this.hunting) { this.act = ''; this.hold = 0; }
@@ -195,8 +224,9 @@ export class Creature {
     const h: V4 = [0, 0, cs, sn], s2: V4 = [0, 0, -sn, cs];
     const cycle = this.travel * DUTY / STRIDE, still = this.act === 'sight' ? 0 : 1;
     // weight: the body sinks on every footfall, sinks and draws back before a rush
+    // its trunk hangs beside the slice of its root: what that slice holds are the parts that reach back
     const body = add(c, mix([UP, 0.03 * still * Math.sin(1.3 * t) - 0.07 * this.moving * Math.abs(Math.sin(cycle * 3 * Math.PI)) - 0.4 * this.crouch],
-      [h, -0.3 * this.crouch]));
+      [h, -0.3 * this.crouch], [s2, OFF]));
     J[G0] = add(body, scale(h, -HALF));
     [J[MID], J[G1]] = bend(J[G0], add(body, scale(h, HALF)), 0.45, 0.45, mix([UP, 1], [s2, 0.5 * still * Math.sin(0.8 * t)]));
 
@@ -208,7 +238,7 @@ export class Creature {
     // a twitch that settles
     want = norm(add(want, [jerk * Math.sin(n * 12.9), jerk * Math.sin(n * 78.2), jerk * Math.sin(n * 37.7), jerk * Math.sin(n * 53.1)]));
     this.gaze = norm(mix([this.gaze, 1], [sub(want, this.gaze), Math.min(1, (this.act ? 9 : 3) * dt)]));
-    [J[NECK], J[HEAD]] = bend(J[G1], add(J[G1], mix([UP, 0.8 - 0.5 * this.crouch - 1.1 * this.stoop], [h, 0.2 + 0.1 * this.crouch], [this.gaze, 0.3])), 0.8, 0.75, mix([UP, 1], [h, -0.3]));
+    [J[NECK], J[HEAD]] = bend(J[G1], add(J[G1], mix([UP, 0.8 - 0.5 * this.crouch - 1.1 * this.stoop], [h, 0.2 + 0.1 * this.crouch], [this.gaze, 0.3], [s2, -OFF])), 0.8, 0.75, mix([UP, 1], [h, -0.3]));
     J[BEAK] = add(J[HEAD], scale(this.gaze, 0.6));
     // a long skull: a crest behind, a beak that hooks down
     J[CREST] = add(J[HEAD], scale(norm(mix([this.gaze, -1], [UP, 0.45])), 0.55));
@@ -220,10 +250,10 @@ export class Creature {
     const open = 0.3 + 1.1 * this.jaw;
     for (const m of [0, 1]) J[MAND + m] = add(J[HEAD], scale(norm(mix([this.gaze, Math.cos(open)], [e2, (m ? 1 : -1) * Math.sin(open)], [UP, -0.3])), 0.42));
 
-    const tail = (k: number, back: number, up: number): V4 => norm(mix([h, back], [UP, up], [s2, (0.4 + 0.05 * k) * Math.sin(0.9 * t - 1.1 * k)], [X, 0.3 * Math.sin(0.6 * t + 1 - k)]));
+    const tail = (k: number, back: number, up: number): V4 => norm(mix([h, back], [UP, up], [s2, -0.55 + 0.25 * Math.sin(0.9 * t - 1.1 * k)], [X, 0.3 * Math.sin(0.6 * t + 1 - k)]));
     J[TAIL] = add(J[G0], scale(tail(0, -0.8, 0.3), 0.6));
     J[TAIL + 1] = add(J[TAIL], scale(tail(1, -0.45, -0.55), 0.6));
-    // the whip curls up and over its back
+    // the whip curls up and over its back, and dips through the slice of its root
     J[TAIL2] = add(J[TAIL + 1], scale(tail(2, 0.15, 0.9), 0.55));
     J[TAIL2 + 1] = add(J[TAIL2], scale(tail(3, 0.8, 0.5), 0.5));
 
@@ -235,32 +265,33 @@ export class Creature {
       J[RIB + 2 * r + 1] = add(J[RIB + 2 * r], scale(norm(mix([out, -0.7 + 0.3 * breath], [UP, -1], [h, 0.1 * lean])), 0.6));
     }
     [G0, MID, G1, NECK].forEach((from, i) => {
-      J[SPINE + i] = add(J[from], scale(norm(mix([UP, 0.6 + 0.3 * this.crouch], [s2, (i % 2 ? 1 : -1) * (1 + 0.1 * Math.sin(2.3 * t + i))], [h, -0.3])), 0.7));
+      J[SPINE + i] = add(J[from], scale(norm(mix([UP, 0.6 + 0.3 * this.crouch], [s2, (i % 2 ? 1 : -1) * (1 + 0.1 * Math.sin(2.3 * t + i))], [h, -0.3])), DORSAL_L[i]));
     });
-    // the heart hangs beside the spine along its hidden side
-    J[HEART] = add(J[MID], scale(norm(mix([s2, 1], [UP, -0.35])), 0.42));
-    J[HEART + 1] = add(J[HEART], scale(norm(mix([s2, 0.5], [UP, -0.8], [h, 0.2])), 0.14));
+    // the heart hangs on a stalk from the spine, out into the slice of its root
+    J[HEART] = add(J[MID], scale(norm(mix([s2, -1], [UP, -0.25])), 0.7));
+    J[HEART + 1] = add(J[HEART], scale(norm(mix([s2, -0.3], [UP, -0.8], [h, 0.2])), 0.14));
 
-    // legs: two rings of three round the heading, so four of six knees bend in planes that hold w
+    // legs: four stand astride the slice of its root, knees beside it; two brace beyond the trunk
     for (let i = 0; i < LEGS; i++) {
-      const fore = i < 3, th = ((fore ? 90 : 270) + 120 * (i % 3)) * Math.PI / 180;
-      const out = mix([X, Math.cos(th)], [s2, Math.sin(th)]), ph = frac(cycle + PHASE[i]), stand = ph < DUTY;
+      const fore = i < 3, [gx, gh, gs, pu, ps] = LEGS4[i];
+      const ph = frac(cycle + PHASE[i]), stand = ph < DUTY;
       const along = this.moving * STRIDE * (stand ? 0.5 - ph / DUTY : (ph - DUTY) / (1 - DUTY) - 0.5);
-      const foot = mix([c, 1], [h, fore ? HALF : -HALF], [out, FOOT], [this.dir, along]);
+      const foot = mix([c, 1], [X, gx], [h, gh], [s2, gs], [this.dir, along]);
       foot[1] = RADII[LEG + 1] + (stand ? 0 : 0.35 * this.moving * Math.sin(Math.PI * (ph - DUTY) / (1 - DUTY)));
-      [J[LEG + 2 * i], J[LEG + 2 * i + 1]] = bend(J[fore ? G1 : G0], foot, 1.2, 2.7, mix([UP, 1], [out, 0.8]));
+      [J[LEG + 2 * i], J[LEG + 2 * i + 1]] = bend(J[fore ? G1 : G0], foot, 1.2, 2.7, mix([X, Math.sign(gx)], [UP, pu], [s2, ps]));
       if (stand && !this.down[i] && dt > 0) this.events.push('foot');
       this.down[i] = stand;
     }
 
-    // arms: folded, elbows out along w; one comes through w at first sight and where it lost him, both take him when near
+    // arms: elbows beside the trunk, hands hung in the slice of its root; one comes through w at first sight and where it lost him, both take him when near
     let spread = 0.12;
     for (const a of [0, 1]) {
       const side = a ? 1 : -1;
-      let to = add(J[G1], mix([h, 0.4], [X, 0.4 * side], [UP, -1.15]));
+      const hung = add(J[G1], mix([h, 0.45], [X, 0.5 * side], [UP, -1], [s2, -OFF + 0.05 * side]));
+      let to = hung;
       if (him && this.hunting) {
         const far = len(sub([him[0], 1.2, him[2], him[3]], J[G1]));
-        if (far < 3.4 && this.act !== 'wind') to = [him[0] + 0.2 * side, 1.2, him[2], him[3]];
+        if (far < 3.4 && Math.abs(him[3] - c[3]) < 0.6 && this.act !== 'wind') to = [him[0] + 0.2 * side, 1.2, him[2], him[3]];
         else if (a === 0 && this.seen && Math.abs(him[3] - c[3]) > 0.7) to = [c[0] + 0.35 * Math.sin(0.9 * t), 1.5, c[2] + 0.3 * Math.sign(him[2] - c[2]), him[3]];
         else if (this.act === 'wind') to = add(J[G1], mix([X, 1.1 * side], [UP, 0.2], [h, -0.2]));
       } else if (a === 1 && this.met && him) to = [c[0] + 0.6 * Math.sin(0.5 * t), 1.2 + 0.3 * Math.sin(0.8 * t), c[2] + 0.8 * Math.cos(0.37 * t), c[3] + 1.5 * this.side];
@@ -268,13 +299,14 @@ export class Creature {
       let at = far > 1e-9 ? add(hand, scale(go, Math.min(1, (this.act === 'rush' ? 6 : 2.5) * dt / far))) : hand;
       const g: V4 = [at[0] - c[0], 0, at[2] - c[2], at[3] - c[3]], over = Math.hypot(g[0] / GRASP, g[2] / GRASP, g[3] / GRASP_W);
       if (over > 1) at = add(at, scale(g, 1 / over - 1));
-      [J[ARM + 2 * a], J[ARM + 2 * a + 1]] = bend(J[G1], at, 1, 1.1, mix([s2, side], [UP, 0.4]));
+      [J[ARM + 2 * a], J[ARM + 2 * a + 1]] = bend(J[G1], at, 1.15, 1.15, mix([X, side], [UP, 0.3], [s2, 0.5]));
       this.hands[a] = J[ARM + 2 * a + 1];
-      const out = len(sub(to, add(J[G1], mix([h, 0.4], [X, 0.4 * side], [UP, -1.15])))) > 0.2;
+      const out = len(sub(to, hung)) > 0.2;
       if (out) spread = 1;
 
-      // three fingers, two bones each: they spread to take, and lie flat against a slice at the end of its reach
-      const wrist = J[ARM + 2 * a + 1], fore = norm(sub(wrist, J[ARM + 2 * a]));
+      // three fingers, two bones each: they spread to take, and lie in the wrist's own slice of its body
+      const wrist = J[ARM + 2 * a + 1], arm = sub(wrist, J[ARM + 2 * a]), lie = sub(arm, scale(s2, dot(arm, s2)));
+      const fore = len(lie) > 0.05 ? norm(lie) : scale(UP, -1);
       const flat = clamp((Math.abs(wrist[3] - c[3]) - 0.9) / 0.4, 0, 1), open = out ? this.grip : 0.12;
       for (let f = 0; f < 3; f++) {
         const fan = (f - 1) * (0.25 + 0.75 * open), curl = 0.9 - 0.8 * open + 0.1 * Math.sin(3.1 * t + f + 2 * a);
@@ -315,14 +347,14 @@ export function inSlice(J: V4[], pos: V4, a: V4): Slice {
   // how far bone k stays from the slice moved by `by` along a
   const off = (k: number, by: number): number => {
     const [ia, ib] = BONES[k], sa = dot(sub(J[ia], pos), a) - by, sb = dot(sub(J[ib], pos), a) - by;
-    return (sa * sb < 0 ? 0 : Math.min(Math.abs(sa), Math.abs(sb))) - Math.max(RADII[ia], RADII[ib]) * (1 + Math.max(0, -WAIST[k]));
+    return (sa * sb < 0 ? 0 : Math.min(Math.abs(sa), Math.abs(sb))) - Math.max(RADII[ia], RADII[ib]) * (1 + Math.max(0, -WAIST[k])) * FAT;
   };
   const all = BONES.map((_, k) => k), list: number[] = [];
   for (let g = 0; g < PARTS; g++) {
     const near = all.filter((k) => off(k, 0) < 0.02 && part(BONES[k], k) === g);
     if (!near.length) continue;
     out.ranges.push(list.length, list.length + near.length);
-    out.spheres.push(...sphere(J, near.flatMap((k) => [BONES[k][0], BONES[k][1]]), 0.2));
+    out.spheres.push(...sphere(J, near.flatMap((k) => [BONES[k][0], BONES[k][1]]), 0.14));
     list.push(...near);
     out.parts++;
   }
@@ -332,7 +364,8 @@ export function inSlice(J: V4[], pos: V4, a: V4): Slice {
   out.p = list.flatMap((k) => [RADII[BONES[k][0]], RADII[BONES[k][1]], WAIST[k], k]);
   for (const side of [1, -1]) {
     const by = scale(a, side * BESIDE);
-    for (const k of all.filter((k) => off(k, side * BESIDE) < 0.4)) {
+    // only its thick bones haze: the thin ones would not show
+    for (const k of all.filter((k) => RADII[BONES[k][1]] > 0.15 && off(k, side * BESIDE) < 0.4)) {
       out.ha.push(...sub(J[BONES[k][0]], by));
       out.hb.push(...sub(J[BONES[k][1]], by));
       out.hq.push(RADII[BONES[k][0]], RADII[BONES[k][1]], WAIST[k], 0);
@@ -344,37 +377,39 @@ export function inSlice(J: V4[], pos: V4, a: V4): Slice {
   return out;
 }
 
-/** Signed distance to its body: every bone a 4D capsule with thick ends; mirrors `pres` in the shader. */
+/** Its hidden side, read off the skeleton: square to its spine in the z w plane. */
+export function sideOf(J: V4[]): V4 {
+  const z = J[G1][2] - J[G0][2], w = J[G1][3] - J[G0][3], l = Math.hypot(z, w);
+  return [0, 0, -w / l, z / l];
+}
+
+/** One bone's field at p: a capsule from a to b, round in three directions and flat on its two hidden sides `s`; mirrors `bone` in the shader. */
+export function sdBone(p: V4, a: V4, b: V4, k: number, s: V4): number {
+  let pb = 0, bb = 0;
+  for (let i = 0; i < 4; i++) { pb += (p[i] - a[i]) * (b[i] - a[i]); bb += (b[i] - a[i]) ** 2; }
+  const h = clamp(pb / bb, 0, 1);
+  let qq = 0, qs = 0;
+  for (let i = 0; i < 4; i++) { const q = p[i] - a[i] - (b[i] - a[i]) * h; qq += q * q; qs += q * s[i]; }
+  const y = qs * qs, x = Math.max(qq - y, 0);
+  return Math.sqrt(Math.sqrt(x * x + y * y)) - rad(k, h);
+}
+
+/** Signed distance to its body: the nearest of its bones. Never more than the true distance, so a ray may step by it. */
 export function sdCreature(p: V4, J: V4[]): number {
+  const s = sideOf(J);
   let best = 1e9;
-  for (let n = 0; n < BONES.length; n++) {
-    const a = J[BONES[n][0]], b = J[BONES[n][1]];
-    let pb = 0, bb = 0;
-    for (let i = 0; i < 4; i++) { pb += (p[i] - a[i]) * (b[i] - a[i]); bb += (b[i] - a[i]) ** 2; }
-    const k = clamp(pb / bb, 0, 1);
-    let d = 0;
-    for (let i = 0; i < 4; i++) d += (p[i] - a[i] - (b[i] - a[i]) * k) ** 2;
-    best = Math.min(best, Math.sqrt(d) - rad(n, k));
-  }
+  for (let n = 0; n < BONES.length; n++) best = Math.min(best, sdBone(p, J[BONES[n][0]], J[BONES[n][1]], n, s));
   return best;
 }
 
-/** How many separate pieces of it the slice w = `at` holds, told from the skeleton alone: each bone's section, joined where sections meet. */
-export function sections(J: V4[], at: number, n = 48): number {
-  // a bone cuts the slice as a row of balls: centre in x y z, radius
-  const cut = BONES.map(([ia, ib], bi) => {
-    const balls: number[][] = [];
-    for (let s = 0; s <= n; s++) {
-      const k = s / n, q = add(scale(J[ia], 1 - k), scale(J[ib], k)), r = rad(bi, k), dw = q[3] - at;
-      if (Math.abs(dw) < r) balls.push([q[0], q[1], q[2], Math.sqrt(r * r - dw * dw)]);
-    }
-    return balls;
-  });
-  const group = cut.map((_, i) => i);
-  const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])));
-  for (let i = 0; i < cut.length; i++) for (let j = i + 1; j < cut.length; j++) {
-    if (find(i) !== find(j) && cut[i].some((a) => cut[j].some((b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < a[3] + b[3])))
-      group[find(i)] = find(j);
+/** Does 4D rock stand between a and b: rock on every slice its body spans? A wall of one slice alone it looks round, through w. */
+export function walled(a: V4, b: V4, solid: (p: V4) => number = air): boolean {
+  const d = sub(b, a), n = Math.ceil(len(d) / 0.3);
+  for (let i = 1; i < n; i++) {
+    const q = add(a, scale(d, i / n));
+    let open = false;
+    for (let j = -3; j <= 3 && !open; j++) open = solid([q[0], q[1], q[2], q[3] + j * REACH / 3]) > 0;
+    if (!open) return true;
   }
-  return new Set(cut.flatMap((b, i) => (b.length ? [find(i)] : []))).size;
+  return false;
 }

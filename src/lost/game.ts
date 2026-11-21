@@ -2,7 +2,7 @@
 import { type V4, v4, add, sub, scale, dot, len, norm } from '../math4.ts';
 import { Camera, EYE } from '../camera.ts';
 import { ROOMS, HALL, EXIT_Z, free, roomAt } from './level.ts';
-import { Creature, TOUCH, REACH, sdCreature, inSlice, type Slice } from './creature.ts';
+import { Creature, TOUCH, REACH, DEN_Z, sdCreature, inSlice, type Slice } from './creature.ts';
 
 export const WALK = 2.4;
 export const SLIDE = 1.2;
@@ -133,7 +133,9 @@ export class Game {
     if (r >= 0 && r !== this.room) { this.room = r; this.events.push('room'); }
     if (cam.pos[2] > EXIT_Z) { this.out = true; this.events.push('out'); }
 
-    this.creature.step([cam.pos[0], 1.2, cam.pos[2], cam.pos[3]], this.room === HALL, dt);
+    // once it has had him, the cell north of the nave is no shelter: closed in his slice, open to it through w
+    const den = this.room === HALL + 1 && this.creature.met && cam.pos[2] < DEN_Z + 0.5;
+    this.creature.step([cam.pos[0], 1.2, cam.pos[2], cam.pos[3]], this.room === HALL || den, dt);
     this.events.push(...this.creature.events.splice(0));
     if (this.touch() < TOUCH) {
       // gentle fail: back to the hall's door
