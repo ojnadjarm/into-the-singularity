@@ -1,7 +1,7 @@
-// Headless captures of dist/: `shots <dir>`, `video <dir>`, `fps`, `peek <dir>`.
+// Headless captures of dist/: `shots <dir>`, `video <dir>` (frames + tape.json), `fps`, `peek <dir>`, `sound`.
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 const [mode = 'shots', out = 'out'] = process.argv.slice(2);
@@ -57,10 +57,12 @@ if (mode === 'shots') {
         left: r('card').left, right: innerWidth - r('lever').right,
         footL: r('foot').left, footR: innerWidth - r('foot').right, bottom: innerHeight - r('foot').bottom,
         overlap: r('card').bottom > r('lever').top && r('card').right > r('lever').left,
+        sound: r('sound').width > 40 && r('sound').left >= r('foot').left && Math.abs(r('sound').right - r('dial').right) < 1
+          && r('sound').top > r('lever').bottom + 16 && r('keys').right <= Math.min(r('sound').left, r('dial').left),
       };
     });
     console.log(w, JSON.stringify(m));
-    if (m.scroll > 0 || Math.abs(m.left - m.right) > 1 || Math.abs(m.footL - m.footR) > 1 || m.overlap) process.exitCode = 1;
+    if (m.scroll > 0 || Math.abs(m.left - m.right) > 1 || Math.abs(m.footL - m.footR) > 1 || m.overlap || !m.sound) process.exitCode = 1;
     await page.screenshot({ path: join(out, `${w}.png`) });
     await page.close();
   }
@@ -126,6 +128,35 @@ if (mode === 'video') {
   await rec(100, { lift: 1 });
   await rec(60);
   console.log('frames', n);
+  writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.fourd.sound.tape)));
+}
+
+if (mode === 'sound') {
+  // the live page, muted: does the first gesture start the worklet, does mute stop it
+  const page = await open(1366, 768, '?act=1');
+  const level = () => page.evaluate(async () => {
+    const s = window.fourd.sound;
+    if (!s.ctx) return 'no context';
+    const tap = new AnalyserNode(s.ctx, { fftSize: 32768 });
+    s.gain.connect(tap);
+    await new Promise((r) => setTimeout(r, 2500));
+    const buf = new Float32Array(tap.fftSize);
+    tap.getFloatTimeDomainData(buf);
+    s.gain.disconnect(tap);
+    const peak = buf.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
+    return `${s.ctx.state} peak ${(20 * Math.log10(peak + 1e-9)).toFixed(1)} dBFS, stored ${localStorage.getItem('fourd.sound')}`;
+  });
+  console.log('before a gesture:', await level());
+  await page.mouse.click(600, 400);
+  console.log('after a click:', await level());
+  await page.click('#mute');
+  console.log('muted:', await level());
+  await page.reload();
+  await page.waitForFunction(() => window.fourd);
+  await page.mouse.click(600, 400);
+  console.log('reload, still muted:', await level());
+  await page.click('#mute');
+  console.log('unmuted:', await level());
 }
 
 await browser.close();

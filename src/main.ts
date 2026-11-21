@@ -2,6 +2,7 @@
 import { Camera } from './camera.ts';
 import { Input } from './input.ts';
 import { Renderer } from './render.ts';
+import { Sound } from './sound.ts';
 import { ACTS, type State, newState, place, visitor, collide, advance } from './world.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -12,6 +13,7 @@ const canvas = $<HTMLCanvasElement>('view');
 const cam = new Camera();
 const renderer = new Renderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined);
 const input = new Input(canvas, $('lever'), () => cam.lift);
+const sound = new Sound($('mute'), $('volume'), manual);
 let state: State = newState(0);
 let clock = 0;
 
@@ -63,13 +65,16 @@ function frame(dt: number): void {
   collide(state.act, cam);
   advance(state, cam, dt);
   const b = cam.basis();
-  renderer.draw({ act: state.act, time: clock, lift: cam.lift, pos: cam.pos, r: b.r, u: b.u, f: b.f, a: b.a, vis: visitor(state) });
+  const fr = { act: state.act, time: clock, lift: cam.lift, pos: cam.pos, r: b.r, u: b.u, f: b.f, a: b.a, vis: visitor(state) };
+  renderer.draw(fr);
+  sound.update(fr, state.done, dt);
   hud(q.has('fps') ? `${renderer.fps.toFixed(0)} fps, scale ${renderer.scale.toFixed(2)}` : '');
 }
 
 document.querySelectorAll<HTMLButtonElement>('#acts button').forEach((b, k) => b.addEventListener('click', () => setAct(k)));
 $('next').addEventListener('click', () => setAct(state.act + 1));
 $('level').addEventListener('click', () => cam.level());
+document.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) sound.cue('tick'); });
 document.querySelectorAll<HTMLButtonElement>('#guess button').forEach((b) =>
   b.addEventListener('click', () => { state.guess = b.value; }));
 
@@ -89,4 +94,4 @@ if (manual) {
   requestAnimationFrame(loop);
 }
 
-Object.assign(window, { fourd: { cam, input, renderer, setAct, frame, get state() { return state; } } });
+Object.assign(window, { fourd: { cam, input, renderer, sound, setAct, frame, get state() { return state; } } });

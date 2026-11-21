@@ -4,4 +4,5 @@ import { cpSync, mkdirSync } from 'node:fs';
 
 mkdirSync('dist', { recursive: true });
 await build({ entryPoints: ['src/main.ts'], bundle: true, minify: true, format: 'esm', outfile: 'dist/app.js' });
+await build({ entryPoints: ['src/worklet.ts'], bundle: true, minify: true, format: 'esm', outfile: 'dist/worklet.js' });
 for (const f of ['index.html', 'style.css']) cpSync(f, `dist/${f}`);

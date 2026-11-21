@@ -22,15 +22,38 @@ sphere), Spaceland (the same event one dimension up), the vault (sealed in 3D, o
 | `src/render.ts` | WebGL2 pass, uniforms, render scale that follows the frame time |
 | `src/input.ts` | keys, mouse, touch stick, lever, wheel |
 | `src/main.ts` | loop and HUD |
+| `src/score.ts` | sound mapping: the renderer's frame -> synth parameters and one-shots (pure) |
+| `src/synth.ts` | the instrument: per-sample DSP, soft ceiling at -1 dBFS (pure, runs in node too) |
+| `src/worklet.ts` | `Synth` on the audio thread |
+| `src/sound.ts` | first-gesture start, mute, volume (`localStorage` `fourd.sound`) |
 
 Data flow, each frame: `Input` -> `Camera` (yaw, lift, move) -> `world.collide/advance` -> `Camera.basis()` ->
 `Renderer.draw` (uniforms `uPos uR uU uF uA uVis`) -> fragment shader. `world.solid` mirrors the walls in `map`.
 
+## Sound (T1783)
+- Survey: 4D Toys scores only collisions, 4D Golf and the Miegakure trailers use a soundtrack and ordinary effects;
+  none found that lets you hear w. Sonification gives the tools: pitch and brightness for a position, loudness and
+  detune for nearness (parking sensor, Doppler), Shepard and overtone sweeps for an angle.
+- All synthesis, no samples: Web Audio only carries it (`AudioWorklet` -> gain -> output).
+- Data flow, each frame: the `Frame` given to `Renderer.draw` -> `Score.step(frame, done, dt)` -> `{p, pings}` ->
+  worklet port -> `Synth.set/play` -> `Synth.render`. Tests and `tools/tape.mjs` run the same `Score` and `Synth` in node.
+
+| Heard | Fed by | Law |
+|---|---|---|
+| bed, one chord per act | `pos.w`, lift | low-pass `wCutoff(w)`: kata dark, ana bright; lift widens and enriches it |
+| w voice | `pos.w` | `wPitch`: a major third per unit of w, in tune at w = 0, beating faster with distance |
+| lever | lift angle, its speed | `leverPartial`: overtone 2..12 of the root; a bowed noise while it moves |
+| bodies | centre minus `pos`, split along the hidden axis `a` | `bodyGain`: heard out of the slice, loudest at the crossing; `bodyPitch`: sharp ana, flat kata; pan in the slice |
+| wall | `pos.w` near a vault | noise that rises and thins until the wall is gone; the gem inside is muffled by it |
+| air, steps | his speed | quiet noise |
+| one-shots (`EVENTS`) | state changes | `enter` `leave` (a body crosses), `open` (wall gone), `inside`, `meet` (the two sheets), `done`, `act`, `step`/`slide`, `tick` |
+
 ## Run
 ```bash
-npm test                       # 4D maths, needs only node 24
+npm test                       # 4D maths, sound mapping and an offline render, needs only node 24
 npm i && npm run check         # tsc
 npm run build                  # dist/
-node tools/capture.mjs shots <dir> | video <dir> | fps | peek <dir>
+node tools/capture.mjs shots <dir> | video <dir> | fps | peek <dir> | sound
+node tools/tape.mjs <dir>/tape.json out.wav   # the video's sound, rendered offline (nothing plays here)
 ```
 Query flags: `?act=0..4`, `?fps`, `?scale=0.3..1`, `?manual` (frames driven by `fourd.frame(dt)`).

@@ -37,6 +37,17 @@
     <span class="touch">Left thumb walks, right thumb looks, the lever lifts</span>
     <span id="fps"></span>
   </p>
+  <div id="right">
+  <div id="sound">
+    <button id="mute" title="Sound (M)" aria-label="Sound" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 9.5h4l5-4.5v14l-5-4.5H3z" />
+        <path class="wave" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />
+        <path class="cross" d="M15.5 9.5l5 5m0-5l-5 5" />
+      </svg>
+    </button>
+    <input id="volume" type="range" min="0" max="100" step="1" aria-label="Volume">
+  </div>
   <div id="dial">
     <svg viewBox="0 0 48 48" aria-hidden="true">
       <path d="M24 4 A20 20 0 0 0 4 24" />
@@ -45,6 +56,7 @@
     </svg>
     <span id="w"></span>
     <button id="level" title="Return to a level slice (R)">Level</button>
+  </div>
   </div>
 </footer>
 <script src="app.js" type="module"></script>

@@ -151,6 +151,41 @@ button:focus-visible, #lever:focus-visible { outline: 2px solid var(--verm); out
   #keys .touch { display: inline; }
 }
 
+#right {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+}
+
+@media (max-height: 30rem) {
+  #right { flex-direction: row; align-items: stretch; }
+}
+
+#sound {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.25em 0.5em;
+  background: rgb(238 241 243 / 0.82);
+  pointer-events: auto;
+}
+
+#mute { display: flex; padding: 0.2em; }
+#mute svg { width: 1.6em; height: 1.6em; fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+#mute path:first-child { fill: var(--ink); }
+#mute .cross { stroke: var(--verm); stroke-width: 2; }
+#mute[aria-pressed="true"] .cross, #mute[aria-pressed="false"] .wave { display: none; }
+
+#volume {
+  flex: 1;
+  min-width: 0;
+  width: clamp(3.5rem, 9vw, 7rem);
+  accent-color: var(--verm);
+  touch-action: manipulation;
+}
+
+#volume:disabled { opacity: 0.4; }
+
 #dial {
   display: flex;
   align-items: center;
