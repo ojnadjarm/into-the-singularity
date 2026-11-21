@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spaceland: a walk in four dimensions</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Your slice of the world"></canvas>
+
+<header id="card">
+  <div id="top">
+    <h1 id="title"></h1>
+    <nav id="acts" aria-label="Acts">
+      <button title="Flatland">i</button><button title="Spaceland">ii</button><button title="The vault">iii</button><button title="Two sheets">iv</button><button title="The garden">v</button>
+    </nav>
+  </div>
+  <p id="say"></p>
+  <p id="hint"></p>
+  <div id="guess" hidden>
+    <button value="line">A line</button><button value="point">A point</button>
+  </div>
+  <button id="next" hidden></button>
+</header>
+
+<div id="lever" role="slider" aria-label="Lift" tabindex="0">
+  <div id="knob"></div>
+  <span>lift</span>
+</div>
+
+<p id="sees">What the square sees</p>
+
+<footer id="foot">
+  <p id="keys">
+    <span class="desk">Move W A S D, look by dragging, lift Q E or the wheel</span>
+    <span class="touch">Left thumb walks, right thumb looks, the lever lifts</span>
+    <span id="fps"></span>
+  </p>
+  <div id="dial">
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <path d="M24 4 A20 20 0 0 0 4 24" />
+      <line x1="24" y1="24" x2="44" y2="24" class="base" />
+      <line id="needle" x1="24" y1="24" x2="44" y2="24" />
+    </svg>
+    <span id="w"></span>
+    <button id="level" title="Return to a level slice (R)">Level</button>
+  </div>
+</footer>
+<script src="app.js" type="module"></script>
+</body>
+</html>
