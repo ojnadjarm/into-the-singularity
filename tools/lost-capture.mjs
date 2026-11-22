@@ -309,6 +309,99 @@ if (mode === 'pdiscvideo') {
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
 }
 
+// T1818: one spot of the painting, his eye set: `pspot <dir> <name> <x,z,w> <yaw> <pitch> [width] [scale]`; PROBE='[[from, to], ...]' edits the shaders first (a term switched off)
+const spot = async (page, [x, z, w], yaw, pitch) => {
+  await page.evaluate(({ x, z, w, yaw, pitch }) => {
+    const g = window.lost.game;
+    g.place(0);
+    g.cam.pos[0] = x; g.cam.pos[2] = z; g.cam.pos[3] = w;
+    g.cam.yaw(yaw); g.cam.look(pitch);
+    if (g.trail) g.wl = w;
+  }, { x, z, w, yaw, pitch });
+  await run(page, { n: 40 });
+};
+const probed = async (w, h, query, probe) => {
+  const page = await browser.newPage({ viewport: { width: w, height: h } });
+  page.on('pageerror', (e) => { console.error('page error:', e.message); process.exitCode = 1; });
+  page.on('console', (m) => { if (m.type() === 'error') console.error('console:', m.text()); });
+  if (probe.length) await page.addInitScript((a) => {
+    const P = WebGL2RenderingContext.prototype, src = P.shaderSource;
+    P.shaderSource = function (sh, s) { for (const [f, t] of a) s = s.split(f).join(t); return src.call(this, sh, s); };
+  }, probe);
+  await page.goto(base + query);
+  await page.waitForFunction(() => window.lost?.renderer.ready() && window.lost.renderer.ghosts.ready(), null, { timeout: 60000 });
+  await page.addStyleTag({ content: '#foot, #say { visibility: hidden }' });
+  await run(page, { set: { did: true } });
+  return page;
+};
+if (mode === 'pspot') {
+  const [, , , , name, at, yaw = '0', pitch = '0', width = '1920', sc = '0.75'] = process.argv;
+  const w = Number(width), page = await probed(w, Math.round(w * 9 / 16), `?paint&manual&scale=${sc}`, JSON.parse(process.env.PROBE ?? '[]'));
+  await spot(page, at.split(',').map(Number), Number(yaw), Number(pitch));
+  await page.screenshot({ path: join(out, `${name}.png`) });
+}
+
+if (mode === 'partifacts') {
+  // T1818: the leaning wall's room at 1920 wide, one crop per artifact class, each scored on the painted pixels' grey (lum): `lone` the share of pixels
+  // off all four neighbours that agree among themselves (dots, speckle, dotted arcs), `hair` of pixels darker than both neighbours across a 1 px line,
+  // `grid` the grey's amplitude on the canvas weave's own screen-fixed pattern (a dither), `slice` of pixels on a horizontal cut. Each fails above its bound. `partifacts <dir>`
+  const SPOTS = { side: [[11.2, 2.2, 0.3], -1.5, -0.2], wall: [[12.4, 3.1, 0.3], 0.15, -0.35], flat: [[13.3, 6.5, 0.3], 1.571, -0.3], candle: [[13.5, 2.1, 0.3], 1.25, -0.5] };
+  const CLASSES = [['crescents', 'side', [600, 120, 450, 330], 'hair', 0.02], ['arcs', 'wall', [200, 150, 1500, 800], 'lone', 0.0005],
+    ['joints', 'flat', [800, 0, 700, 500], 'hair', 0.002], ['checker', 'flat', [800, 0, 700, 500], 'grid', 1],
+    ['streaks', 'flat', [0, 860, 560, 200], 'hair', 0.002], ['wave', 'side', [540, 620, 300, 200], 'lone', 0.001],
+    ['sand', 'candle', [1150, 380, 250, 200], 'lone', 0.0002]];
+  const page = await probed(1920, 1080, '?paint&manual&scale=0.75', []);
+  for (const [name, at, yaw, pitch] of Object.entries(SPOTS).map(([k, v]) => [k, ...v])) {
+    await spot(page, at, yaw, pitch);
+    await page.screenshot({ path: join(out, `${name}.png`) });
+    const got = await page.evaluate((cl) => {
+      const gl = document.getElementById('view').getContext('webgl2');
+      const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h);
+      window.lost.frame(0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+      const L = (x, y) => { const i = 4 * ((h - 1 - y) * w + x); return 0.3 * a[i] + 0.5 * a[i + 1] + 0.2 * a[i + 2]; };
+      return cl.map(([, , [x0, y0, cw, ch], m]) => {
+        let s = 0, n = 0;
+        for (let y = y0 + 2; y < y0 + ch - 2; y++) for (let x = x0 + 2; x < x0 + cw - 2; x++) {
+          const c = L(x, y), l = L(x - 1, y), r = L(x + 1, y), u = L(x, y - 1), d = L(x, y + 1);
+          n++;
+          if (m === 'lone') { const nb = [l, r, u, d]; s += Math.max(...nb) - Math.min(...nb) < 6 && Math.abs(c - (l + r + u + d) / 4) > 14 ? 1 : 0; }
+          else if (m === 'hair') s += (l - c > 12 && r - c > 12 && Math.abs(l - r) < 8) || (u - c > 12 && d - c > 12 && Math.abs(u - d) < 8) ? 1 : 0;
+          else if (m === 'grid') s += 4 * c * Math.sin((x + 0.5) * 2.1) * Math.sin((h - y - 0.5) * 2.1);
+          else s += Math.abs(c - u) > 12 && Math.abs(c - l) < 4 && Math.abs(c - r) < 4 ? 1 : 0;
+        }
+        return Math.abs(s / n);
+      });
+    }, CLASSES.filter((c) => c[1] === name));
+    CLASSES.filter((c) => c[1] === name).forEach(([cls, , , m, bound], k) => {
+      console.log(`${cls}: ${m} ${got[k].toFixed(4)} (bound ${bound}) ${got[k] <= bound ? 'ok' : 'FAIL'}`);
+      if (!(got[k] <= bound)) process.exitCode = 1;
+    });
+  }
+}
+
+if (mode === 'pwallvideo') {
+  // T1818: close along the leaning wall room's long wall with its shelves and candles, at a third of play speed, one slow slide and back; frames in <dir>
+  const page = await probed(1366, 768, '?paint&manual&scale=0.75', []);
+  await spot(page, [11.2, 0.9, 0.3], -1.5, -0.2);
+  let n = 0;
+  const rec = async (frames, o = {}) => {
+    for (let i = 0; i < frames; i++) {
+      await run(page, { ...o, n: 1 });
+      await page.screenshot({ path: join(out, `f${String(n++).padStart(5, '0')}.jpg`), quality: 92 });
+    }
+  };
+  await rec(15);
+  await rec(240, { keys: ['KeyA'], dt: 1 / 90 });
+  await rec(15);
+  await rec(66, { keys: ['KeyE'], dt: 1 / 90 });
+  await rec(30);
+  await rec(66, { keys: ['KeyQ'], dt: 1 / 90 });
+  await rec(15);
+  await rec(150, { keys: ['KeyD'], dt: 1 / 90 });
+  await rec(15);
+  console.log('frames', n, 'seconds', (n / 30).toFixed(1));
+}
+
 if (mode === 'pcrop') {
   // `pcrop <dir> <view> [t]`: one view of the painting as the page plays it (1366x768, scale 0.75)
   const page = await open(1366, 768, `?paint&t=${process.argv[5] ?? 1}&manual&scale=0.75`);

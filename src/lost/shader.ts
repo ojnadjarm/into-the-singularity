@@ -321,7 +321,7 @@ vec3 tide(S s, vec2 fc){
       col *= 1. - .45 * s.grout;
       col += ${P ? '.04' : 's.grout'} * (ana * s.ca + kata * s.ck) * .3 * smoothstep(8., 3., s.t);
     } else {
-      float alb = mix(${P ? '.66 + .16 * s.tone' : '.55 + .4 * s.tone'}, .1, s.gl) * (1. - .5 * s.joint) * (1. - .65 * s.rec);
+      float alb = mix(${P ? '.66 + .16 * s.tone' : '.55 + .4 * s.tone'}, .1, s.gl)${P ? '' : ' * (1. - .5 * s.joint)'} * (1. - .65 * s.rec);
       float v = 1.5 * s.cold * alb + s.gl * (pow(s.fac, 6.) * .5 + .1 * s.fe) * (.1 + s.cold) + .15 * s.tr * s.cold;
       v = pow(clamp(v * mix(.3, 1., s.ao), 0., 1.), .6);
       col = ramp(steps(v + (d.x - .5) * .16, 6.), TK, TP, TV, TB, TW) * (.88 + .24 * d.z);
@@ -393,7 +393,9 @@ void main(){
     if (t >= tC) { t = tC; s.kind = 2; break; }
     if (t > 30. || (p.y > 14. && rd.y > 0.)) { t = 30.; break; }
   }
-  // its silhouette: how near the ray came to each bone it passed, where it passed the bone's axis
+${P ? `  // two more steps onto the surface: a depth left ragged by the march (in rings about a flame) sends the strokes' colour astray
+  if (s.kind == 1) { t += seen(ro + rd * t); t += seen(ro + rd * t); }
+` : ''}  // its silhouette: how near the ray came to each bone it passed, where it passed the bone's axis
   if (s.kind != 2) for (int k = 0; k < uN; k++) if (((k < 32 ? gLo >> k : gHi >> (k - 32)) & 1u) != 0u) {
     vec4 ba = uBe[k] / dot(uBe[k], uBe[k]), w0 = ro - uBa[k];
     float l2 = dot(ba, ba), b = dot(rd, ba), d0 = dot(rd, w0), tc = clamp(b * (dot(ba, w0) - d0 * b) / max(l2 - b * b, 1e-4 * l2) - d0, .02, t);

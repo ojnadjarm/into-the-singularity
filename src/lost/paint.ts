@@ -53,9 +53,11 @@ export function anchorOf(p: V4, n: V4): [number, number, number] {
   if (ny > 0.5) return y < 0.02 ? [z, x, FLOOR] : [...rot(x, z, 0.5), TOP];
   if (ny < -0.5) return [z, x, VAULT];
   const l = Math.hypot(n[0], n[2]);
-  const ex = n[0] / l, ez = n[2] / l, h = x * ez - z * ex;
-  if (Math.abs(n[3]) > 0.2) return [...rot(h, y, -LEAN), LEANT];
-  return [...rot(h, y, LEAN), WALL + Math.floor(ex * 1.9 + 2.5) + 5 * Math.floor(ez * 1.9 + 2.5)];
+  const ex = n[0] / l, ez = n[2] / l;
+  if (Math.abs(n[3]) > 0.2) return [...rot(x * ez - z * ex, y, -LEAN), LEANT];
+  // across a wall along its heading's bin, not its exact heading: on a round shaft or candle the exact one swings with every pixel
+  const bx = Math.floor(ex * 1.9 + 2.5), bz = Math.floor(ez * 1.9 + 2.5), bl = Math.hypot(bx - 2, bz - 2);
+  return [...rot((x * (bz - 2) - z * (bx - 2)) / bl, y, LEAN), WALL + bx + 5 * bz];
 }
 
 const g = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
@@ -73,9 +75,9 @@ ${ROUND.map(([x, z, w, r, top, id]) => `    d = vec3(p.x - ${g(x)}, p.z - ${g(z)
   if (ny > .5) return p.y < .02 ? vec4(p.z, p.x, ${g(FLOOR)}, 1.) : vec4(rot2(p.xz, .5), ${g(TOP)}, 1.);
   if (ny < -.5) return vec4(p.z, p.x, ${g(VAULT)}, 1.);
   vec2 e = normalize(n.xz);
-  float h = p.x * e.y - p.z * e.x;
-  if (abs(n.w) > .2) return vec4(rot2(vec2(h, p.y), ${g(-LEAN)}), ${g(LEANT)}, 1.);
-  return vec4(rot2(vec2(h, p.y), ${g(LEAN)}), ${g(WALL)} + floor(e.x * 1.9 + 2.5) + 5. * floor(e.y * 1.9 + 2.5), 1.);
+  if (abs(n.w) > .2) return vec4(rot2(vec2(p.x * e.y - p.z * e.x, p.y), ${g(-LEAN)}), ${g(LEANT)}, 1.);
+  vec2 b = floor(e * 1.9 + 2.5), eb = normalize(b - 2.);
+  return vec4(rot2(vec2(p.x * eb.y - p.z * eb.x, p.y), ${g(LEAN)}), ${g(WALL)} + b.x + 5. * b.y, 1.);
 }
 `;
 
@@ -180,7 +182,7 @@ float noise(vec2 p){
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
 }
 
-// this pixel's surface: anchor, depth, id; canvas pixels per unit of anchor, inverted
+// this pixel's surface: anchor, depth, id; canvas pixels per unit of anchor, inverted, and 0 where it does not hold (its 2 x 2 pixels not all on one smooth piece)
 vec4 gA;
 mat2 gJi;
 // the height of the paint so far
@@ -250,17 +252,21 @@ void main(){
   ivec2 ic = ivec2(floor(gp));
   vec4 a0 = texelFetch(uG1, ic, 0), a1 = texelFetch(uG1, ic + ivec2(1, 0), 0), a2 = texelFetch(uG1, ic + ivec2(0, 1), 0), a3 = texelFetch(uG1, ic + 1, 0);
   gA = texelFetch(uG1, ivec2(fc / uRes * uGRes), 0);
-  if (a0.w == a1.w && a0.w == a2.w && a0.w == a3.w && max(max(a0.z, a1.z), max(a2.z, a3.z)) - min(min(a0.z, a1.z), min(a2.z, a3.z)) < .08 * a0.z)
+  float sm = 0.;
+  if (a0.w == a1.w && a0.w == a2.w && a0.w == a3.w && max(max(a0.z, a1.z), max(a2.z, a3.z)) - min(min(a0.z, a1.z), min(a2.z, a3.z)) < .08 * a0.z) {
     gA = vec4(mix(mix(a0.xyz, a1.xyz, gf.x), mix(a2.xyz, a3.xyz, gf.x), gf.y), a0.w);
+    sm = 1.;
+  }
   vec2 dx = dFdx(gA.xy), dy = dFdy(gA.xy);
   float det = dx.x * dy.y - dx.y * dy.x;
-  gJi = abs(det) > 1e-12 ? mat2(dy.y, -dx.y, -dy.x, dx.x) / det : mat2(0.);
+  // a stroke's centre is found through these: across an edge they point anywhere, and its colour would be read from anywhere (a speckle)
+  gJi = abs(det) > 1e-12 && sm * (1. - fwidth(sm)) > .5 ? mat2(dy.y, -dx.y, -dy.x, dx.x) / det : mat2(0.);
   // linen, and a warm ground under everything
   float weave = sin(fc.x * 2.1) * sin(fc.y * 2.1), tooth = hash(fc);
   vec3 ground = GROUND * (.9 + .16 * weave + .1 * tooth);
   vec2 own = state(g0, g2);
-  // the lay-in: thin paint that leaves the weave's hollows to the ground
-  vec3 col = mix(ground, g0.rgb, (1. - own.x) * (1. - own.x) * (.8 + .12 * weave));
+  // the lay-in: thin paint over the ground (the weave only on bare canvas: under paint its regular grid of the screen's pixels reads as a dither)
+  vec3 col = mix(ground, g0.rgb, (1. - own.x) * (1. - own.x) * .86);
   gH = 0.;
   // three sizes of stroke, sized to the distance: as he nears, the broad ones stay and finer ones are laid over them
   // a size keeps its seed and weight across a level's border (a sphere about his eye), so no circle is drawn there
@@ -305,10 +311,10 @@ void main(){
   // the lamp's flame: a few thick strokes about it
   vec4 h = ring(fc, uLight, g2.x, 0, TO * .8, TW * 1.1, .02 * uRes.y);
   col = mix(col, h.rgb, h.a);
-  // raking light on the paint's relief, the weave through the thin of it
+  // raking light on the paint's relief
   float rel = clamp(dot(vec2(dFdx(gH), dFdy(gH)), vec2(-.6, .8)) * .5, -1., 1.);
   col *= 1. + .3 * rel;
   col += TW * .035 * max(rel, 0.);
-  col = col * (.96 + .06 * weave) + (tooth - .5) * .02;
+  col += (tooth - .5) * .02;
   o = vec4(mix(col * (1. - uFade), EXIT, clamp(uOut * .5, 0., 1.)), 1.);
 }`;
