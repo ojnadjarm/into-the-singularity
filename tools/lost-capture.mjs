@@ -175,6 +175,80 @@ if (mode === 'pstill') {
   }
 }
 
+if (mode === 'pdisc') {
+  // T1814: the far wall of the first room at two distances. Each frame drawn twice, as painted and with each pixel's stroke level (floor and fraction of
+  // log2 depth) and surface; the colour step across a level's border (a sphere about his eye, a circle on a flat wall) over the step between neighbours
+  // beside the border on one level. A hard disc reads well above 1; fails above 1.25. `pdisc <dir> [prefix]`: <dir>/<prefix>-far.png, -near.png
+  const LEVEL = 'o = vec4(mix(col * (1. - uFade), EXIT, clamp(uOut * .5, 0., 1.)), 1.);';
+  const pages = [await open(1366, 768, '?paint&manual&scale=0.75'), await browser.newPage({ viewport: { width: 1366, height: 768 } })];
+  await pages[1].addInitScript((a) => {
+    const P = WebGL2RenderingContext.prototype, src = P.shaderSource;
+    P.shaderSource = function (sh, s) { return src.call(this, sh, s.replace(a, 'o = vec4(fract(l), (floor(l) + 8.) / 16., fract(gA.w / 64.), 1.);')); };
+  }, LEVEL);
+  await pages[1].goto(base + '?paint&manual&scale=0.75');
+  await pages[1].waitForFunction(() => window.lost?.renderer.ready() && window.lost.renderer.ghosts.ready(), null, { timeout: 60000 });
+  const grab = (page) => page.evaluate(() => {
+    const L = window.lost, gl = document.getElementById('view').getContext('webgl2');
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h);
+    L.frame(0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+    return [w, h, Array.from(a)];
+  });
+  let worst = 0;
+  for (const [name, z] of [['far', 1.2], ['near', 2.75]]) {
+    const got = [];
+    for (const page of pages) {
+      await page.addStyleTag({ content: '#foot, #say { visibility: hidden }' });
+      await run(page, { set: { room: 0, did: true }, n: 2 });
+      await run(page, { n: 33, keys: ['KeyE'] });
+      await run(page, { n: 40 });
+      await run(page, { set: { pos: [12, z, 1.62] }, n: 40 });
+      got.push(await grab(page));
+    }
+    await pages[0].screenshot({ path: join(out, `${process.argv[4] ?? 'before'}-${name}.png`) });
+    const [[w, h, a], [, , b]] = got;
+    let seam = 0, ns = 0, flat = 0, nf = 0;
+    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) for (const j of [4 * (y * w + x + 1), 4 * ((y + 1) * w + x)]) {
+      const i = 4 * (y * w + x);
+      if (b[i + 2] !== b[j + 2] || b[i] === 0 && b[i + 1] === 0) continue;
+      const d = Math.abs(a[i] - a[j]) + Math.abs(a[i + 1] - a[j + 1]) + Math.abs(a[i + 2] - a[j + 2]);
+      // one surface without a step in depth: on one level, or across a border
+      const li = Math.round(b[i + 1] * 16 / 255), lj = Math.round(b[j + 1] * 16 / 255);
+      if (Math.abs(lj + b[j] / 255 - li - b[i] / 255) > 0.08) continue;
+      if (li !== lj) { seam += d; ns++; } else if (Math.abs(b[i] / 255 - 0.5) > 0.4) { flat += d; nf++; }
+    }
+    const r = ns > 200 ? (seam / ns) / (flat / nf) : NaN;
+    console.log(`${name}: step across a level's border ${(seam / ns).toFixed(1)} over ${(flat / nf).toFixed(1)} on one level = ${r.toFixed(2)} (${ns} border pairs)`);
+    worst = Math.max(worst, Number.isNaN(r) ? 9 : r);
+  }
+  if (!(worst <= 1.25)) process.exitCode = 1;
+}
+
+if (mode === 'pdiscvideo') {
+  // T1814: the same spot as `pdisc`, walking toward the far wall and away at a third of play speed, twice, then one slide back; frames in <dir>
+  const page = await open(1366, 768, '?paint&manual&scale=0.75');
+  await page.addStyleTag({ content: '#foot, #say { visibility: hidden }' });
+  await run(page, { set: { room: 0, did: true }, n: 2 });
+  await run(page, { n: 33, keys: ['KeyE'] });
+  await run(page, { set: { pos: [12, 1.2, 1.62] }, n: 40 });
+  let n = 0;
+  const rec = async (frames, o = {}) => {
+    for (let i = 0; i < frames; i++) {
+      await run(page, { ...o, n: 1 });
+      await page.screenshot({ path: join(out, `f${String(n++).padStart(5, '0')}.jpg`), quality: 92 });
+    }
+  };
+  for (let k = 0; k < 2; k++) {
+    await rec(15);
+    await rec(66, { keys: ['KeyW'], dt: 1 / 90 });
+    await rec(15);
+    await rec(66, { keys: ['KeyS'], dt: 1 / 90 });
+  }
+  await rec(15);
+  await rec(33, { keys: ['KeyQ'] });
+  await rec(45);
+  console.log('frames', n, 'seconds', (n / 30).toFixed(1));
+}
+
 if (mode === 'pcrop') {
   // `pcrop <dir> <view> [t]`: one view of the painting as the page plays it (1366x768, scale 0.75)
   const page = await open(1366, 768, `?paint&t=${process.argv[5] ?? 1}&manual&scale=0.75`);

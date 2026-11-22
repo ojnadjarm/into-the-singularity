@@ -195,8 +195,8 @@ vec2 state(vec4 c0, vec4 c2){
   return vec2(uMode == 0 ? young : uMode == 2 ? .85 * young : 0., young * young);
 }
 
-// one layer of strokes W wide on this surface: rgb the paint, a its cover
-vec4 strokes(vec2 fc, float W, float seed, float late){
+// one layer of strokes W wide on this surface, laid at weight a: rgb the paint, a its cover
+vec4 strokes(vec2 fc, float W, float seed, float late, float a){
   vec2 q = gA.xy + W * .7 * (vec2(noise(gA.xy / W * .4 + seed), noise(gA.xy / W * .4 + seed + 31.)) - .5);
   vec2 cell = W * vec2(1., LEN), g = q / cell;
   float lane = floor(g.x), shift = hash(vec2(lane, seed));
@@ -207,7 +207,7 @@ vec4 strokes(vec2 fc, float W, float seed, float late){
   float br = noise(vec2(g.x * 9., id.y * 3.1 + seed)), x = abs(f.x - .5) * 2.;
   float body = 1. - smoothstep(.78 + .16 * br, 1., x + .1 * h2);
   float head = smoothstep(0., .05 + .08 * br, f.y), tail = 1. - smoothstep(.55 + .3 * h3, 1.02, f.y + .5 * br * f.y * f.y);
-  float cov = body * head * tail;
+  float cov = body * head * tail * a;
   // one colour a stroke: the view at its centre, when its centre lies on this surface
   vec2 c = (id + .5 - vec2(0., shift)) * cell, off = gJi * (c - q);
   off *= min(1., .12 * uRes.y / (length(off) + 1e-3));
@@ -263,13 +263,14 @@ void main(){
   vec3 col = mix(ground, g0.rgb, (1. - own.x) * (1. - own.x) * (.8 + .12 * weave));
   gH = 0.;
   // three sizes of stroke, sized to the distance: as he nears, the broad ones stay and finer ones are laid over them
-  float l = log2(gA.z * PX * 1.54), K = exp2(floor(l)), F = fract(l);
-  vec4 s = strokes(fc, 2. * K, 1., 0.);
-  col = mix(col, s.rgb, s.a * smoothstep(0., .5, F));
-  s = strokes(fc, K, 2., .5);
+  // a size keeps its seed and weight across a level's border (a sphere about his eye), so no circle is drawn there
+  float l = log2(gA.z * PX * 1.54), m = floor(l), K = exp2(m), F = fract(l);
+  vec4 s = strokes(fc, 2. * K, m + 1., 0., smoothstep(0., .5, F));
   col = mix(col, s.rgb, s.a);
-  s = strokes(fc, .5 * K, 3., 1.);
-  col = mix(col, s.rgb, s.a * (1. - smoothstep(.5, 1., F)) * .9);
+  s = strokes(fc, K, m, .5, 1.);
+  col = mix(col, s.rgb, s.a);
+  s = strokes(fc, .5 * K, m - 1., 1., 1. - smoothstep(.5, 1., F));
+  col = mix(col, s.rgb, s.a);
   float bare = own.x;
   if (g2.z >= 0. && uLag > 0.) {
     float young = (1. - g2.z) * smoothstep(0., .04, uLag);
