@@ -230,7 +230,11 @@ The strokes belong to the 4D surfaces, so a slide (Q/E) drags and repaints them;
   in the gaps. Between them a stroke table (T1820): one view texel in `STRIDE` each way writes its colour, for each of the
   three sizes, to its stroke's slot in a `TABLE`-square hash, depth-tested so the texel nearest the stroke's centre wins;
   the stroke pass reads that one colour per stroke, so a stroke whose centre hides behind a shelf lip is not sliced into
-  scan lines (it keeps the old per-pixel pick where the slot is empty or the winner lies off this surface). Lamp and guide are paint: lighter, thicker pigment, a ring of strokes round the flame. The ghost slices
+  scan lines (it keeps the old per-pixel pick where the slot is empty or the winner lies off this surface). The colour it
+  reads (T1821) is not the winner's alone but a weighted sum: a second pass (`SUM_VERT`, one texel in `SUM_STRIDE[k]` per
+  size) adds each texel of the stroke on the winner's surface, weighted by nearness to the centre, so as he moves the colour
+  slides with the texels that come and go instead of jumping when the winner changes; bristles under a pixel or two fade
+  to their mean (a wall seen edge on). Lamp and guide are paint: lighter, thicker pigment, a ring of strokes round the flame. The ghost slices
   are drawn under the paint as chalk underdrawing (sanguine ana, pale blue kata).
 - Born and dies: `Trail` keeps the w he stood on `SETTLE` (0.9 s) ago (`uWl`). A point whose surface was not on that
   slice is new: bare ground first, strokes laid broad to fine as its w ages, settled 0.9 s after the slide ends. A
@@ -244,6 +248,8 @@ The strokes belong to the 4D surfaces, so a slide (Q/E) drags and repaints them;
 node tools/lost-capture.mjs ppeek <dir> [views] [t] | pcrop <dir> <view> [t] | pstills <dir> | pshots <dir> | pvideo <dir> | ptrans <dir> | pcompare <dir> | pstill | sfps 0.75 paint
 node tools/lost-capture.mjs pdisc <dir> [prefix] [paint|pilot|slant] | pdiscvideo <dir>   # T1814, T1815: no circle where the stroke or dab size steps (a size keeps its seed and weight)
 node tools/lost-capture.mjs partifacts <dir>   # T1818, T1820: each artifact class against its bound; ledge1..3 count 1-2 px slices under three shelf lips (`band`)
+node tools/lost-capture.mjs pflicker <dir> [walk,turn,slide]   # T1821: flicker as he walks, turns, slides: % of pixels a frame whose colour no camera move explains (bounds); MASKS=1 marks them
+node tools/lost-capture.mjs pflickervideo <dir> | pbench   # T1821: the evidence path at 60 frames a second; ms a frame at rest and sliding
 node tools/lost-capture.mjs cdisc <dir> [prefix]   # T1817: no dark disc on the cell's far wall (a march step into the rock goes back to where the field crossed 0)
 ```
 

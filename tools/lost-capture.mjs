@@ -1,7 +1,8 @@
-// Headless captures of the pilot (dist/play): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page).
+// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { extname, join } from 'node:path';
 
 const [mode = 'peek', out = 'out'] = process.argv.slice(2);
@@ -9,7 +10,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   try {
-    const file = join('dist/play', path === '/' ? 'index.html' : path);
+    const file = join(process.env.DIST ?? 'dist/play', path === '/' ? 'index.html' : path);
     const body = readFileSync(file);
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
     res.end(body);
@@ -407,6 +408,161 @@ if (mode === 'pwallvideo') {
   await rec(150, { keys: ['KeyD'], dt: 1 / 90 });
   await rec(15);
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
+}
+
+// T1821: flicker in motion. Each frame at 60 a second of game time, every canvas pixel is carried back to the frame before by the known camera move (on
+// the same surface point: same surface, anchor within two of his view's texels, else searched for nearby, else left out); the colour change no motion
+// explains is its distance to the nearest of the 3 x 3 pixels there. Score: the share of carried pixels that change by more than 10 of 255, in %, over
+// the run. `pflicker <dir> [walk,turn,slide]`; PROBE as pspot; MASKS=1 writes <dir>/<motion>-<frame>.png with the flickering pixels in red
+const MOTIONS = {
+  walk: { at: [[11.2, 0.9, 0.3], -1.5, -0.2], go: [[120, { strafe: -1 }]] },
+  turn: { at: [[12.4, 3.1, 0.3], 0.15, -0.35], go: [[120, { yaw: 0.8 / 60 }]] },
+  slide: { at: [[12, 1.2, 0.3], 0, -0.1], go: [[60, { slide: 1 }], [60, { slide: -1 }]] },
+};
+const flickerKit = (page) => page.evaluate(() => {
+  const fl = (window.__fl = { prev: null });
+  const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+  // one game step with this intent, drawn; scored against the frame before when asked; mask: the canvas with the flickering pixels in red
+  fl.step = (intent, dt, score, mask) => {
+    const L = window.lost, g = L.game, R = L.renderer, gl = R.gl, P = R.strokes;
+    g.step({ strafe: 0, fwd: 0, slide: 0, yaw: 0, pitch: 0, turn: false, ...intent }, dt);
+    const fr = g.frame();
+    R.paint(fr);
+    if (!score) { fl.prev = null; return null; }
+    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, vw = P.w, vh = P.h;
+    const c = new Uint8Array(4 * W * H), a = new Float32Array(4 * vw * vh);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, P.fbo);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    gl.readPixels(0, 0, vw, vh, gl.RGBA, gl.FLOAT, a);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    const cur = { c, a, pos: [...fr.pos], r: [...fr.r], u: [...fr.u], f: [...fr.f] }, prev = fl.prev;
+    fl.prev = cur;
+    if (!prev) return null;
+    const m = Math.min(W, H), mv = Math.min(vw, vh), sx = vw / W, sy = vh / H, pa = prev.a, pc = prev.c;
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3];
+    let valid = 0, bad = 0, all = 0;
+    const red = mask ? new Uint8Array(c) : null, d = [0, 0, 0, 0];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      all++;
+      const tx = Math.floor((x + 0.5) * sx), ty = Math.floor((y + 0.5) * sy), ti = 4 * (ty * vw + tx), id = a[ti + 3], t = a[ti + 2];
+      const ux = (2 * x + 1 - W) / m, uy = (2 * y + 1 - H) / m, l = Math.hypot(ux, uy, 1.3);
+      for (let k = 0; k < 4; k++) {
+        const rd = (ux * cur.r[k] + uy * cur.u[k] + 1.3 * cur.f[k]) / l;
+        d[k] = id === 1 ? rd : cur.pos[k] + rd * t - prev.pos[k];
+      }
+      const z = dot(d, prev.f);
+      if (z < 0.02) continue;
+      let px = (dot(d, prev.r) / z * 1.3 * m + W) / 2 - 0.5, py = (dot(d, prev.u) / z * 1.3 * m + H) / 2 - 0.5;
+      let qx = Math.floor((px + 0.5) * sx), qy = Math.floor((py + 0.5) * sy);
+      if (qx < 0 || qy < 0 || qx >= vw || qy >= vh) continue;
+      if (id !== 1) {
+        // the same surface point: else the nearest texel of it within 5 (a face that moves in his slice as he slides)
+        const tol = 2 * t / (0.65 * mv) + 0.005, ax = a[ti], ay = a[ti + 1];
+        const off = (j) => (pa[j + 3] === id ? Math.hypot(pa[j] - ax, pa[j + 1] - ay) : 1e9);
+        let best = off(4 * (qy * vw + qx)), bx = 0, by = 0;
+        if (best > tol) for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+          const X = qx + i, Y = qy + j;
+          if (X < 0 || Y < 0 || X >= vw || Y >= vh) continue;
+          const o = off(4 * (Y * vw + X));
+          if (o < best) { best = o; bx = i; by = j; }
+        }
+        if (best > tol) continue;
+        px += bx / sx; py += by / sy;
+      } else if (pa[4 * (qy * vw + qx) + 3] !== 1) continue;
+      const ix = Math.round(px), iy = Math.round(py);
+      if (ix < 1 || iy < 1 || ix >= W - 1 || iy >= H - 1) continue;
+      valid++;
+      const ci = 4 * (y * W + x);
+      let e = 1e9;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const pj = 4 * ((iy + j) * W + ix + i);
+        e = Math.min(e, Math.abs(c[ci] - pc[pj]) + Math.abs(c[ci + 1] - pc[pj + 1]) + Math.abs(c[ci + 2] - pc[pj + 2]));
+      }
+      if (e > 30) { bad++; if (red) { red[ci] = 255; red[ci + 1] = 0; red[ci + 2] = 0; } }
+    }
+    return { valid, bad, all, W, H, mask: red && b64(red), prev: red && b64(pc), cur: red && b64(c) };
+  };
+});
+const flicker = async (page, name, o = {}) => {
+  const M = MOTIONS[name];
+  await spot(page, ...M.at);
+  await page.evaluate(() => window.__fl.step({}, 1 / 60, true, false));
+  let n = 0, pct = 0, cover = 0;
+  for (const [frames, intent] of M.go) for (let i = 0; i < frames; i++) {
+    const keep = o.masks && i === frames >> 1;
+    const r = await page.evaluate(({ intent, keep }) => window.__fl.step(intent, 1 / 60, true, keep), { intent, keep });
+    n++; pct += (100 * r.bad) / Math.max(1, r.valid); cover += r.valid / r.all;
+    if (r.mask) for (const [k, s] of [['', r.mask], ['-a', r.prev], ['-b', r.cur]]) {
+      const { W, H } = r, px = Buffer.from(s, 'base64'), ppm = Buffer.alloc(3 * W * H);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let j = 0; j < 3; j++) ppm[3 * (y * W + x) + j] = px[4 * ((H - 1 - y) * W + x) + j];
+      const f = join(out, `${name}-${n}${k}`);
+      writeFileSync(f + '.ppm', Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), ppm]));
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', f + '.ppm', f + '.png']);
+      unlinkSync(f + '.ppm');
+    }
+  }
+  return { score: pct / n, cover: (100 * cover) / n };
+};
+if (mode === 'pbench') {
+  // T1821: the painting's ms a frame, no vsync, 1366x768 at scale 0.75: at rest and sliding back and forth (ghosts and new paint on), at the sfps spots
+  const page = await open(1366, 768, '?paint&manual&scale=0.75');
+  for (const [name, room] of [['wall', 0], ['ring', 1], ['lamp', 2]]) {
+    console.log(name, await page.evaluate((room) => {
+      const L = window.lost, g = L.game, gl = L.renderer.gl, px = new Uint8Array(4);
+      g.place(room); g.cam.pos[3] = [0.9, 1.6, 1.4][room]; g.wl = g.cam.pos[3];
+      const ms = (slide) => {
+        let best = 1e9;
+        for (let b = 0; b < 6; b++) {
+          const t = performance.now();
+          for (let i = 0; i < 10; i++) {
+            g.step({ strafe: 0, fwd: 0, slide: slide * (b % 2 ? 1 : -1), yaw: 0, pitch: 0, turn: false }, slide ? 1 / 60 : 0);
+            L.renderer.paint(g.frame()); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          }
+          best = Math.min(best, (performance.now() - t) / 10);
+        }
+        return best.toFixed(1);
+      };
+      return `rest ${ms(0)} ms, sliding ${ms(1)} ms`;
+    }, room));
+  }
+}
+
+if (mode === 'pflicker') {
+  // fails above a third of the scores before T1821 (walk 1.909, turn 2.044, slide 0.587)
+  const BOUND = { walk: 0.636, turn: 0.681, slide: 0.196 };
+  const page = await probed(1366, 768, '?paint&manual&scale=0.75', JSON.parse(process.env.PROBE ?? '[]'));
+  await flickerKit(page);
+  for (const name of (process.argv[4] ?? 'walk,turn,slide').split(',')) {
+    const r = await flicker(page, name, { masks: !!process.env.MASKS });
+    const ok = r.score <= BOUND[name];
+    console.log(`${name}: flicker ${r.score.toFixed(3)} % of carried pixels a frame (${r.cover.toFixed(0)} % of the canvas carried; bound ${BOUND[name]}) ${ok ? 'ok' : 'FAIL'}`);
+    if (!ok) process.exitCode = 1;
+  }
+}
+
+if (mode === 'pflickervideo') {
+  // T1821: 60 frames a second of game time in <dir>: along a wall, a turn of the view, toward a wall, a slow slide, a fast slide back (each from its own spot)
+  const page = await probed(1366, 768, '?paint&manual&scale=0.75', []);
+  await flickerKit(page);
+  let n = 0;
+  const rec = async (frames, intent = {}) => {
+    for (let i = 0; i < frames; i++) {
+      await page.evaluate((intent) => window.__fl.step(intent, 1 / 60, false, false), intent);
+      await page.screenshot({ path: join(out, `f${String(n++).padStart(5, '0')}.jpg`), quality: 92 });
+    }
+  };
+  await spot(page, [11.2, 0.9, 0.3], -1.5, -0.2);
+  await rec(30); await rec(240, { strafe: -1 }); await rec(30);
+  await spot(page, [12.4, 3.1, 0.3], 0.15, -0.35);
+  await rec(30); await rec(300, { yaw: 0.5 / 60 }); await rec(30);
+  await spot(page, [12, 1.2, 0.3], 0, -0.1);
+  await rec(30); await rec(150, { fwd: 1 }); await rec(30);
+  await spot(page, [12, 1.2, 0.3], 0, -0.1);
+  await rec(30); await rec(240, { slide: 0.3 }); await rec(60); await rec(72, { slide: -1 }); await rec(78);
+  console.log('frames', n, 'seconds', (n / 60).toFixed(1));
 }
 
 if (mode === 'pcrop') {
