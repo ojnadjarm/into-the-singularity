@@ -384,7 +384,8 @@ void main(){
     vec4 p = ro + rd * t;
     float d = seen(p);
     s.fmin = min(s.fmin, gFl);
-    if (d < .001 + .0012 * t) { s.kind = 1; break; }
+    // a step that went into the rock (the far wall on a rib's z doubles a shaft's field there) goes back to where the field crossed 0
+    if (d < .001 + .0012 * t) { s.kind = 1; if (d < 0.) t = mix(lastT, t, last / (last - d)); break; }
     // a silhouette: the ray came near something and left it again
     if (d > last && last < .5 * lastT) s.edge = min(s.edge, last / lastT);
     last = d; lastT = t;

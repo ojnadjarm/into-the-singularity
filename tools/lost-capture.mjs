@@ -230,6 +230,59 @@ if (mode === 'pdisc') {
   if (!(worst <= 1.25)) process.exitCode = 1;
 }
 
+if (mode === 'cdisc') {
+  // T1817: the cell's far wall (z 5) at two distances, his look level at its middle. Its grey by ring about the middle of the view in 24 sectors; at each
+  // ring the step to the next one, the median over the sectors: a circle steps at one ring all round, strokes and ledges do not. Largest over the mean
+  // step of one sector at one ring; fails above 1.5. `cdisc <dir> [prefix]`: <dir>/<prefix>-far.png, -near.png
+  const q = '?manual&scale=0.75';
+  const pages = [await open(1366, 768, q), await browser.newPage({ viewport: { width: 1366, height: 768 } })];
+  await pages[1].addInitScript((a) => {
+    const P = WebGL2RenderingContext.prototype, src = P.shaderSource;
+    P.shaderSource = function (sh, s) { return src.call(this, sh, s.replace(a, 'o = vec4(s.kind == 1 && n.z < -.9 && p.z > 4.7 ? 1. : 0., 0., 0., 1.);')); };
+  }, 'o = vec4(col, 1.);');
+  await pages[1].goto(base + q);
+  await pages[1].waitForFunction(() => window.lost?.renderer.ready(), null, { timeout: 60000 });
+  const grab = (page) => page.evaluate(() => {
+    const L = window.lost, gl = document.getElementById('view').getContext('webgl2');
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h);
+    L.frame(0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+    return [w, h, Array.from(a)];
+  });
+  let worst = 0;
+  for (const [name, z] of [['far', 2.4], ['near', 3.5]]) {
+    const got = [];
+    for (const page of pages) {
+      await page.addStyleTag({ content: '#foot, #say { visibility: hidden }' });
+      await run(page, { set: { room: 0, did: true }, n: 2 });
+      await run(page, { set: { pos: [0, z, 0.5] }, n: 40 });
+      got.push(await grab(page));
+    }
+    await pages[0].screenshot({ path: join(out, `${process.argv[4] ?? 'before'}-${name}.png`) });
+    const [[w, h, a], [, , b]] = got, B = 3, NS = 24, sum = [], cnt = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = 4 * (y * w + x), dx = x + 0.5 - w / 2, dy = y + 0.5 - h / 2;
+      if (b[i] < 128) continue;
+      const c = Math.floor(Math.hypot(dx, dy) / B) * NS + Math.floor((Math.atan2(dy, dx) / Math.PI + 1) / 2 * NS) % NS;
+      sum[c] = (sum[c] ?? 0) + a[i] + a[i + 1] + a[i + 2]; cnt[c] = (cnt[c] ?? 0) + 1;
+    }
+    const m = (k, j) => (cnt[k * NS + j] > 40 ? sum[k * NS + j] / cnt[k * NS + j] : NaN);
+    let top = [0, 0], all = 0, na = 0;
+    for (let k = 1; k * NS < sum.length; k++) {
+      const st = [];
+      for (let j = 0; j < NS; j++) { const d = m(k + 1, j) - m(k - 1, j); if (!Number.isNaN(d)) st.push(d); }
+      if (st.length < NS / 2) continue;
+      st.sort((x, y) => x - y);
+      const med = Math.abs(st[st.length >> 1]);
+      for (const d of st) { all += Math.abs(d); na++; }
+      if (med > top[0]) top = [med, k * B];
+    }
+    const r = top[0] / (all / na);
+    console.log(`${name}: median step all round ${top[0].toFixed(1)} at ${top[1]} px over the mean step ${(all / na).toFixed(1)} = ${r.toFixed(2)}`);
+    worst = Math.max(worst, r);
+  }
+  if (!(worst <= 1.5)) process.exitCode = 1;
+}
+
 if (mode === 'pdiscvideo') {
   // T1814: the same spot as `pdisc`, walking toward the far wall and away at a third of play speed, twice, then one slide back; frames in <dir>
   const page = await open(1366, 768, '?paint&manual&scale=0.75');

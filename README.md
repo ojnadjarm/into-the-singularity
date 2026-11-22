@@ -240,6 +240,7 @@ The strokes belong to the 4D surfaces, so a slide (Q/E) drags and repaints them;
 ```bash
 node tools/lost-capture.mjs ppeek <dir> [views] [t] | pcrop <dir> <view> [t] | pstills <dir> | pshots <dir> | pvideo <dir> | ptrans <dir> | pcompare <dir> | pstill | sfps 0.75 paint
 node tools/lost-capture.mjs pdisc <dir> [prefix] [paint|pilot|slant] | pdiscvideo <dir>   # T1814, T1815: no circle where the stroke or dab size steps (a size keeps its seed and weight)
+node tools/lost-capture.mjs cdisc <dir> [prefix]   # T1817: no dark disc on the cell's far wall (a march step into the rock goes back to where the field crossed 0)
 ```
 
 ## Run
