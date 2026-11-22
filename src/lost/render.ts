@@ -7,6 +7,7 @@ import { LAMPS } from './level.ts';
 import { HEAD, HEART, sideOf } from './creature.ts';
 import { STEPS, GHOST_FAR, ghostBones } from './ghost.ts';
 import type { Frame } from './game.ts';
+import { PAINT_FRAG, PAINT_UNIFORMS, lightsOn, type PaintFrame } from './paint.ts';
 
 /** A gas jet lights nothing beyond this 4D distance. */
 const FAR = 11;
@@ -127,25 +128,120 @@ class GhostPass {
   }
 }
 
+/** The stroke pass (T1808): his view drawn into three textures (colour, anchors, slide state), then painted onto the canvas from them. */
+class PaintPass {
+  private prog: WebGLProgram | null = null;
+  private loc: Record<string, WebGLUniformLocation | null> = {};
+  private fbo: WebGLFramebuffer;
+  private tex: WebGLTexture[];
+  private linked = false;
+  private w = 0;
+  private h = 0;
+  private gl: WebGL2RenderingContext;
+
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    gl.getExtension('EXT_color_buffer_float');
+    this.fbo = gl.createFramebuffer()!;
+    this.tex = [0, 1, 2].map(() => gl.createTexture()!);
+  }
+
+  ready(): boolean {
+    if (this.linked) return true;
+    const { gl } = this, par = gl.getExtension('KHR_parallel_shader_compile');
+    if (!this.prog) {
+      const prog = this.prog = gl.createProgram()!;
+      for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, PAINT_FRAG]] as const) {
+        const sh = gl.createShader(type)!;
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        gl.attachShader(prog, sh);
+      }
+      gl.linkProgram(prog);
+      return false;
+    }
+    if (par && !gl.getProgramParameter(this.prog, par.COMPLETION_STATUS_KHR)) return false;
+    if (!gl.getProgramParameter(this.prog, gl.LINK_STATUS)) throw new Error('paint: ' + gl.getProgramInfoLog(this.prog));
+    for (const k of PAINT_UNIFORMS) this.loc[k] = gl.getUniformLocation(this.prog, k);
+    this.linked = true;
+    return true;
+  }
+
+  /** His view goes to the three textures, w x h; the canvas is cw x ch. */
+  begin(w: number, h: number): void {
+    const { gl } = this;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    if (w !== this.w || h !== this.h) {
+      this.w = w; this.h = h;
+      this.tex.forEach((t, i) => {
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        // anchors are world coordinates: full floats, never filtered
+        gl.texImage2D(gl.TEXTURE_2D, 0, i === 1 ? gl.RGBA32F : gl.RGBA16F, w, h, 0, gl.RGBA, i === 1 ? gl.FLOAT : gl.HALF_FLOAT, null);
+        const f = i === 1 ? gl.NEAREST : gl.LINEAR;
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+      });
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    }
+    gl.viewport(0, 0, w, h);
+  }
+
+  /** The canvas from the textures; the ghost slices' depths, strength k, as underdrawing. */
+  end(fr: PaintFrame, ghost: GhostPass, k: number[], w: number, h: number): void {
+    const { gl, loc } = this;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.prog);
+    [...this.tex, ghost.tex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(loc.uG0, 0); gl.uniform1i(loc.uG1, 1); gl.uniform1i(loc.uG2, 2); gl.uniform1i(loc.uGhost, 3);
+    gl.uniform2f(loc.uRes, w, h);
+    gl.uniform2f(loc.uGRes, this.w, this.h);
+    gl.uniform2f(loc.uGhostPx, 1 / Math.max(ghost.w, 1), 1 / Math.max(ghost.h, 1));
+    gl.uniform4fv(loc.uGhostK, k);
+    gl.uniform3fv(loc.uLight, lightsOn(fr, w, h));
+    gl.uniform1f(loc.uFade, fr.fade);
+    gl.uniform1f(loc.uOut, fr.out);
+    gl.uniform1f(loc.uLag, Math.abs(fr.pos[3] - fr.wl));
+    gl.uniform1f(loc.uW, fr.pos[3]);
+    gl.uniform1f(loc.uWl, fr.wl);
+    gl.uniform1i(loc.uMode, fr.mode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+}
+
 export class LostRenderer extends Renderer {
   private ghosts: GhostPass;
-  /** The pilot's shaders unless a place brings its own. */
-  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG) {
-    super(canvas, fixedScale, frag, UNIFORMS);
+  private strokes: PaintPass | null;
+  /** The pilot's shaders unless a place brings its own; `paint`: the place is drawn for the stroke pass. */
+  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG, paint = false) {
+    super(canvas, fixedScale, frag, paint ? [...UNIFORMS, 'uWl'] : UNIFORMS);
     this.ghosts = new GhostPass(this.gl, ghost);
+    this.strokes = paint ? new PaintPass(this.gl) : null;
+  }
+
+  ready(): boolean {
+    const view = super.ready();
+    return (!this.strokes || this.strokes.ready()) && view;
   }
 
   paint(fr: Frame): void {
     if (!this.ready()) return;
     const { gl, loc, canvas } = this, main = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram;
+    // painted: the canvas at its full size for the strokes, his view at the render scale into textures of vw x vh
+    const sc = this.scale;
+    if (this.strokes) this.scale = 1;
     this.resize();
+    this.scale = sc;
+    const vw = this.strokes ? Math.max(2, Math.round(canvas.width * sc)) : canvas.width, vh = this.strokes ? Math.max(2, Math.round(canvas.height * sc)) : canvas.height;
+    if (this.strokes) gl.uniform2f(loc.uRes, vw, vh);
     // the ghosts, eased, per side (ana near, far, kata near, far); their depths first, into their texture, their lines last, over his view
     const e = (x: number): number => (x < 0.002 ? 0 : x * x * (3 - 2 * x)), far = GHOST_FAR ? 0.4 : 0;
     const k = [e(fr.ana), e(fr.ana) * far, e(fr.kata), e(fr.kata) * far], ghosts = this.ghosts.ready() && Math.max(...k) > 0;
     if (ghosts) {
-      this.ghosts.draw(fr, k, canvas.width, canvas.height);
+      this.ghosts.draw(fr, k, vw, vh);
       gl.useProgram(main);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.viewport(0, 0, vw, vh);
     }
     // the jets nearest him in 4D, each fading out with distance so none pops
     const near = LAMPS.map((l) => ({ l, d: len(sub(l, fr.pos)) })).sort((a, b) => a.d - b.d).slice(0, LIT);
@@ -178,6 +274,15 @@ export class LostRenderer extends Renderer {
     gl.uniform4fv(loc.uHeart, fr.joints[HEART]);
     gl.uniform4fv(loc.uGaze, fr.gaze);
     gl.uniform4fv(loc.uSide, sideOf(fr.joints));
+    if (this.strokes) {
+      const pf = fr as PaintFrame;
+      gl.uniform1f(loc.uWl, pf.wl);
+      this.strokes.begin(vw, vh);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      this.strokes.end(pf, this.ghosts, ghosts ? k : [0, 0, 0, 0], canvas.width, canvas.height);
+      gl.useProgram(main);
+      return;
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (ghosts) { this.ghosts.lines(fr, k, canvas.width, canvas.height); gl.useProgram(main); }
   }

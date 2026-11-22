@@ -17,3 +17,8 @@ for (const f of ['index.html', 'style.css', 'fonts']) cpSync(`lost/${f}`, `dist/
 mkdirSync('dist/slant', { recursive: true });
 cpSync('dist/play', 'dist/slant', { recursive: true });
 writeFileSync('dist/slant/index.html', readFileSync('lost/index.html', 'utf8').replace('<html lang="en">', '<html lang="en" data-world="slant">'));
+
+// the living painting (T1808): dist/paint/, the same page marked for it
+mkdirSync('dist/paint', { recursive: true });
+cpSync('dist/play', 'dist/paint', { recursive: true });
+writeFileSync('dist/paint/index.html', readFileSync('lost/index.html', 'utf8').replace('<html lang="en">', '<html lang="en" data-world="paint">'));

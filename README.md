@@ -70,6 +70,7 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
 | `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), the sky, cues, the Tidewater treatment |
 | `src/lost/ghost.ts` | ghost slices (T1805, T1806): the slice 0.6 along w, one thin line per edge; sliding shows the side he moves toward, the held look one each side (in 0.15 s, out over 1 s); `GHOST_ALWAYS`, `GHOST_CREATURE`, `GHOST_FAR` (the slices at 1.2) |
 | `src/lost/slant.ts` | the slant room (T1807): shapes slanted and round in w, their GLSL, `SlantGame`, the bot's path |
+| `src/lost/paint.ts` | the living painting (T1808): 4D stroke anchors (`anchorOf`, GLSL `ANCHOR`), `carry`, `Trail`, `PaintGame`, the stroke pass `PAINT_FRAG`, three transitions `MODES` |
 | `src/lost/render.ts` `score.ts` `main.ts` | the shared `Renderer`, `Synth` and `Sound` with the pilot's shader, sound mapping and page |
 
 Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `LostRenderer.paint(frame)` and
@@ -207,6 +208,37 @@ round in w, so everything in his slice moves, grows or shrinks while he slides.
 
 ```bash
 node tools/lost-capture.mjs speek <dir> [views] | sshots <dir> | svideo <dir> | compare <dir> | sfps [scale]
+```
+
+### The living painting (T1808): one painting, repainted by the slide
+The slant room as one oil painting he stands in (`?paint`, built to `dist/paint/`; Tidewater's pigments, ground and edge).
+The strokes belong to the 4D surfaces, so a slide (Q/E) drags and repaints them; walking only changes the view.
+- Survey: Meier 1996 (Disney) pins stroke particles to the surfaces and draws each as a 2D brush mark, which ends the
+  "shower door" of screen-fixed strokes; image filters (Kuwahara, Kyprianidis' anisotropic one, stroke fields) hold in
+  motion only where a surface flow carries them; the oil-paint skill seeds strokes in each plane's own pixels (Meier), one
+  colour per stroke, relief from paint height. Painted films repaint between frames on the same support: Petrov smears wet
+  paint on glass, Loving Vincent overpaints one canvas, so the old frame stays under the new. A 4D anchor adds what neither
+  has: the stroke keeps its place through a slide, when the slice itself changes, and paint is born or dies only where a
+  surface enters or leaves the slice.
+- Where strokes live: on the 4D surface, in two coordinates of that surface that do not depend on his slice or his eye
+  (`anchor(p, n)` in GLSL, `anchorOf` in TS, one id per surface): pillars and pedestal by meridian arc and height, floor
+  and vault by (z, x), walls by a frame turned `LEAN` so strokes run down the form, the leaning wall by its own in-plane
+  axis (the same value on every w). `carry(p, n, s)` is the same feature on the slice `w + s`.
+- Two passes (`render.ts` `PaintPass`): the view pass (render scale) writes colour, anchor, depth and surface id, light
+  glow and the slide state; the stroke pass (canvas size, `PAINT_FRAG`) lays three sizes of stroke on a grid of the anchor
+  (size by depth octave), each one colour sampled at its centre, with bristle streaks, impasto relief and the warm ground
+  in the gaps. Lamp and guide are paint: lighter, thicker pigment, a ring of strokes round the flame. The ghost slices
+  are drawn under the paint as chalk underdrawing (sanguine ana, pale blue kata).
+- Born and dies: `Trail` keeps the w he stood on `SETTLE` (0.9 s) ago (`uWl`). A point whose surface was not on that
+  slice is new: bare ground first, strokes laid broad to fine as its w ages, settled 0.9 s after the slide ends. A
+  surface that left the slice takes its strokes with it. Three transitions on that same state (keys 1 2 3, `?t=1..3`):
+  Wet Ground (ground then lay-in), Knife Drag (the mover's own strokes dragged over the bared canvas), Echo Strokes (a
+  line where the mover's face stood at each step of w).
+- Still at rest: the stroke pass has no clock, the frame's time is 0, `uWl` equals his w once settled; two frames a
+  second apart are the same pixels (`pstill`). Walking moves the eye, never an anchor.
+
+```bash
+node tools/lost-capture.mjs ppeek <dir> [views] [t] | pcrop <dir> <view> [t] | pstills <dir> | pshots <dir> | pvideo <dir> | ptrans <dir> | pcompare <dir> | pstill | sfps 0.75 paint
 ```
 
 ## Run

@@ -31,6 +31,8 @@ async function open(w, h, query) {
   await page.goto(base + query);
   await page.waitForFunction(() => window.lost?.renderer.ready(), null, { timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
+  // the painting's underdrawing is the ghost pass: wait for it too
+  if (query.includes('paint')) await page.waitForFunction(() => window.lost.renderer.ghosts.ready(), null, { timeout: 60000 });
   return page;
 }
 
@@ -85,6 +87,13 @@ const SVIEWS = {
   shrink: [{ set: { room: 1, pos: [9.7, 4.96, 1.6] }, n: 10, yaw: 1.9 }, { n: 18, keys: ['KeyQ'] }],
   lamp: [{ set: { room: 2, pos: [12, 12.85, 0.9] }, n: 2 }, { n: 12, keys: ['KeyE'] }],
   through: [{ set: { room: 2, pos: [12, 12.85, 0.9] }, n: 2 }, { n: 36, keys: ['KeyE'] }, { n: 30 }],
+  // T1808: mid slide, the wall leaving and coming back, the ring shrinking, the bore walking
+  mid: [{ set: { room: 0 }, n: 30, keys: ['KeyE'] }],
+  mid2: [{ set: { room: 0 }, n: 44, keys: ['KeyE'] }],
+  settle: [{ set: { room: 0 }, n: 44, keys: ['KeyE'] }, { n: 12 }],
+  back: [{ set: { room: 0 }, n: 50, keys: ['KeyE'] }, { n: 40 }, { n: 22, keys: ['KeyQ'] }],
+  ringmid: [{ set: { room: 1, pos: [9.7, 4.96, 1.6] }, n: 10, yaw: 1.9 }, { n: 40 }, { n: 12, keys: ['KeyQ'] }],
+  bore: [{ set: { room: 2, pos: [12, 12.2, 0.9] }, n: 2 }, { n: 20, keys: ['KeyE'] }],
 };
 const sview = async (page, name) => { for (const o of SVIEWS[name]) await run(page, o); };
 
@@ -100,13 +109,13 @@ if (mode === 'peek') {
   }
 }
 
-if (mode === 'shots' || mode === 'sshots') {
-  // `sshots`: the slant room (T1807)
-  const sl = mode === 'sshots';
+if (mode === 'shots' || mode === 'sshots' || mode === 'pshots') {
+  // `sshots`: the slant room (T1807); `pshots`: the living painting (T1808)
+  const sl = mode !== 'shots';
   const sizes = [[400, 860], [768, 1024], [1366, 768], [1920, 1080], [2560, 1440]];
   for (const [i, [w, h]] of sizes.entries()) {
     // one frame of the hall at full size is too much for this GPU: render as the page does when it plays
-    const page = await open(w, h, `?${sl ? 'slant&' : ''}manual&scale=${Math.min(1, 960 / w)}`);
+    const page = await open(w, h, `?${mode === 'pshots' ? 'paint&' : sl ? 'slant&' : ''}manual&scale=${Math.min(1, 960 / w)}`);
     await run(page, { set: { did: i > 1 } });
     if (sl) await sview(page, ['start', 'shrink', 'open', 'lamp', 'through'][i]);
     else await view(page, ['cell', 'fold', 'gallery', 'past', 'turned'][i]);
@@ -130,15 +139,50 @@ if (mode === 'shots' || mode === 'sshots') {
   }
 }
 
-if (mode === 'speek') {
+if (mode === 'speek' || mode === 'ppeek') {
+  // `ppeek <dir> [views] [t]`: the living painting (T1808)
   const names = process.argv[4] ? process.argv[4].split(',') : Object.keys(SVIEWS);
   for (const name of names) {
-    const page = await open(960, 540, '?slant&manual&scale=1');
+    const page = await open(960, 540, mode === 'ppeek' ? `?paint&t=${process.argv[5] ?? 1}&manual&scale=1` : '?slant&manual&scale=1');
     await run(page, { set: { did: true } });
     await sview(page, name);
     await page.screenshot({ path: join(out, `${name}.jpg`), quality: 80 });
     await page.close();
   }
+}
+
+if (mode === 'pstill') {
+  // no boil: the painting at rest, two frames a second apart, pixel for pixel; then mid slide, which must differ
+  const page = await open(1366, 768, '?paint&manual&scale=0.75');
+  const grab = () => page.evaluate(() => {
+    const L = window.lost, gl = document.getElementById('view').getContext('webgl2');
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h);
+    L.frame(0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+    let x = 0;
+    for (let i = 0; i < a.length; i++) x = (Math.imul(x, 31) + a[i]) | 0;
+    return `${w}x${h}:${x}`;
+  });
+  for (const [name, v] of [['wall', 'open'], ['ring', 'shrink'], ['lamp', 'through']]) {
+    await sview(page, v);
+    await run(page, { n: 45 });
+    const a = await grab();
+    await run(page, { n: 30 });
+    const b = await grab();
+    await run(page, { n: 8, keys: ['KeyE'] });
+    const c = await grab();
+    console.log(`${name}: at rest, 1 s apart: ${a === b ? 'identical' : 'DIFFER'} (${a}); sliding: ${a === c ? 'IDENTICAL' : 'differs'}`);
+    if (a !== b || a === c) process.exitCode = 1;
+  }
+}
+
+if (mode === 'pcrop') {
+  // `pcrop <dir> <view> [t]`: one view of the painting as the page plays it (1366x768, scale 0.75)
+  const page = await open(1366, 768, `?paint&t=${process.argv[5] ?? 1}&manual&scale=0.75`);
+  await page.addStyleTag({ content: '#foot { visibility: hidden }' });
+  await run(page, { set: { did: true } });
+  await sview(page, process.argv[4]);
+  await page.screenshot({ path: join(out, `${process.argv[4]}-${process.argv[5] ?? 1}.png`) });
+  await page.close();
 }
 
 if (mode === 'evidence') {
@@ -172,7 +216,8 @@ if (mode === 'fps') {
 
 if (mode === 'sfps') {
   // the slant room (T1807), real clock: each beat at rest, then sliding back and forth (the ghosts on); fps sampled every 0.4 s
-  const page = await open(1366, 768, `?slant&fps&scale=${process.argv[3] ?? 0.75}`);
+  // `sfps <scale> paint`: the living painting (T1808)
+  const page = await open(1366, 768, `?${process.argv[4] === 'paint' ? 'paint' : 'slant'}&fps&scale=${process.argv[3] ?? 0.75}`);
   await page.mouse.click(600, 300);
   const fps = () => page.evaluate(() => window.lost.renderer.fps);
   const sample = async (ms) => { const v = []; for (let t = 0; t < ms; t += 400) { await page.waitForTimeout(400); v.push(await fps()); } return v; };
@@ -218,7 +263,7 @@ if (mode === 'live') {
 if (mode === 'load') {
   // the page stays free while the driver compiles: no main-thread task over 200 ms, a first frame within 3 s, a bounded fragment shader
   // the pilot, then the slant room (T1807)
-  for (const query of ['', '?slant']) {
+  for (const query of ['', '?slant', '?paint']) {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await page.addInitScript(() => {
       const P = WebGL2RenderingContext.prototype, M = (window.__load = { long: [], first: 0, frag: 0 });
@@ -321,9 +366,10 @@ if (mode === 'video') {
   writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
 }
 
-if (mode === 'svideo') {
-  // the slant room (T1807) played through at play speed: the wall, the ring, the lamp and the bore; frames, stills in <dir>/shots, tape.json
-  const page = await open(1280, 720, '?slant&manual&scale=0.9');
+if (mode === 'svideo' || mode === 'pvideo') {
+  // the slant room (T1807) played through at play speed: the wall, the ring, the lamp and the bore; frames, stills in <dir>/shots, tape.json; `pvideo`: as the living painting (T1808), the ring's first slide slowed
+  const pv = mode === 'pvideo', slow = pv ? 3 : 1;
+  const page = await open(1280, 720, pv ? '?paint&manual&scale=0.75' : '?slant&manual&scale=0.9');
   mkdirSync(join(out, 'shots'), { recursive: true });
   let n = 0;
   const rec = async (frames, o = {}, still) => {
@@ -347,8 +393,8 @@ if (mode === 'svideo') {
   // b. the ring: face it, slide kata, they shrink to points; ana a little, they grow; kata again, walk through where they were
   await rec(16, { yaw: 1 });
   await rec(90);
-  await rec(12, { keys: ['KeyQ'] }, 'pillars');
-  await rec(6, { keys: ['KeyQ'] });
+  await rec(12 * slow, { keys: ['KeyQ'], dt: 1 / 30 / slow }, 'pillars');
+  await rec(6 * slow, { keys: ['KeyQ'], dt: 1 / 30 / slow });
   await rec(50);
   await rec(12, { keys: ['KeyE'] });
   await rec(40);
@@ -372,9 +418,64 @@ if (mode === 'svideo') {
   writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
 }
 
-if (mode === 'compare') {
+if (mode === 'pstills') {
+  // the living painting's four stills, 1920 wide, the words off: the ring at rest, mid slide, a second after; the lamp before the bore
+  const page = await open(1920, 1080, '?paint&manual&scale=0.6');
+  await page.addStyleTag({ content: '#foot { visibility: hidden }' });
+  await run(page, { set: { did: true } });
+  await run(page, { set: { room: 1, pos: [10, 4.9, 1.6] }, n: 10, yaw: 0.75 });
+  await run(page, { n: 60 });
+  await page.screenshot({ path: join(out, 'still.png') });
+  await run(page, { n: 13, keys: ['KeyQ'] });
+  await page.screenshot({ path: join(out, 'mid-slide.png') });
+  await run(page, { n: 45 });
+  await page.screenshot({ path: join(out, 'after-slide.png') });
+  await sview(page, 'through');
+  await run(page, { n: 45 });
+  await page.screenshot({ path: join(out, 'lamp.png') });
+}
+
+if (mode === 'ptrans') {
+  // the three transitions (T1808): the same slow slide (a third of play speed) past the leaning wall and back, then in the ring; <dir>/t1..3, the name on screen
+  for (const t of [1, 2, 3]) {
+    const page = await open(1280, 720, `?paint&t=${t}&manual&scale=0.75`);
+    await page.addStyleTag({ content: '#foot { visibility: hidden } #tname { position: fixed; left: 4vw; top: 6vh; font: 5vh "Fell SC", Fell, serif; letter-spacing: .12em; color: #ebe7c6; text-shadow: 0 0 .4em #000, 0 0 .1em #000 } #tname small { display: block; font: italic 2.6vh Fell, serif; letter-spacing: 0; opacity: .75 }' });
+    await page.evaluate((t) => {
+      const d = document.createElement('div');
+      d.id = 'tname';
+      d.innerHTML = `${t} \u00b7 ${document.querySelector('#k-paint button').textContent}<small>the same slide, a third of its speed</small>`;
+      document.body.append(d);
+    }, t);
+    const dir = join(out, `t${t}`);
+    mkdirSync(dir, { recursive: true });
+    let n = 0;
+    const rec = async (frames, o = {}) => {
+      for (let i = 0; i < frames; i++) {
+        await run(page, { ...o, n: 1, set: i === 0 ? o.set : undefined });
+        await page.screenshot({ path: join(dir, `f${String(n++).padStart(5, '0')}.jpg`), quality: 92 });
+      }
+    };
+    const slow = { dt: 1 / 90 };
+    await run(page, { set: { room: 0, did: true }, n: 16, keys: ['KeyE'] });
+    await rec(20);
+    await rec(110, { keys: ['KeyE'], ...slow });
+    await rec(40);
+    await rec(80, { keys: ['KeyQ'], ...slow });
+    await rec(40);
+    await run(page, { set: { room: 1, pos: [9.7, 4.96, 1.6] }, n: 10, yaw: 1.9 });
+    await run(page, { n: 45 });
+    await rec(15);
+    await rec(60, { keys: ['KeyQ'], ...slow });
+    await rec(45);
+    console.log(`t${t} frames`, n);
+    await page.close();
+  }
+}
+
+if (mode === 'compare' || mode === 'pcompare') {
   // one slide in the pilot's first room (a wall that ends in w), one in the slant room (a wall that leans in w): same keys, same speed; <dir>/a, <dir>/b
-  for (const [dir, query] of [['a', ''], ['b', '?slant']]) {
+  // `pcompare`: the slant room as T1807 drew it, and as the living painting
+  for (const [dir, query] of mode === 'pcompare' ? [['a', '?slant'], ['b', '?paint']] : [['a', ''], ['b', '?slant']]) {
     const page = await open(960, 540, `${query ? query + '&' : '?'}manual&scale=1`);
     await page.addStyleTag({ content: '#foot { visibility: hidden }' });
     mkdirSync(join(out, dir), { recursive: true });

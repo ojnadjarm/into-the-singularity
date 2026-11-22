@@ -108,11 +108,13 @@ vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
 `;
 
 /** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t). */
-export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string }
+export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint }
+/** A place drawn for the stroke pass (T1808): GLSL that defines \`vec4 anchor(vec4 p, vec4 n)\` (a stroke's place on its 4D surface), and its lights' own glow as a vec2 (sees ro rd t). Needs \`solid\`. */
+export interface Paint { anchor: string; glow: string }
 const PILOT: Place = { boxes: BOXES, over: OVER, solid: '', exit: `smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.)` };
 
 /** The view's shader for a place. */
-export const frag = (pl: Place): string => `#version 300 es
+export const frag = (pl: Place): string => { const P = pl.paint; return `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime, uFade, uOut, uNear;
@@ -128,7 +130,11 @@ uniform vec4 uBa[${N}], uBe[${N}], uBs[${N}], uBu[${N}], uBv[${N}], uBp[${N}], u
 // the bones of the slice beside his one way (the first uNh.x) and the other (to uNh.y), moved into his
 uniform vec4 uHa[${2 * N}], uHb[${2 * N}], uHq[${2 * N}];
 const int KIND[${N}] = int[${N}](${KIND.join(', ')});
-out vec4 o;
+${P ? `// for the stroke pass: o colour and how the w he came from differs here; o1 the stroke's anchor, depth, surface; o2 the lights' glow, when a mover uncovered this, its stroke's tone
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 o1;
+layout(location = 2) out vec4 o2;
+uniform float uWl;` : 'out vec4 o;'}
 
 const float GD = ${f(BESIDE)};
 
@@ -303,18 +309,18 @@ vec3 tideSky(vec4 k, vec4 d){
 }
 vec3 tide(S s, vec2 fc){
   vec3 ana = vec3(1., .33, .08), kata = vec3(.2, .8, .85), haze = vec3(.07, .115, .135), col;
-  if (s.kind == 0) col = tideSky(s.sk, dab(vec2(s.sk.z * .16, log(s.sk.w + .04) * .5), 1.6, 3.));
+  if (s.kind == 0) col = tideSky(s.sk, ${P ? 'vec4(.5, .5, .5, 1.)' : 'dab(vec2(s.sk.z * .16, log(s.sk.w + .04) * .5), 1.6, 3.)'});
   else if (s.kind == 1) {
-    vec4 d = s.fl ? dab(vec2(s.p.z, s.p.x + s.p.w), s.t, 4.) : dab(vec2(s.tc, s.p.y), s.t, 2.5);
+    vec4 d = ${P ? 'vec4(.5, .5, .5, 1.)' : 's.fl ? dab(vec2(s.p.z, s.p.x + s.p.w), s.t, 4.) : dab(vec2(s.tc, s.p.y), s.t, 2.5)'};
     if (s.flame > .5) col = TW;
     else if (s.fl) {
       // the mirror: the sky and the black of the hall, laid in long level strokes
       col = s.rk > .5 ? mix(TK, haze, smoothstep(2., 14., s.rt)) * (.7 + .6 * d.x) : tideSky(s.rs, d);
       col = col * (.6 + .25 * d.z) + vec3(.55, .75, 1.) * .1 * s.rg + TO * (exp(-s.rf * 9.) + .5 * steps(s.warm, 4.)) + TP * .2 * s.cold * d.y;
       col *= 1. - .45 * s.grout;
-      col += s.grout * (ana * s.ca + kata * s.ck) * .3 * smoothstep(8., 3., s.t);
+      col += ${P ? '.04' : 's.grout'} * (ana * s.ca + kata * s.ck) * .3 * smoothstep(8., 3., s.t);
     } else {
-      float alb = mix(.55 + .4 * s.tone, .1, s.gl) * (1. - .5 * s.joint) * (1. - .65 * s.rec);
+      float alb = mix(${P ? '.66 + .16 * s.tone' : '.55 + .4 * s.tone'}, .1, s.gl) * (1. - .5 * s.joint) * (1. - .65 * s.rec);
       float v = 1.5 * s.cold * alb + s.gl * (pow(s.fac, 6.) * .5 + .1 * s.fe) * (.1 + s.cold) + .15 * s.tr * s.cold;
       v = pow(clamp(v * mix(.3, 1., s.ao), 0., 1.), .6);
       col = ramp(steps(v + (d.x - .5) * .16, 6.), TK, TP, TV, TB, TW) * (.88 + .24 * d.z);
@@ -322,7 +328,7 @@ vec3 tide(S s, vec2 fc){
       col *= 1. - .35 * s.crease;
       col = mix(col, TB * (.5 + s.cold), .85 * s.tally);
       col = mix(col, TK, .8 * s.strata);
-      col += (ana * s.ca + kata * s.ck) * (.04 + .7 * max(s.joint, s.fe));
+      col += (ana * s.ca + kata * s.ck) * ${P ? '.07' : '(.04 + .7 * max(s.joint, s.fe))'};
     }
     col += TW * .05 * smoothstep(.06, .0, d.w) * s.cold;
     col = mix(col, EXIT, s.exitl);
@@ -340,10 +346,10 @@ vec3 tide(S s, vec2 fc){
   col += vec3(.5, .72, 1.) * (.06 * s.glow + 3. * s.core) + TO * .9 * exp(-s.fmin * 14.) + vec3(.6, 1., .8) * .2 * s.eyeg + vec3(1., .12, .05) * .35 * s.hg;
   col = mix(col, ana * .45, .35 * (1. - exp(-s.ga * .6)));
   col = mix(col, kata * .35, .35 * (1. - exp(-s.gk * .6)));
-  // linen under the paint
-  return col * (.95 + .07 * sin(fc.x * 2.1) * sin(fc.y * 2.1)) + (hash(fc) - .5) * .02;
+  ${P ? 'return col;' : `// linen under the paint
+  return col * (.95 + .07 * sin(fc.x * 2.1) * sin(fc.y * 2.1)) + (hash(fc) - .5) * .02;`}
 }
-
+${P ? P.anchor : ''}
 void main(){
   vec2 fc = gl_FragCoord.xy, uv = (2. * fc - uRes) / min(uRes.x, uRes.y);
   vec3 rd3 = normalize(vec3(uv, 1.3));
@@ -516,7 +522,7 @@ void main(){
       for (int i = 0; i < ${LIT}; i++) s.rg += uLampK[i] * (halo(p, rr, rt, uLamp[i], 2.5) + 40. * halo(p, rr, rt, uLamp[i], 150.));
     } else if (abs(n.y) < .5) {
       // marks run left to right for him, right to left for his mirror image
-      s.tc = (abs(n.w) > .5 ? (p.x + p.z) * .7071 : dot(p.xyz, cross(vec3(0., 1., 0.), n.xyz))) + p.w;
+      s.tc = (abs(n.w) > .5 ? (p.x + p.z) * .7071 : dot(p.xyz, cross(vec3(0., 1., 0.), n.xyz)))${P ? '' : ' + p.w'};
       float v = (p.y - 1.28) / .3, k = clamp(floor(p.w) + 1., 1., 7.);
       float u = fract(s.tc * .5) * 2. - 1. - .1 * (v - .5);
       float du = abs(u - (clamp(floor(u / .1 + k * .5), 0., k - 1.) - (k - 1.) * .5) * .1);
@@ -556,9 +562,44 @@ void main(){
   vec3 col;
   float out_ = clamp(uOut * .5, 0., 1.), vig = dot(uv, uv) * .25;
   col = tide(s, fc) * (1. - (.3 + .5 * uNear) * vig);
-${pl.light ? pl.light + '\n' : ''}  col = mix(col * (1. - uFade), EXIT, out_);
+${P ? `  // the stroke on this surface point; against the slice he came from (uWl): d0 > 0 the surface is new here, < 0 it was inside the rock
+  vec4 an = s.kind == 0 ? vec4(s.sk.z * .16, log(s.sk.w + .04) * .5, 1., 1.) : anchor(p, n);
+  float d0 = 0., un = -1., tone = 0.;
+  if (abs(uPos.w - uWl) > 1e-5) {
+    vec4 back = vec4(0., 0., 0., uWl - uPos.w);
+    if (s.kind == 1) d0 = seen(p + back);
+    // was this line of sight shut by a mover on the slice he came from? its deepest point in it then (mO at tb), the same point now (mN)
+    float tm = .05, mO = 1e5, tb = 0., te = min(t, 24.) - .08;
+    for (int i = 0; i < 20 && tm < te; i++) {
+      float e = solid(ro + rd * tm + back);
+      if (e < mO) { mO = e; tb = tm; }
+      tm += max(abs(e), .15);
+    }
+    vec4 pc = ro + rd * tb;
+    // not where the same body has only drawn back under this line of sight (d0 says that)
+    float mN = mO < 0. && !(d0 < 0. && solid(p) < .02) ? solid(pc) : 0.;
+    // the canvas a mover has left: how long ago its edge passed this line of sight (0 now, 1 on the slice he came from), and the tone of the stroke on its face that passed
+    if (mN > .002) {
+      // the w on which the mover's face crossed that point, between the two slices
+      float ua = 0., ub = 1., fa = mN, fb = mO;
+      for (int i = 0; i < 4; i++) {
+        float um = clamp(ua + (ub - ua) * fa / (fa - fb), ua + .1 * (ub - ua), ub - .1 * (ub - ua)), fm = solid(pc + back * um);
+        if (fm > 0.) { ua = um; fa = fm; } else { ub = um; fb = fm; }
+      }
+      un = ua + (ub - ua) * fa / (fa - fb);
+      vec3 g = (vec3(solid(pc + E.xyyy), solid(pc + E.yxyy), solid(pc + E.yyxy)) - mN) / E.x;
+      vec4 ft = anchor(pc - vec4(g, 0.) * mN / max(dot(g, g), .01), vec4(g, 0.));
+      tone = noise(vec3(ft.x * 16., ft.y * 1.5, ft.z));
+    }
+  }
+  vec2 gw = ${P.glow};
+  // light is pigment too: the glow goes into the colour the strokes take
+  o = vec4(col + vec3(.8, .92, 1.) * gw.y + TO * .6 * min(gw.x, 1.5), d0);
+  o1 = vec4(an.xy, s.kind == 0 ? 1.6 : t, an.z);
+  o2 = vec4(gw, un, tone);
+}` : `${pl.light ? pl.light + '\n' : ''}  col = mix(col * (1. - uFade), EXIT, out_);
   o = vec4(col, 1.);
-}`;
+}`}`; };
 export const FRAG = frag(PILOT);
 
 

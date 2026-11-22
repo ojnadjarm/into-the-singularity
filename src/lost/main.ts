@@ -7,18 +7,23 @@ import { LostRenderer } from './render.ts';
 import { Score } from './score.ts';
 import { PATHS } from './bot.ts';
 import { SROOMS, SPATH, SlantGame, slantShaders } from './slant.ts';
+import { MODES, PaintGame, paintShaders } from './paint.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
 const manual = q.has('manual');
 /** The slant room (T1807): `?slant`, or a page marked `data-world="slant"`. */
-const slant = q.has('slant') || document.documentElement.dataset.world === 'slant';
+/** The living painting (T1808): the slant room through the stroke pass, `?paint` or `data-world="paint"`; `?t=1..3` picks the transition. */
+const paint = q.has('paint') || document.documentElement.dataset.world === 'paint';
+const slant = paint || q.has('slant') || document.documentElement.dataset.world === 'slant';
 const rooms = slant ? SROOMS : ROOMS;
 
 const canvas = $<HTMLCanvasElement>('view');
 const room = Math.max(0, Math.min(rooms.length - 1, Number(q.get('room') ?? 0)));
-const game = slant ? new SlantGame(room) : new Game(room);
-const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, ...(slant ? slantShaders() : []));
+const painted = paint ? new PaintGame(room, Math.max(0, Math.min(MODES.length - 1, Number(q.get('t') ?? 1) - 1))) : null;
+const game = painted ?? (slant ? new SlantGame(room) : new Game(room));
+const [view, ghost] = paint ? paintShaders() : slant ? slantShaders() : [];
+const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint);
 const input = new Input(canvas, null);
 const sound = new Sound<Frame>($('mute'), $('volume'), manual, new Score());
 let awake = manual;
@@ -75,6 +80,18 @@ for (const [id, code] of [['kata', 'KeyQ'], ['ana', 'KeyE'], ['turn', 'KeyR']] a
   const b = $(id);
   b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); input.keys.add(code); });
   for (const ev of ['pointerup', 'pointercancel'] as const) b.addEventListener(ev, () => input.keys.delete(code));
+}
+if (painted) {
+  // the transition: keys 1 2 3, or a tap on its name
+  const li = document.createElement('li'), b = document.createElement('button');
+  li.id = 'k-paint';
+  li.innerHTML = '<kbd class="desk">1 2 3</kbd> ';
+  li.append(b);
+  $('keys').append(li);
+  const pick = (m: number): void => { painted.mode = m; b.textContent = MODES[m]; };
+  pick(painted.mode);
+  b.addEventListener('click', () => pick((painted.mode + 1) % MODES.length));
+  addEventListener('keydown', (e) => { const m = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (m >= 0) pick(m); });
 }
 $('again').addEventListener('click', () => { game.place(0); sound.cue('tick'); });
 addEventListener('pointerdown', () => { awake = true; }, { once: true });
