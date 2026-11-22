@@ -69,6 +69,7 @@ A second entry (`lost/`, `src/lost/`, built to `dist/play/`): a sealed place of 
 | `src/lost/bot.ts` | one scripted path per room: the tests walk it, the capture films it |
 | `src/lost/shader.ts` | GLSL written from `BOXES` and `BONES` (one source for walls and body), the sky, cues, the Tidewater treatment |
 | `src/lost/ghost.ts` | ghost slices (T1805, T1806): the slice 0.6 along w, one thin line per edge; sliding shows the side he moves toward, the held look one each side (in 0.15 s, out over 1 s); `GHOST_ALWAYS`, `GHOST_CREATURE`, `GHOST_FAR` (the slices at 1.2) |
+| `src/lost/slant.ts` | the slant room (T1807): shapes slanted and round in w, their GLSL, `SlantGame`, the bot's path |
 | `src/lost/render.ts` `score.ts` `main.ts` | the shared `Renderer`, `Synth` and `Sound` with the pilot's shader, sound mapping and page |
 
 Data flow, each frame: `Input` -> `Intent` -> `Game.step` -> `Game.frame()` -> `LostRenderer.paint(frame)` and
@@ -177,6 +178,36 @@ and the CSS `:root` block.
 node tools/lost-capture.mjs peek <dir> [views] | shots <dir> | evidence <dir> <prefix> [view] | slices <dir> | turn <dir> | video <dir> | fps [scale] | bench [scale] | live | steps <dir>
 ```
 Query flags: `?room=0..4`, `?fps`, `?scale=`, `?manual` (frames driven by `lost.frame(dt)`).
+
+### The slant room (T1807): sliding that moves the place
+Owner, after the pilot: "it still feels like just changing the scenario". Every pilot wall is a box with flat ends in w,
+so a slide swaps the scene at a threshold. This room (`?slant`, built to `dist/slant/`) is made only of shapes slanted or
+round in w, so everything in his slice moves, grows or shrinks while he slides.
+- Survey: Miegakure slices tilted and round 4D solids, so a step in w moves a cross-section a little, never swaps it;
+  4D Toys' balls and shapes persist and shrink to a point as their centre leaves the slice; 4D Golf (CodeParade) plays
+  on terrain shaped in w with a ball and flag that persist. Fit for a slice view with D1 controls: slanted walls, round
+  pillars and one carried object (all read by the slide alone); 4D Golf's free turn of the slice does not (D1).
+- Shapes (`src/lost/slant.ts`), each a true 4D distance (Lipschitz 1, zero on the surface; `test/slant.test.ts`):
+  a wall leaning in x-w (half-space `x >= x0 + k w`, distance `(x0 + k w - x) / sqrt(1 + k^2)`, so its edge crosses his
+  slice at `x0 + k w`, moving linearly); pillars round in x z w (`|(dx, dz, dw)| - r`: a disc of radius `sqrt(r^2 - dw^2)`
+  in his slice, a point at `dw = r`); a pedestal the same; a screen less two bores, one leaning in x-w (`|x - k (w - w*)| - h`
+  over `sqrt(1 + k^2)`), one straight: they meet only at `w*`. Bounded by `max` (intersection) and `min` (union).
+- Field: `solid(p)` is subtracted from the room's air (`sair = min(air, solid)`); the shader gets the same shapes as GLSL
+  through `Place` (`shader.ts`: `frag`, `ghostFrag`; the pilot's shaders are byte for byte as before), so the view, the
+  ghosts, shadows and cues all see them. `flatW` drops the ribs and shafts on odd w (they pop); `light` adds the guide's halo
+  and the lamp's flame.
+- Collision: `shapes(p, true)` / `screen(p, true)` are the same shapes cut by his own slice (no w thickness): his body
+  keeps BODY from the wall and pillars, and a 5 x 5 grid of it stays out of the screen; the cut and the 4D field hold the
+  same rock at every w (tested), so what he sees is what stops him.
+- Play (`World` in `game.ts`: rooms, `free`, `roomAt`, exit, no creature; `SlantGame`): a. the wall blocks his start w,
+  sliding ana moves it aside; b. the ring is closed on every w where the wall is open, sliding kata shrinks the pillars to
+  points; c. the lamp rides in his hand on his w (`lamp()`), the leaning bore walks along the screen as he slides, and
+  lines up with the straight one on the guide's w; d. the guide is a point of light in 4D at the way out: wide and faint
+  two units of w away, sharp and bright on its w.
+
+```bash
+node tools/lost-capture.mjs speek <dir> [views] | sshots <dir> | svideo <dir> | compare <dir> | sfps [scale]
+```
 
 ## Run
 ```bash

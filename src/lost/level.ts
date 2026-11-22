@@ -17,7 +17,7 @@ export const BAY = 2;
 export const CORBEL = 0.4;
 
 /** x0 x1, springing, z0 z1, w0 w1, rise of the vault, the ground axes it spans, ribs. */
-const box = (room: number, x0: number, x1: number, ys: number, z0: number, z1: number, w0: number, w1: number,
+export const box = (room: number, x0: number, x1: number, ys: number, z0: number, z1: number, w0: number, w1: number,
   rise: number, span: string, rib = false): Box => {
   const g = [(x1 - x0) / 2, (z1 - z0) / 2, (w1 - w0) / 2], top = ys + rise;
   return {
@@ -96,10 +96,10 @@ const fold = (x: number): number => Math.abs(((x % BAY) + BAY) % BAY - 1);
 export const ribs = (p: V4): number => Math.min(fold(p[2]), fold(p[3])) - RIB_W;
 
 /** Depth into the air (positive) or into the rock (negative). */
-export function air(p: V4): number {
+export function air(p: V4, boxes = BOXES): number {
   let d = -1e5;
   const rs = ribs(p);
-  for (const b of BOXES) {
+  for (const b of boxes) {
     const qx = Math.abs(p[0] - b.c[0]) - b.h[0], qy = Math.abs(p[1] - b.c[1]) - b.h[1];
     const qz = Math.abs(p[2] - b.c[2]) - b.h[2], qw = Math.abs(p[3] - b.c[3]) - b.h[3];
     const up = Math.max(p[1] - b.ys, 0);
@@ -116,10 +116,10 @@ export function air(p: V4): number {
 }
 
 /** Can the walker stand at x, z, w? His whole body must be in the air. */
-export function free(x: number, z: number, w: number): boolean {
-  if (air([x, 1, z, w]) < 0) return false;
+export function free(x: number, z: number, w: number, boxes = BOXES): boolean {
+  if (air([x, 1, z, w], boxes) < 0) return false;
   for (let k = 0; k < 8; k++)
-    if (air([x + (k & 1 ? BODY : -BODY), 1, z + (k & 2 ? BODY : -BODY), w + (k & 4 ? BODY : -BODY)]) < 0) return false;
+    if (air([x + (k & 1 ? BODY : -BODY), 1, z + (k & 2 ? BODY : -BODY), w + (k & 4 ? BODY : -BODY)], boxes) < 0) return false;
   return true;
 }
 

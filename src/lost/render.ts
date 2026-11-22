@@ -33,8 +33,11 @@ class GhostPass {
   /** Full floats where they filter, else half. */
   private full: boolean;
 
-  constructor(gl: WebGL2RenderingContext) {
+  private frag: string;
+
+  constructor(gl: WebGL2RenderingContext, frag: string) {
     this.gl = gl;
+    this.frag = frag;
     this.ok = !!gl.getExtension('EXT_color_buffer_float');
     this.full = !!gl.getExtension('OES_texture_float_linear');
     this.tex = gl.createTexture()!;
@@ -45,7 +48,7 @@ class GhostPass {
     if (this.linked || !this.ok) return this.linked;
     const { gl } = this, par = gl.getExtension('KHR_parallel_shader_compile');
     if (!this.progs.length) {
-      for (const frag of [GHOST_FRAG, LINES_FRAG]) {
+      for (const frag of [this.frag, LINES_FRAG]) {
         const prog = gl.createProgram()!;
         for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]] as const) {
           const sh = gl.createShader(type)!;
@@ -126,9 +129,10 @@ class GhostPass {
 
 export class LostRenderer extends Renderer {
   private ghosts: GhostPass;
-  constructor(canvas: HTMLCanvasElement, fixedScale?: number) {
-    super(canvas, fixedScale, FRAG, UNIFORMS);
-    this.ghosts = new GhostPass(this.gl);
+  /** The pilot's shaders unless a place brings its own. */
+  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG) {
+    super(canvas, fixedScale, frag, UNIFORMS);
+    this.ghosts = new GhostPass(this.gl, ghost);
   }
 
   paint(fr: Frame): void {
@@ -145,8 +149,8 @@ export class LostRenderer extends Renderer {
     }
     // the jets nearest him in 4D, each fading out with distance so none pops
     const near = LAMPS.map((l) => ({ l, d: len(sub(l, fr.pos)) })).sort((a, b) => a.d - b.d).slice(0, LIT);
-    gl.uniform4fv(loc.uLamp, near.flatMap((n) => n.l));
-    gl.uniform1fv(loc.uLampK, near.map((n) => Math.max(0, Math.min(1, (FAR - n.d) / 3))));
+    gl.uniform4fv(loc.uLamp, fr.lamps ? fr.lamps.flat() : near.flatMap((n) => n.l));
+    gl.uniform1fv(loc.uLampK, fr.lampK ?? near.map((n) => Math.max(0, Math.min(1, (FAR - n.d) / 3))));
     gl.uniform1f(loc.uTime, fr.time);
     gl.uniform1f(loc.uFade, fr.fade);
     gl.uniform1f(loc.uOut, fr.out);

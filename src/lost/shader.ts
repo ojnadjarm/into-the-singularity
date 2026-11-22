@@ -21,8 +21,8 @@ const boxSrc = (full: boolean) => (b: Box): string => {
     + (full ? ' if (q.y < 0.) dv = max(dv, v);' + (b.ys >= TALL ? ' if (max(max(q.z, q.w), q.y) < 0.) gx = max(gx, -q.x);' : '') : '') + ' }';
 };
 /** The boxes room by room: a room further than 1 from the point is passed over, and bounds the distance instead. */
-const roomsSrc = (full: boolean): string => [...new Set(BOXES.map((b) => b.room))].map((r) => {
-  const bs = [...BOXES, ...OVER].filter((b) => b.room === r);
+const roomsSrc = (full: boolean, pl: Place): string => [...new Set(pl.boxes.map((b) => b.room))].map((r) => {
+  const bs = [...pl.boxes, ...pl.over].filter((b) => b.room === r);
   const lo = [0, 1, 2, 3].map((i) => Math.min(...bs.map((b) => b.c[i] - b.h[i]))), hi = [0, 1, 2, 3].map((i) => Math.max(...bs.map((b) => b.c[i] + b.h[i])));
   return `  q = abs(p - ${v(lo.map((l, i) => (l + hi[i]) / 2))}) - ${v(lo.map((l, i) => (hi[i] - l) / 2))}; k = max(max(q.x, q.y), max(q.z, W(q.w)));\n  if (k < 1.) {\n${bs.map(boxSrc(full)).join('\n')}\n  } else far = min(far, k);`;
 }).join('\n') + '\n  d = max(d, -far);';
@@ -43,8 +43,8 @@ float noise(vec3 p){
 `;
 
 /** The level's air as a distance field: the boxes under their vaults, the shell torn open above. */
-const AIR = `// distance out of the nearest rib's slab: ribs sit on odd z and odd w; W scales a distance along w into one within the slice
-float ribs(vec4 p){ return min(abs(mod(p.z, 2.) - 1.) - ${f(RIB_W)}, W(abs(mod(p.w, 2.) - 1.) - ${f(RIB_W)})); }
+const AIR = (pl: Place): string => `${pl.solid}// distance out of the nearest rib's slab: ribs sit on odd z and odd w; W scales a distance along w into one within the slice
+float ribs(vec4 p){ return ${pl.flatW ? `abs(mod(p.z, 2.) - 1.) - ${f(RIB_W)}` : `min(abs(mod(p.z, 2.) - 1.) - ${f(RIB_W)}, W(abs(mod(p.w, 2.) - 1.) - ${f(RIB_W)}))`}; }
 
 float tri(float x){ return abs(fract(x) - .5) * 2.; }
 // over its hall (1) the vault is all but gone
@@ -60,8 +60,8 @@ float hole(vec4 p, float yt){
 // depth into the air (positive) or the rock: the level's boxes, each under its pointed vault, the shell torn open above
 float air(vec4 p){
   float d = -1e5, far = 1e5, rs = ribs(p), u, v, k; vec4 q;
-${roomsSrc(false)}
-  float yt = tearY(p);
+${roomsSrc(false, pl)}
+${pl.solid ? '  d = min(d, solid(p));\n' : ''}  float yt = tearY(p);
   return p.y > yt - .3 ? max(d, min(max(-${f(TORN)} - d, min(hole(p, yt), rs)), p.y - yt)) : d;
 }
 
@@ -107,7 +107,12 @@ vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
 
 `;
 
-export const FRAG = `#version 300 es
+/** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t). */
+export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string }
+const PILOT: Place = { boxes: BOXES, over: OVER, solid: '', exit: `smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.)` };
+
+/** The view's shader for a place. */
+export const frag = (pl: Place): string => `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime, uFade, uOut, uNear;
@@ -132,13 +137,13 @@ ${NOISE}float fbm(vec3 p){ return .5 * noise(p) + .3 * noise(p * 2.3 + 7.) + .2 
 
 #define W(x) (x)
 #define WA(q, u, r) (r - length(vec2(q + r, u)))
-${AIR}
+${AIR(pl)}
 // what he sees: air with the torn shell above and, on the walls, ringed shafts, tomb chests, weepers, candles, a pierced gallery; gFl is the distance to the nearest flame
 float gFl;
 float seen(vec4 p){
   float d = -1e5, far = 1e5, dv = -1e5, gx = -1e5, rs = ribs(p), u, v, k; vec4 q;
-${roomsSrc(true)}
-  gFl = 9.;
+${roomsSrc(true, pl)}
+${pl.solid ? '  d = min(d, solid(p));\n' : ''}  gFl = 9.;
   float yt = tearY(p);
   if (p.y > yt - .3) return max(d, min(max(-${f(TORN)} - d, min(hole(p, yt), rs)), p.y - yt));
   if (dv > .7) return min(d, dv - .3);
@@ -470,7 +475,7 @@ void main(){
     s.ao = clamp(seen(p + n * .4) / .4, 0., 1.);
     float ce = .02 + 1.5 * s.aa;
     if (p.y > .003) s.crease = 1. - smoothstep(.55, .95, seen(p + n * ce) / ce);
-    s.exitl = smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.);
+    s.exitl = ${pl.exit};
     // the light of the sky comes down its own 4D way, through the tear
     const vec4 SC = ${v(SC)};
     float sun = max(dot(n, SC), 0.), ts = .25;
@@ -551,15 +556,16 @@ void main(){
   vec3 col;
   float out_ = clamp(uOut * .5, 0., 1.), vig = dot(uv, uv) * .25;
   col = tide(s, fc) * (1. - (.3 + .5 * uNear) * vig);
-  col = mix(col * (1. - uFade), EXIT, out_);
+${pl.light ? pl.light + '\n' : ''}  col = mix(col * (1. - uFade), EXIT, out_);
   o = vec4(col, 1.);
 }`;
+export const FRAG = frag(PILOT);
 
 
 export const GHOST_UNIFORMS = ['uRes', 'uPos', 'uR', 'uU', 'uF', 'uSteps', 'uK', 'uWs', 'uSide', 'uGs', 'uGr', 'uN', 'uMask', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq'];
 
 /** The ghost pass, at a fraction of his view's size: per ghost slice (rgba: two ana, two kata) 1 / the depth of what its ray meets, the level and, as masked, the creature; 0 for the sky. */
-export const GHOST_FRAG = `#version 300 es
+export const ghostFrag = (pl: Place): string => `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform vec4 uPos, uR, uU, uF, uSteps, uK, uSide, uGr, uGs[4];
@@ -572,7 +578,7 @@ out vec4 o;
 float W(float x){ return clamp(x * uWs, -1e5, 1e5); }
 // a vault pointed over w: in a level slice a flat ceiling, its height in y the distance
 float WA(float q, float u, float r){ float a = q + r; return uWs < 1e4 ? r - length(vec2(a, u)) : a < r ? sqrt(r * r - a * a) - u : -1e5; }
-${AIR}${SHARD}
+${AIR(pl)}${SHARD}
 float depth(vec4 ro, vec4 rd, uvec2 m, vec4 sc, float sr){
   float t = .02;
   for (int i = 0; i < 44; i++) {
@@ -605,6 +611,7 @@ void main(){
   }
   o = c;
 }`;
+export const GHOST_FRAG = ghostFrag(PILOT);
 
 export const LINE_UNIFORMS = ['uRes', 'uGhost', 'uGhostK', 'uGhostPx', 'uFade', 'uOut'];
 

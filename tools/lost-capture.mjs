@@ -76,6 +76,18 @@ const VIEWS = {
   body: [{ set: { room: 3 }, n: 18, keys: ['KeyA'] }, { n: 62, keys: ['KeyW'] }, { n: 1, set: { pres: -0.4, presZ: 21 } }],
 };
 const view = async (page, name) => { for (const o of VIEWS[name]) await run(page, o); };
+// the slant room (T1807), from its start: the wall leaning in w, the ring, the lamp and the bore
+const SVIEWS = {
+  start: [{ set: { room: 0 }, n: 2 }],
+  wall: [{ set: { room: 0 }, n: 20, keys: ['KeyE'] }],
+  open: [{ set: { room: 0 }, n: 33, keys: ['KeyE'] }, { n: 30 }],
+  ring: [{ set: { room: 1, pos: [9.7, 4.96, 1.6] }, n: 10, yaw: 1.9 }],
+  shrink: [{ set: { room: 1, pos: [9.7, 4.96, 1.6] }, n: 10, yaw: 1.9 }, { n: 18, keys: ['KeyQ'] }],
+  lamp: [{ set: { room: 2, pos: [12, 12.85, 0.9] }, n: 2 }, { n: 12, keys: ['KeyE'] }],
+  through: [{ set: { room: 2, pos: [12, 12.85, 0.9] }, n: 2 }, { n: 36, keys: ['KeyE'] }, { n: 30 }],
+};
+const sview = async (page, name) => { for (const o of SVIEWS[name]) await run(page, o); };
+
 
 if (mode === 'peek') {
   const names = process.argv[4] ? process.argv[4].split(',') : Object.keys(VIEWS);
@@ -88,13 +100,16 @@ if (mode === 'peek') {
   }
 }
 
-if (mode === 'shots') {
+if (mode === 'shots' || mode === 'sshots') {
+  // `sshots`: the slant room (T1807)
+  const sl = mode === 'sshots';
   const sizes = [[400, 860], [768, 1024], [1366, 768], [1920, 1080], [2560, 1440]];
   for (const [i, [w, h]] of sizes.entries()) {
     // one frame of the hall at full size is too much for this GPU: render as the page does when it plays
-    const page = await open(w, h, `?manual&scale=${Math.min(1, 960 / w)}`);
+    const page = await open(w, h, `?${sl ? 'slant&' : ''}manual&scale=${Math.min(1, 960 / w)}`);
     await run(page, { set: { did: i > 1 } });
-    await view(page, ['cell', 'fold', 'gallery', 'past', 'turned'][i]);
+    if (sl) await sview(page, ['start', 'shrink', 'open', 'lamp', 'through'][i]);
+    else await view(page, ['cell', 'fold', 'gallery', 'past', 'turned'][i]);
     const m = await page.evaluate(() => {
       const r = (id) => document.getElementById(id).getBoundingClientRect();
       const inside = ['foot', 'say', 'keys', 'sound'].every((id) => r(id).left >= -0.5 && r(id).right <= innerWidth + 0.5
@@ -111,6 +126,17 @@ if (mode === 'shots') {
     if (m.scroll > 0 || !sym(m.footL, m.footR) || !sym(m.sayL, m.sayR)
       || !sym(m.footL, m.bottom) || !m.inside) { console.error('layout fails at', w); process.exitCode = 1; }
     await page.screenshot({ path: join(out, `${w}.png`) });
+    await page.close();
+  }
+}
+
+if (mode === 'speek') {
+  const names = process.argv[4] ? process.argv[4].split(',') : Object.keys(SVIEWS);
+  for (const name of names) {
+    const page = await open(960, 540, '?slant&manual&scale=1');
+    await run(page, { set: { did: true } });
+    await sview(page, name);
+    await page.screenshot({ path: join(out, `${name}.jpg`), quality: 80 });
     await page.close();
   }
 }
@@ -144,6 +170,23 @@ if (mode === 'fps') {
   }
 }
 
+if (mode === 'sfps') {
+  // the slant room (T1807), real clock: each beat at rest, then sliding back and forth (the ghosts on); fps sampled every 0.4 s
+  const page = await open(1366, 768, `?slant&fps&scale=${process.argv[3] ?? 0.75}`);
+  await page.mouse.click(600, 300);
+  const fps = () => page.evaluate(() => window.lost.renderer.fps);
+  const sample = async (ms) => { const v = []; for (let t = 0; t < ms; t += 400) { await page.waitForTimeout(400); v.push(await fps()); } return v; };
+  const mean = (v) => (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) + ` (min ${Math.min(...v).toFixed(0)})`;
+  for (const [name, room] of [['wall', 0], ['ring', 1], ['lamp', 2]]) {
+    await page.evaluate((r) => { window.lost.game.place(r); window.lost.game.cam.pos[3] = [0.9, 1.6, 1.4][r]; }, room);
+    await page.waitForTimeout(1500);
+    const rest = await sample(3200);
+    const slide = [];
+    for (const k of ['KeyE', 'KeyQ', 'KeyE', 'KeyQ']) { await page.keyboard.down(k); slide.push(...(await sample(1200)).slice(1)); await page.keyboard.up(k); }
+    console.log(`${name}: rest ${mean(rest)} fps, sliding ${mean(slide)} fps`);
+  }
+}
+
 if (mode === 'live') {
   // the real page on the real clock: wake, slide, walk on, mute; nothing plays (--mute-audio)
   const page = await open(1366, 768, '');
@@ -174,20 +217,24 @@ if (mode === 'live') {
 
 if (mode === 'load') {
   // the page stays free while the driver compiles: no main-thread task over 200 ms, a first frame within 3 s, a bounded fragment shader
-  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-  await page.addInitScript(() => {
-    const P = WebGL2RenderingContext.prototype, M = (window.__load = { long: [], first: 0, frag: 0 });
-    new PerformanceObserver((l) => { for (const e of l.getEntries()) M.long.push(e.duration); }).observe({ type: 'longtask', buffered: true });
-    const src = P.shaderSource, draw = P.drawArrays;
-    P.shaderSource = function (sh, s) { M.frag = Math.max(M.frag, s.length); return src.call(this, sh, s); };
-    P.drawArrays = function (...a) { M.first ||= performance.now(); return draw.apply(this, a); };
-  });
-  await page.goto(base);
-  await page.waitForFunction(() => window.__load.first > 0, null, { timeout: 30000 });
-  await page.waitForTimeout(1000);
-  const m = await page.evaluate(() => window.__load), longest = Math.max(0, ...m.long);
-  console.log(`load: longest main-thread task ${longest.toFixed(0)} ms, first frame ${m.first.toFixed(0)} ms, fragment shader ${m.frag} bytes`);
-  if (longest > 200 || m.first > 3000 || m.frag > 56000) { console.error('load: FAIL (limits 200 ms, 3000 ms, 56000 bytes)'); process.exitCode = 1; }
+  // the pilot, then the slant room (T1807)
+  for (const query of ['', '?slant']) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await page.addInitScript(() => {
+      const P = WebGL2RenderingContext.prototype, M = (window.__load = { long: [], first: 0, frag: 0 });
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) M.long.push(e.duration); }).observe({ type: 'longtask', buffered: true });
+      const src = P.shaderSource, draw = P.drawArrays;
+      P.shaderSource = function (sh, s) { M.frag = Math.max(M.frag, s.length); return src.call(this, sh, s); };
+      P.drawArrays = function (...a) { M.first ||= performance.now(); return draw.apply(this, a); };
+    });
+    await page.goto(base + query);
+    await page.waitForFunction(() => window.__load.first > 0, null, { timeout: 30000 });
+    await page.waitForTimeout(1000);
+    const m = await page.evaluate(() => window.__load), longest = Math.max(0, ...m.long);
+    console.log(`load${query}: longest main-thread task ${longest.toFixed(0)} ms, first frame ${m.first.toFixed(0)} ms, fragment shader ${m.frag} bytes`);
+    if (longest > 200 || m.first > 3000 || m.frag > 56000) { console.error('load: FAIL (limits 200 ms, 3000 ms, 56000 bytes)'); process.exitCode = 1; }
+    await page.close();
+  }
 }
 if (mode === 'bench') {
   // ms a frame, no vsync: the cell, the hall with the creature far along w, the hall with it in his slice
@@ -272,6 +319,82 @@ if (mode === 'video') {
   console.log('state', JSON.stringify(await state()));
   console.log('frames', n, 'seconds', (n / 30).toFixed(1));
   writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
+}
+
+if (mode === 'svideo') {
+  // the slant room (T1807) played through at play speed: the wall, the ring, the lamp and the bore; frames, stills in <dir>/shots, tape.json
+  const page = await open(1280, 720, '?slant&manual&scale=0.9');
+  mkdirSync(join(out, 'shots'), { recursive: true });
+  let n = 0;
+  const rec = async (frames, o = {}, still) => {
+    for (let i = 0; i < frames; i++) {
+      await run(page, { ...o, n: 1, set: i === 0 ? o.set : undefined });
+      await page.screenshot({ path: join(out, `f${String(n++).padStart(5, '0')}.jpg`), quality: 92 });
+      if (still && i === frames - 1) await page.screenshot({ path: join(out, 'shots', `${still}.png`) });
+    }
+  };
+  // a. the leaning wall: slide ana, it travels aside; back a little and on again
+  await rec(120, { set: { room: 0, did: true } });
+  await rec(20, { keys: ['KeyE'] }, 'wall');
+  await rec(13, { keys: ['KeyE'] });
+  await rec(60);
+  await rec(20, { keys: ['KeyQ'] });
+  await rec(40);
+  await rec(20, { keys: ['KeyE'] });
+  await rec(50);
+  await rec(30, { keys: ['KeyA'] });
+  await rec(47, { keys: ['KeyW'] });
+  // b. the ring: face it, slide kata, they shrink to points; ana a little, they grow; kata again, walk through where they were
+  await rec(16, { yaw: 1 });
+  await rec(90);
+  await rec(12, { keys: ['KeyQ'] }, 'pillars');
+  await rec(6, { keys: ['KeyQ'] });
+  await rec(50);
+  await rec(12, { keys: ['KeyE'] });
+  await rec(40);
+  await rec(12, { keys: ['KeyQ'] });
+  await rec(40);
+  await rec(16, { yaw: -1 });
+  await rec(30, { keys: ['KeyD'] });
+  await rec(102, { keys: ['KeyW'] });
+  // c. the lamp is his; slide ana, the bore walks along the screen to the guide's w; through
+  await rec(50);
+  await rec(20, { keys: ['KeyE'] });
+  await rec(16, { keys: ['KeyE'] }, 'lamp');
+  await rec(60);
+  await rec(12, { pitch: -0.7 });
+  await rec(50);
+  await rec(12, { pitch: 0.7 });
+  await rec(54, { keys: ['KeyW'] });
+  await rec(120);
+  console.log('state', JSON.stringify(await page.evaluate(() => { const g = window.lost.game; return { out: g.out, lamp: g.carried, w: g.cam.pos[3] }; })));
+  console.log('frames', n, 'seconds', (n / 30).toFixed(1));
+  writeFileSync(join(out, 'tape.json'), JSON.stringify(await page.evaluate(() => window.lost.sound.tape.map(({ p, pings, dt }) => ({ p, pings, dt })))));
+}
+
+if (mode === 'compare') {
+  // one slide in the pilot's first room (a wall that ends in w), one in the slant room (a wall that leans in w): same keys, same speed; <dir>/a, <dir>/b
+  for (const [dir, query] of [['a', ''], ['b', '?slant']]) {
+    const page = await open(960, 540, `${query ? query + '&' : '?'}manual&scale=1`);
+    await page.addStyleTag({ content: '#foot { visibility: hidden }' });
+    mkdirSync(join(out, dir), { recursive: true });
+    let n = 0;
+    const rec = async (frames, o = {}) => {
+      for (let i = 0; i < frames; i++) {
+        await run(page, { ...o, n: 1, set: i === 0 ? o.set : undefined });
+        await page.screenshot({ path: join(out, dir, `f${String(n++).padStart(5, '0')}.jpg`), quality: 92 });
+      }
+    };
+    await rec(120, { set: { room: 0, did: true } });
+    await rec(42, { keys: ['KeyE'] });
+    await rec(75);
+    await rec(42, { keys: ['KeyQ'] });
+    await rec(75);
+    await rec(42, { keys: ['KeyE'] });
+    await rec(120);
+    console.log(dir, 'frames', n);
+    await page.close();
+  }
 }
 
 if (mode === 'ghosts') {

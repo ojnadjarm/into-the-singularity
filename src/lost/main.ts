@@ -6,14 +6,19 @@ import { ROOMS } from './level.ts';
 import { LostRenderer } from './render.ts';
 import { Score } from './score.ts';
 import { PATHS } from './bot.ts';
+import { SROOMS, SPATH, SlantGame, slantShaders } from './slant.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
 const manual = q.has('manual');
+/** The slant room (T1807): `?slant`, or a page marked `data-world="slant"`. */
+const slant = q.has('slant') || document.documentElement.dataset.world === 'slant';
+const rooms = slant ? SROOMS : ROOMS;
 
 const canvas = $<HTMLCanvasElement>('view');
-const game = new Game(Math.max(0, Math.min(ROOMS.length - 1, Number(q.get('room') ?? 0))));
-const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined);
+const room = Math.max(0, Math.min(rooms.length - 1, Number(q.get('room') ?? 0)));
+const game = slant ? new SlantGame(room) : new Game(room);
+const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, ...(slant ? slantShaders() : []));
 const input = new Input(canvas, null);
 const sound = new Sound<Frame>($('mute'), $('volume'), manual, new Score());
 let awake = manual;
@@ -25,13 +30,13 @@ const did = { look: false, walk: false, slide: false, turn: false };
 let shown = '';
 /** The room's one line and the legend; words are rewritten only when they change. */
 function hud(fr: Frame): void {
-  const ask = !did.look ? 'look' : !did.walk ? 'walk' : fr.room === 0 && !did.turn ? 'turn' : fr.room === 0 && !did.slide ? 'slide' : '';
-  const line = fr.out > 0 ? 'Out.' : ROOMS[fr.room].line;
+  const ask = !did.look ? 'look' : !did.walk ? 'walk' : fr.room === 0 && !did.turn && !slant ? 'turn' : fr.room === 0 && !did.slide ? 'slide' : '';
+  const line = fr.out > 0 ? 'Out.' : rooms[fr.room].line;
   const key = [line, ask, fr.out > 0, awake, Object.values(did).join()].join('|');
   if (key !== shown) {
     shown = key;
     $('line').textContent = line;
-    $('room').textContent = fr.out > 0 ? '' : ROOMS[fr.room].name;
+    $('room').textContent = fr.out > 0 ? '' : rooms[fr.room].name;
     $('room').dataset.n = ['I', 'II', 'III', 'IV', 'V'][fr.room];
     document.body.dataset.ask = ask;
     document.body.classList.toggle('out', fr.out > 0);
@@ -90,4 +95,4 @@ if (manual) {
   requestAnimationFrame(loop);
 }
 
-Object.assign(window, { lost: { game, input, renderer, sound, frame, did, PATHS } });
+Object.assign(window, { lost: { game, input, renderer, sound, frame, did, PATHS, SPATH, slant } });

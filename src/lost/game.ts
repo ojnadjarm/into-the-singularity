@@ -1,7 +1,7 @@
 /** The pilot's rules: one intent per frame in, the walker, the room and the creature out. No DOM. */
 import { type V4, v4, add, sub, scale, dot, len } from '../math4.ts';
 import { Camera, EYE } from '../camera.ts';
-import { ROOMS, HALL, EXIT_Z, free, roomAt } from './level.ts';
+import { type Room, ROOMS, HALL, EXIT_Z, free, roomAt } from './level.ts';
 import { Creature, TOUCH, REACH, DEN_Z, sdCreature, inSlice, type Slice } from './creature.ts';
 import { ghostSides, GHOST_ALWAYS } from './ghost.ts';
 
@@ -21,6 +21,19 @@ export interface Intent {
   /** The look through w, held: the slice swings to it and back to level on release. */
   turn: boolean;
 }
+
+/** A place to walk: its rooms, where he can stand, the room that holds a point, where he is out, whether the creature lives there. */
+export interface World {
+  rooms: Room[];
+  free: (x: number, z: number, w: number) => boolean;
+  roomAt: (p: V4) => number;
+  exitZ: number;
+  creature: boolean;
+}
+export const PILOT: World = { rooms: ROOMS, free, roomAt, exitZ: EXIT_Z, creature: true };
+
+/** What his slice holds of a creature that is not there. */
+const NONE: Slice = { parts: 0, ranges: [], spheres: [], n: 0, a: [], b: [], p: [], e: [], s: [], u: [], v: [], q: [], hp: 0, hn: 0, ha: [], hb: [], hq: [], all: [0, 0, 0, 0, 0] };
 
 export const idle = (): Intent => ({ strafe: 0, fwd: 0, slide: 0, yaw: 0, pitch: 0, turn: false });
 
@@ -52,11 +65,15 @@ export interface Frame {
   ana: number;
   kata: number;
   events: string[];
+  /** Lights of a place that has its own (else the gas jets nearest him), and their strengths. */
+  lamps?: V4[];
+  lampK?: number[];
 }
 
 const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
 
 export class Game {
+  world: World;
   cam = new Camera();
   room = 0;
   time = 0;
@@ -75,16 +92,16 @@ export class Game {
   private speed = 0;
   private stuck = false;
   private inSlice = false;
-  private events: string[] = [];
+  protected events: string[] = [];
 
   /** The creature's root. */
   get pres(): V4 { return this.creature.pos; }
 
-  constructor(room = 0) { this.place(room); }
+  constructor(room = 0, world = PILOT) { this.world = world; this.place(room); }
 
   /** Put him at a room's start, level, facing +z. */
   place(room: number): void {
-    const [x, z, w] = ROOMS[room].start;
+    const [x, z, w] = this.world.rooms[room].start;
     this.cam = new Camera();
     this.cam.pos = v4(x, EYE, z, w);
     this.room = room;
@@ -116,7 +133,7 @@ export class Game {
     for (const ax of [0, 2, 3]) {
       const q = [...cam.pos] as V4;
       q[ax] += d[ax];
-      if (free(q[0], q[2], q[3])) { cam.pos = q; moved += d[ax] * d[ax]; }
+      if (this.world.free(q[0], q[2], q[3])) { cam.pos = q; moved += d[ax] * d[ax]; }
     }
     moved = Math.sqrt(moved);
     const want = len(d);
@@ -126,9 +143,10 @@ export class Game {
       this.stuck = true;
     } else this.stuck = false;
 
-    const r = roomAt([cam.pos[0], 1, cam.pos[2], cam.pos[3]]);
+    const r = this.world.roomAt([cam.pos[0], 1, cam.pos[2], cam.pos[3]]);
     if (r >= 0 && r !== this.room) { this.room = r; this.events.push('room'); }
-    if (cam.pos[2] > EXIT_Z) { this.out = true; this.events.push('out'); }
+    if (cam.pos[2] > this.world.exitZ) { this.out = true; this.events.push('out'); }
+    if (!this.world.creature) return;
 
     // once it has had him, the cell north of the nave is no shelter: closed in his slice, open to it through w
     const den = this.room === HALL + 1 && this.creature.met && cam.pos[2] < DEN_Z + 0.5;
@@ -161,14 +179,16 @@ export class Game {
 
   /** The frame to draw and to score; takes the events since the last one. */
   frame(): Frame {
-    const b = this.cam.basis(), [dw, ds] = this.offset();
+    const b = this.cam.basis(), here = this.world.creature, [dw, ds] = here ? this.offset() : [1e3, 1e3];
     const events = this.events;
     this.events = [];
+    // none here: its body far under the floor, so no light of it reaches him
+    const joints = here ? this.creature.joints : this.creature.joints.map((j): V4 => [j[0], j[1] - 1e3, j[2], j[3]]);
     return {
       room: this.room, time: this.time, lift: this.cam.lift,
       pos: this.cam.pos, r: b.r, u: b.u, f: b.f, a: b.a,
-      pres: this.pres, joints: this.creature.joints, bones: inSlice(this.creature.joints, this.cam.pos, b.a), gaze: this.creature.gaze, hunting: this.creature.hunting, dw, ds,
-      near: clamp(1 - this.touch() / 4, 0, 1),
+      pres: this.pres, joints, bones: here ? inSlice(joints, this.cam.pos, b.a) : NONE, gaze: this.creature.gaze, hunting: here && this.creature.hunting, dw, ds,
+      near: here ? clamp(1 - this.touch() / 4, 0, 1) : 0,
       fade: this.fade, out: this.outT, speed: this.speed, ghost: this.ghost, ana: this.ana, kata: this.kata, events,
     };
   }
