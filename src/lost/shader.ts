@@ -295,10 +295,11 @@ vec4 dab1(vec2 g){
   return vec4(hash(id), hash(id + 17.3), noise(vec3(g.x * 7., g.y * .5, 1.)), min(min(f.x, 1. - f.x), min(f.y, 1. - f.y)));
 }
 // dabs fixed to the surface at c, running along c.y, len times longer than wide, sized to the distance
+// a size keeps its seed across a level's border (a sphere about his eye), so no circle is drawn there
 vec4 dab(vec2 c, float t, float len){
-  float l = log2(max(t, .5) * 90. / (1.3 * min(uRes.x, uRes.y))), sc = exp2(floor(l));
+  float l = log2(max(t, .5) * 90. / (1.3 * min(uRes.x, uRes.y))), m = floor(l), sc = exp2(m);
   vec2 k = vec2(1., 1. / len);
-  return mix(dab1(c * k / sc), dab1(c * k / (2. * sc) + 5.), smoothstep(.6, 1., fract(l)));
+  return mix(dab1(c * k / sc + 5. * m), dab1(c * k / (2. * sc) + 5. * (m + 1.)), smoothstep(.6, 1., fract(l)));
 }
 
 // Tidewater, painted: an oil nocturne. Dabs fixed to the stone, values in six steps whose borders are the dabs, cold ramp, warm only at a flame

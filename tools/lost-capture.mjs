@@ -178,15 +178,24 @@ if (mode === 'pstill') {
 if (mode === 'pdisc') {
   // T1814: the far wall of the first room at two distances. Each frame drawn twice, as painted and with each pixel's stroke level (floor and fraction of
   // log2 depth) and surface; the colour step across a level's border (a sphere about his eye, a circle on a flat wall) over the step between neighbours
-  // beside the border on one level. A hard disc reads well above 1; fails above 1.25. `pdisc <dir> [prefix]`: <dir>/<prefix>-far.png, -near.png
-  const LEVEL = 'o = vec4(mix(col * (1. - uFade), EXIT, clamp(uOut * .5, 0., 1.)), 1.);';
-  const pages = [await open(1366, 768, '?paint&manual&scale=0.75'), await browser.newPage({ viewport: { width: 1366, height: 768 } })];
+  // beside the border on one level. A hard disc reads well above 1; fails above 1.25. `pdisc <dir> [prefix] [paint|pilot|slant]`: <dir>/<prefix>-far.png, -near.png
+  // T1815: the pilot (the cell's far wall) and the slant room, their dabs' level (shader.ts dab) the same way
+  const world = process.argv[5] ?? 'paint';
+  const TIDE = [['vec4 dab(vec2 c, float t, float len){\n  float l = ', 'float gLv = -8.;\nvec4 dab(vec2 c, float t, float len){\n  float l = gLv = '],
+    ['o = vec4(col, 1.);', 'o = s.kind == 1 ? vec4(fract(gLv), (floor(gLv) + 8.) / 16., fract(dot(s.n, vec4(1.3, 2.9, 4.7, 6.1)) * 3.7 + .37), 1.) : vec4(0.);']];
+  const W = {
+    paint: { q: '?paint&manual&scale=0.75', probe: [['o = vec4(mix(col * (1. - uFade), EXIT, clamp(uOut * .5, 0., 1.)), 1.);', 'o = vec4(fract(l), (floor(l) + 8.) / 16., fract(gA.w / 64.), 1.);']],
+      go: [{ set: { room: 0, did: true }, n: 2 }, { n: 33, keys: ['KeyE'] }, { n: 40 }], at: (z) => [12, z, 1.62], z: [1.2, 2.75] },
+    slant: { q: '?slant&manual&scale=0.75', probe: TIDE, go: [{ set: { room: 0, did: true }, n: 2 }, { n: 33, keys: ['KeyE'] }, { n: 40 }], at: (z) => [12, z, 1.62], z: [1.2, 2.75] },
+    pilot: { q: '?manual&scale=0.75', probe: TIDE, go: [{ set: { room: 0, did: true }, n: 2 }], at: (z) => [0, z, 0.5], z: [1.2, 3.5] },
+  }[world];
+  const pages = [await open(1366, 768, W.q), await browser.newPage({ viewport: { width: 1366, height: 768 } })];
   await pages[1].addInitScript((a) => {
     const P = WebGL2RenderingContext.prototype, src = P.shaderSource;
-    P.shaderSource = function (sh, s) { return src.call(this, sh, s.replace(a, 'o = vec4(fract(l), (floor(l) + 8.) / 16., fract(gA.w / 64.), 1.);')); };
-  }, LEVEL);
-  await pages[1].goto(base + '?paint&manual&scale=0.75');
-  await pages[1].waitForFunction(() => window.lost?.renderer.ready() && window.lost.renderer.ghosts.ready(), null, { timeout: 60000 });
+    P.shaderSource = function (sh, s) { for (const [f, t] of a) s = s.replace(f, t); return src.call(this, sh, s); };
+  }, W.probe);
+  await pages[1].goto(base + W.q);
+  await pages[1].waitForFunction((p) => window.lost?.renderer.ready() && (!p || window.lost.renderer.ghosts.ready()), world === 'paint', { timeout: 60000 });
   const grab = (page) => page.evaluate(() => {
     const L = window.lost, gl = document.getElementById('view').getContext('webgl2');
     const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h);
@@ -194,14 +203,12 @@ if (mode === 'pdisc') {
     return [w, h, Array.from(a)];
   });
   let worst = 0;
-  for (const [name, z] of [['far', 1.2], ['near', 2.75]]) {
+  for (const [name, z] of [['far', W.z[0]], ['near', W.z[1]]]) {
     const got = [];
     for (const page of pages) {
       await page.addStyleTag({ content: '#foot, #say { visibility: hidden }' });
-      await run(page, { set: { room: 0, did: true }, n: 2 });
-      await run(page, { n: 33, keys: ['KeyE'] });
-      await run(page, { n: 40 });
-      await run(page, { set: { pos: [12, z, 1.62] }, n: 40 });
+      for (const o of W.go) await run(page, o);
+      await run(page, { set: { pos: W.at(z) }, n: 40 });
       got.push(await grab(page));
     }
     await pages[0].screenshot({ path: join(out, `${process.argv[4] ?? 'before'}-${name}.png`) });
