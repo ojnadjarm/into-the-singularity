@@ -227,7 +227,10 @@ The strokes belong to the 4D surfaces, so a slide (Q/E) drags and repaints them;
 - Two passes (`render.ts` `PaintPass`): the view pass (render scale) writes colour, anchor, depth and surface id, light
   glow and the slide state; the stroke pass (canvas size, `PAINT_FRAG`) lays three sizes of stroke on a grid of the anchor
   (size by depth octave), each one colour sampled at its centre, with bristle streaks, impasto relief and the warm ground
-  in the gaps. Lamp and guide are paint: lighter, thicker pigment, a ring of strokes round the flame. The ghost slices
+  in the gaps. Between them a stroke table (T1820): one view texel in `STRIDE` each way writes its colour, for each of the
+  three sizes, to its stroke's slot in a `TABLE`-square hash, depth-tested so the texel nearest the stroke's centre wins;
+  the stroke pass reads that one colour per stroke, so a stroke whose centre hides behind a shelf lip is not sliced into
+  scan lines (it keeps the old per-pixel pick where the slot is empty or the winner lies off this surface). Lamp and guide are paint: lighter, thicker pigment, a ring of strokes round the flame. The ghost slices
   are drawn under the paint as chalk underdrawing (sanguine ana, pale blue kata).
 - Born and dies: `Trail` keeps the w he stood on `SETTLE` (0.9 s) ago (`uWl`). A point whose surface was not on that
   slice is new: bare ground first, strokes laid broad to fine as its w ages, settled 0.9 s after the slide ends. A
@@ -240,6 +243,7 @@ The strokes belong to the 4D surfaces, so a slide (Q/E) drags and repaints them;
 ```bash
 node tools/lost-capture.mjs ppeek <dir> [views] [t] | pcrop <dir> <view> [t] | pstills <dir> | pshots <dir> | pvideo <dir> | ptrans <dir> | pcompare <dir> | pstill | sfps 0.75 paint
 node tools/lost-capture.mjs pdisc <dir> [prefix] [paint|pilot|slant] | pdiscvideo <dir>   # T1814, T1815: no circle where the stroke or dab size steps (a size keeps its seed and weight)
+node tools/lost-capture.mjs partifacts <dir>   # T1818, T1820: each artifact class against its bound; ledge1..3 count 1-2 px slices under three shelf lips (`band`)
 node tools/lost-capture.mjs cdisc <dir> [prefix]   # T1817: no dark disc on the cell's far wall (a march step into the rock goes back to where the field crossed 0)
 ```
 

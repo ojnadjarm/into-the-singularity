@@ -158,22 +158,12 @@ export function lightsOn(fr: Frame, w: number, h: number): number[] {
   return q ? [q[0], q[1], 1] : [0, 0, 0];
 }
 
-export const PAINT_UNIFORMS = ['uRes', 'uGRes', 'uG0', 'uG1', 'uG2', 'uGhost', 'uGhostPx', 'uGhostK', 'uLight', 'uFade', 'uOut', 'uLag', 'uW', 'uWl', 'uMode'];
+export const PAINT_UNIFORMS = ['uRes', 'uGRes', 'uG0', 'uG1', 'uG2', 'uGhost', 'uGhostPx', 'uGhostK', 'uLight', 'uFade', 'uOut', 'uLag', 'uW', 'uWl', 'uMode', 'uT0', 'uT1', 'uT2'];
 
-/** The stroke pass: from the view's colour, anchors and slide state, the canvas. No clock: the same frame gives the same painting. */
-export const PAINT_FRAG = `#version 300 es
-precision highp float;
-// the canvas, and his view's textures (smaller: the march is the dear part, the strokes are laid at the canvas's own size)
-uniform vec2 uRes, uGRes, uGhostPx;
-uniform sampler2D uG0, uG1, uG2, uGhost;
-uniform vec4 uGhostK;
-uniform vec3 uLight;
-uniform float uFade, uOut, uLag, uW, uWl;
-uniform int uMode;
-out vec4 o;
-
-const vec3 GROUND = vec3(.15, .078, .045), TB = vec3(.47, .56, .47), TW = vec3(.95, .92, .74), TO = vec3(1., .56, .14), EXIT = vec3(1., .95, .78);
-// a stroke is this many times longer than wide; the middle layer's strokes are about PX of the canvas's short side wide
+/** The stroke table is TABLE x TABLE slots, one a stroke (T1820); one texel of his view in STRIDE each way writes to it. */
+export const TABLE = 512, STRIDE = 4;
+// the stroke grid, shared by the stroke pass and the stroke table
+const GRID = `// a stroke is this many times longer than wide; the middle layer's strokes are about PX of the canvas's short side wide
 const float LEN = 3.2, PX = .075;
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -181,7 +171,66 @@ float noise(vec2 p){
   vec2 i = floor(p), u = fract(p); u = u * u * (3. - 2. * u);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
 }
+// a stroke's slot in the table (x) and its check (y), from its cell, size and surface
+uvec2 slot(vec2 id, float seed, float surf){
+  uvec3 v = uvec3(ivec3(id, seed * 64. + surf) + 1048576);
+  uint h = v.x * 0x8da6b343u ^ v.y * 0xd8163841u ^ v.z * 0xcb1ab31fu;
+  h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+  return uvec2(h & ${TABLE * TABLE - 1}u, h >> 18);
+}
+`;
 
+/** The stroke table (T1820): texels of his view, once a stroke size, writes the view's colour into its stroke's slot; the depth test keeps the one nearest the stroke's centre, so a stroke whose centre is hidden (under a ledge) takes the nearest of it that shows, one colour for all its pixels. */
+export const TABLE_VERT = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D uG1;
+uniform int uGW;
+flat out ivec2 vT;
+flat out float vKey;
+${GRID}
+void main(){
+  int i = gl_VertexID / 3, k = gl_VertexID - 3 * i;
+  vT = ${STRIDE} * ivec2(i % uGW, i / uGW);
+  vec4 a = texelFetch(uG1, vT, 0);
+  float s = floor(log2(a.z * PX * 1.54)) + 1. - float(k), W = exp2(s);
+  // the cell as the stroke pass finds it
+  vec2 q = a.xy + W * .7 * (vec2(noise(a.xy / W * .4 + s), noise(a.xy / W * .4 + s + 31.)) - .5), g = q / (W * vec2(1., LEN));
+  g.y += hash(vec2(floor(g.x), s));
+  vec2 id = floor(g);
+  uvec2 h = slot(id, s, a.w);
+  vKey = float(h.y);
+  gl_PointSize = 1.;
+  // depth: how far from the stroke's centre, along the surface, in its widths
+  gl_Position = vec4((vec2(h.x % ${TABLE}u, h.x / ${TABLE}u) + .5) / ${TABLE}. * 2. - 1., length((id + .5 - g) * vec2(1., LEN)) * .5 - 1., 1.);
+}`;
+export const TABLE_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uG0, uG1, uG2;
+flat in ivec2 vT;
+flat in float vKey;
+layout(location = 0) out vec4 o0;
+layout(location = 1) out vec4 o1;
+layout(location = 2) out vec4 o2;
+// the view's colour; the stroke's check, the texel's anchor and depth; its slide state
+void main(){ o0 = texelFetch(uG0, vT, 0); o1 = vec4(vKey, texelFetch(uG1, vT, 0).xyz); o2 = vec4(texelFetch(uG2, vT, 0).z); }`;
+export const TABLE_UNIFORMS = ['uG0', 'uG1', 'uG2', 'uGW'];
+
+/** The stroke pass: from the view's colour, anchors and slide state, the canvas. No clock: the same frame gives the same painting. */
+export const PAINT_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+// the canvas, and his view's textures (smaller: the march is the dear part, the strokes are laid at the canvas's own size); the stroke table
+uniform vec2 uRes, uGRes, uGhostPx;
+uniform sampler2D uG0, uG1, uG2, uGhost, uT0, uT1, uT2;
+uniform vec4 uGhostK;
+uniform vec3 uLight;
+uniform float uFade, uOut, uLag, uW, uWl;
+uniform int uMode;
+out vec4 o;
+
+const vec3 GROUND = vec3(.15, .078, .045), TB = vec3(.47, .56, .47), TW = vec3(.95, .92, .74), TO = vec3(1., .56, .14), EXIT = vec3(1., .95, .78);
+${GRID}
 // this pixel's surface: anchor, depth, id; canvas pixels per unit of anchor, inverted, and 0 where it does not hold (its 2 x 2 pixels not all on one smooth piece)
 vec4 gA;
 mat2 gJi;
@@ -210,13 +259,22 @@ vec4 strokes(vec2 fc, float W, float seed, float late, float a){
   float body = 1. - smoothstep(.78 + .16 * br, 1., x + .1 * h2);
   float head = smoothstep(0., .05 + .08 * br, f.y), tail = 1. - smoothstep(.55 + .3 * h3, 1.02, f.y + .5 * br * f.y * f.y);
   float cov = body * head * tail * a;
-  // one colour a stroke: the view at its centre, when its centre lies on this surface
-  vec2 c = (id + .5 - vec2(0., shift)) * cell, off = gJi * (c - q);
-  off *= min(1., .12 * uRes.y / (length(off) + 1e-3));
-  vec2 at = (fc + off) / uRes;
-  vec4 c1 = texture(uG1, at);
-  if (c1.w != gA.w || abs(c1.z - gA.z) > .2 * gA.z + .05) at = fc / uRes;
-  vec4 c0 = texture(uG0, at), c2 = texture(uG2, at);
+  // one colour a stroke: the table's, the view nearest its centre that shows (T1820), when that can lie on this pixel's surface (no further off in depth than along it)
+  uvec2 k = slot(id, seed, gA.w);
+  ivec2 ts = ivec2(k.x % ${TABLE}u, k.x / ${TABLE}u);
+  vec4 t1 = texelFetch(uT1, ts, 0), c0, c2;
+  if (gJi != mat2(0.) && t1.x == float(k.y) && abs(t1.w - gA.z) <= 1.5 * length(t1.yz - gA.xy) + .02 + .02 * gA.z) {
+    c0 = texelFetch(uT0, ts, 0);
+    c2 = texelFetch(uT2, ts, 0).rrrr;
+  } else {
+    // else the view at its centre, when its centre lies on this surface
+    vec2 c = (id + .5 - vec2(0., shift)) * cell, off = gJi * (c - q);
+    off *= min(1., .12 * uRes.y / (length(off) + 1e-3));
+    vec2 at = (fc + off) / uRes;
+    vec4 c1 = texture(uG1, at);
+    if (c1.w != gA.w || abs(c1.z - gA.z) > .2 * gA.z + .05) at = fc / uRes;
+    c0 = texture(uG0, at); c2 = texture(uG2, at);
+  }
   vec2 st = state(c0, c2);
   // laid stroke by stroke: the broad ones first
   cov *= smoothstep(-.06, .06, h1 * .8 + .1 * late + .1 - st.x * 1.2);

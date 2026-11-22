@@ -345,12 +345,14 @@ if (mode === 'partifacts') {
   // T1818: the leaning wall's room at 1920 wide, one crop per artifact class, each scored on the painted pixels' grey (lum): `lone` the share of pixels
   // off all four neighbours that agree among themselves (dots, speckle, dotted arcs), `hair` of pixels darker than both neighbours across a 1 px line,
   // `grid` the grey's amplitude on the canvas weave's own screen-fixed pattern (a dither), `slice` of pixels on a horizontal cut. Each fails above its bound. `partifacts <dir>`
-  const SPOTS = { side: [[11.2, 2.2, 0.3], -1.5, -0.2], wall: [[12.4, 3.1, 0.3], 0.15, -0.35], flat: [[13.3, 6.5, 0.3], 1.571, -0.3], candle: [[13.5, 2.1, 0.3], 1.25, -0.5] };
+  // T1820: `band` of pixels in a 1 or 2 px horizontal slice (lighter or darker than the rows above and below, level with its row), under three ledges; PROBE as pspot
+  const SPOTS = { side: [[11.2, 2.2, 0.3], -1.5, -0.2], wall: [[12.4, 3.1, 0.3], 0.15, -0.35], flat: [[13.3, 6.5, 0.3], 1.571, -0.3], candle: [[13.5, 2.1, 0.3], 1.25, -0.5], close: [[13.4, 3, 0.3], 1.571, -0.8] };
   const CLASSES = [['crescents', 'side', [600, 120, 450, 330], 'hair', 0.02], ['arcs', 'wall', [200, 150, 1500, 800], 'lone', 0.0005],
     ['joints', 'flat', [800, 0, 700, 500], 'hair', 0.002], ['checker', 'flat', [800, 0, 700, 500], 'grid', 1],
     ['streaks', 'flat', [0, 860, 560, 200], 'hair', 0.002], ['wave', 'side', [540, 620, 300, 200], 'lone', 0.001],
-    ['sand', 'candle', [1150, 380, 250, 200], 'lone', 0.0002]];
-  const page = await probed(1920, 1080, '?paint&manual&scale=0.75', []);
+    ['sand', 'candle', [1150, 380, 250, 200], 'lone', 0.0002],
+    ['ledge1', 'flat', [10, 932, 530, 36], 'band', 0.0003], ['ledge2', 'side', [600, 870, 440, 30, -0.05], 'band', 0.0003], ['ledge3', 'close', [490, 581, 300, 40], 'band', 0.0003]];
+  const page = await probed(1920, 1080, '?paint&manual&scale=0.75', JSON.parse(process.env.PROBE ?? '[]'));
   for (const [name, at, yaw, pitch] of Object.entries(SPOTS).map(([k, v]) => [k, ...v])) {
     await spot(page, at, yaw, pitch);
     await page.screenshot({ path: join(out, `${name}.png`) });
@@ -359,14 +361,19 @@ if (mode === 'partifacts') {
       const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h);
       window.lost.frame(0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
       const L = (x, y) => { const i = 4 * ((h - 1 - y) * w + x); return 0.3 * a[i] + 0.5 * a[i + 1] + 0.2 * a[i + 2]; };
-      return cl.map(([, , [x0, y0, cw, ch], m]) => {
+      // a crop's fifth number slants it: its rows drop that many pixels a pixel to the right (a ledge seen at an angle)
+      return cl.map(([, , [x0, y0, cw, ch, sl = 0], m]) => {
         let s = 0, n = 0;
-        for (let y = y0 + 2; y < y0 + ch - 2; y++) for (let x = x0 + 2; x < x0 + cw - 2; x++) {
-          const c = L(x, y), l = L(x - 1, y), r = L(x + 1, y), u = L(x, y - 1), d = L(x, y + 1);
+        for (let y0r = y0 + 2; y0r < y0 + ch - 2; y0r++) for (let x = x0 + 2; x < x0 + cw - 2; x++) {
+          const y = y0r + Math.round(sl * (x - x0)), c = L(x, y), l = L(x - 1, y), r = L(x + 1, y), u = L(x, y - 1), d = L(x, y + 1);
           n++;
           if (m === 'lone') { const nb = [l, r, u, d]; s += Math.max(...nb) - Math.min(...nb) < 6 && Math.abs(c - (l + r + u + d) / 4) > 14 ? 1 : 0; }
           else if (m === 'hair') s += (l - c > 12 && r - c > 12 && Math.abs(l - r) < 8) || (u - c > 12 && d - c > 12 && Math.abs(u - d) < 8) ? 1 : 0;
           else if (m === 'grid') s += 4 * c * Math.sin((x + 0.5) * 2.1) * Math.sin((h - y - 0.5) * 2.1);
+          else if (m === 'band') {
+            const e = Math.abs(d - c) < 5 ? L(x, y + 2) : d;
+            s += (c - u) * (c - e) > 0 && Math.min(Math.abs(c - u), Math.abs(c - e)) > 10 && Math.abs(c - l) < 5 && Math.abs(c - r) < 5 ? 1 : 0;
+          }
           else s += Math.abs(c - u) > 12 && Math.abs(c - l) < 4 && Math.abs(c - r) < 4 ? 1 : 0;
         }
         return Math.abs(s / n);

@@ -7,7 +7,7 @@ import { LAMPS } from './level.ts';
 import { HEAD, HEART, sideOf } from './creature.ts';
 import { STEPS, GHOST_FAR, ghostBones } from './ghost.ts';
 import type { Frame } from './game.ts';
-import { PAINT_FRAG, PAINT_UNIFORMS, lightsOn, type PaintFrame } from './paint.ts';
+import { PAINT_FRAG, PAINT_UNIFORMS, TABLE, STRIDE, TABLE_VERT, TABLE_FRAG, TABLE_UNIFORMS, lightsOn, type PaintFrame } from './paint.ts';
 
 /** A gas jet lights nothing beyond this 4D distance. */
 const FAR = 11;
@@ -134,6 +134,11 @@ class PaintPass {
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private fbo: WebGLFramebuffer;
   private tex: WebGLTexture[];
+  /** The stroke table (T1820): its program, colour and check textures, framebuffer with depth. */
+  private tprog: WebGLProgram | null = null;
+  private tloc: Record<string, WebGLUniformLocation | null> = {};
+  private ttex: WebGLTexture[];
+  private tfbo: WebGLFramebuffer;
   private linked = false;
   private w = 0;
   private h = 0;
@@ -144,25 +149,49 @@ class PaintPass {
     gl.getExtension('EXT_color_buffer_float');
     this.fbo = gl.createFramebuffer()!;
     this.tex = [0, 1, 2].map(() => gl.createTexture()!);
+    this.tfbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.tfbo);
+    this.ttex = [gl.RGBA16F, gl.RGBA32F, gl.R16F].map((f, i) => {
+      const t = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, f, TABLE, TABLE);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+      return t;
+    });
+    const depth = gl.createRenderbuffer()!;
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, TABLE, TABLE);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   ready(): boolean {
     if (this.linked) return true;
     const { gl } = this, par = gl.getExtension('KHR_parallel_shader_compile');
-    if (!this.prog) {
-      const prog = this.prog = gl.createProgram()!;
-      for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, PAINT_FRAG]] as const) {
-        const sh = gl.createShader(type)!;
-        gl.shaderSource(sh, src);
-        gl.compileShader(sh);
-        gl.attachShader(prog, sh);
-      }
-      gl.linkProgram(prog);
+    if (!this.prog || !this.tprog) {
+      const link = (vert: string, frag: string): WebGLProgram => {
+        const prog = gl.createProgram()!;
+        for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const) {
+          const sh = gl.createShader(type)!;
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          gl.attachShader(prog, sh);
+        }
+        gl.linkProgram(prog);
+        return prog;
+      };
+      this.prog = link(VERT, PAINT_FRAG);
+      this.tprog = link(TABLE_VERT, TABLE_FRAG);
       return false;
     }
-    if (par && !gl.getProgramParameter(this.prog, par.COMPLETION_STATUS_KHR)) return false;
-    if (!gl.getProgramParameter(this.prog, gl.LINK_STATUS)) throw new Error('paint: ' + gl.getProgramInfoLog(this.prog));
+    for (const prog of [this.prog, this.tprog]) {
+      if (par && !gl.getProgramParameter(prog, par.COMPLETION_STATUS_KHR)) return false;
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('paint: ' + gl.getProgramInfoLog(prog));
+    }
     for (const k of PAINT_UNIFORMS) this.loc[k] = gl.getUniformLocation(this.prog, k);
+    for (const k of TABLE_UNIFORMS) this.tloc[k] = gl.getUniformLocation(this.tprog, k);
     this.linked = true;
     return true;
   }
@@ -188,13 +217,25 @@ class PaintPass {
 
   /** The canvas from the textures; the ghost slices' depths, strength k, as underdrawing. */
   end(fr: PaintFrame, ghost: GhostPass, k: number[], w: number, h: number): void {
-    const { gl, loc } = this;
+    const { gl, loc, tloc } = this;
+    [...this.tex, ghost.tex, ...this.ttex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+    gl.activeTexture(gl.TEXTURE0);
+    // the stroke table: one texel in STRIDE each way, three stroke sizes a texel
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.tfbo);
+    gl.viewport(0, 0, TABLE, TABLE);
+    gl.clearBufferfv(gl.COLOR, 1, [-1, 0, 0, 0]);
+    gl.clearBufferfv(gl.DEPTH, 0, [1]);
+    gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(this.tprog);
+    gl.uniform1i(tloc.uG0, 0); gl.uniform1i(tloc.uG1, 1); gl.uniform1i(tloc.uG2, 2);
+    const gw = Math.ceil(this.w / STRIDE), gh = Math.ceil(this.h / STRIDE);
+    gl.uniform1i(tloc.uGW, gw);
+    gl.drawArrays(gl.POINTS, 0, 3 * gw * gh);
+    gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     gl.useProgram(this.prog);
-    [...this.tex, ghost.tex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(loc.uG0, 0); gl.uniform1i(loc.uG1, 1); gl.uniform1i(loc.uG2, 2); gl.uniform1i(loc.uGhost, 3);
+    gl.uniform1i(loc.uG0, 0); gl.uniform1i(loc.uG1, 1); gl.uniform1i(loc.uG2, 2); gl.uniform1i(loc.uGhost, 3); gl.uniform1i(loc.uT0, 4); gl.uniform1i(loc.uT1, 5); gl.uniform1i(loc.uT2, 6);
     gl.uniform2f(loc.uRes, w, h);
     gl.uniform2f(loc.uGRes, this.w, this.h);
     gl.uniform2f(loc.uGhostPx, 1 / Math.max(ghost.w, 1), 1 / Math.max(ghost.h, 1));
