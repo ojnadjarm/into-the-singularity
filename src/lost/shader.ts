@@ -123,6 +123,8 @@ export interface Open {
   sky: string;
   /** GLSL vec2 in rd: a sky stroke's place for the stroke pass. */
   skyAnchor?: string;
+  /** Steps of the sea's mirror march, 12 when left out. */
+  mirror?: number;
 }
 /** A slice that is not flat (T1830), GLSL each: `w` the slice's w at p, `k` a bound on its slope, `cut` the ray's t where w jumps (in ro, rd; none: 1e5); `was` the slice's w at p SETTLE ago (reads uM; needed with paint). */
 export interface Bend { w: string; k: string; cut?: string; was?: string }
@@ -549,7 +551,7 @@ ${O ? '' : `      s.grout = 1. - smoothstep(.02, .02 + s.aa, min(abs(fract(p.x +
 `}      // the mirror: one more march, for the shapes and the sky only
       vec4 rr = rd - 2. * n * dot(rd, n);
       float rt = .06;
-      for (int i = 0; i < 12; i++) {
+      for (int i = 0; i < ${O?.mirror ?? 12}; i++) {
         vec4 q2 = ${B ? 'SP(p + rr * rt, 0.)' : 'p + rr * rt'};
         float e = ${O && pl.solid ? 'solid(q2)' : 'air(q2)'};
         if (e < .01 + .01 * rt) { s.rk = 1.; break; }
