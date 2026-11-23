@@ -76,7 +76,7 @@ export const hanchor = (p: V4, n: V4): [number, number, number] => {
   return [Math.cos(a) * u - Math.sin(a) * p[1], Math.sin(a) * u + Math.cos(a) * p[1], TREAD + 1 + 2 * mod4(Math.floor(k))];
 };
 
-/** The painted look: the slabs, the sea and the sky as anchorSrc lays them, every tread's top and riser a surface of its own; the stake's light and the door warm, the guide cold. */
+/** The painted look: the slabs, the sea and the sky as anchorSrc lays them, every tread's top and riser a surface of its own; the stake's light, the door and what the dress lit (red 1: windows, door frames) warm, the guide cold. */
 const PAINT: Paint = {
   anchor: `${anchorSrc([]).replace('vec4 anchor(', 'vec4 anchor0(')}// a tread's top and its riser: surfaces of their own, numbered by height
 vec4 anchor(vec4 p, vec4 n){
@@ -90,7 +90,7 @@ vec4 anchor(vec4 p, vec4 n){
 `,
   // the view under the strokes at 0.6 of the canvas where the render scale is 0.75 (the first lever of the plan's frame cost)
   view: 0.8,
-  glow: `vec2(uM[1].y * 5. * halo(BRO(uLamp[0]), rd, t, uLamp[0], 300.) + 1.5 * halo(ro, rd, t, vec4(0., 7., ${g(CORE.lo[2] - 0.1)}, uPos.w), 30.), .6 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, t, uM[3], 4.))`,
+  glow: `vec2(uM[1].y * 5. * halo(BRO(uLamp[0]), rd, t, uLamp[0], 300.) + 1.5 * halo(ro, rd, t, vec4(0., 7., ${g(CORE.lo[2] - 0.1)}, uPos.w), 30.) + .6 * step(abs(col.r - 1.), .001) * step(col.b, .5), .6 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, t, uM[3], 4.))`,
 };
 /** Sky strokes laid level along the horizon. */
 const POPEN: Open = { ...OPEN, skyAnchor: 'vec2(rd.y * 6., atan(rd.x, rd.z) * 2.)' };
