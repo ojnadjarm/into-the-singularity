@@ -1,6 +1,7 @@
 /** GLSL for the pilot: the level's vaulted boxes and the creature's bones written out as 4D distance fields, painted in Tidewater. */
 import { type Box, BOXES, OVER, EXIT_Z, RIB, RIB_W, CORBEL, TORN, TALL } from './level.ts';
 import { BONES, RADII, KIND, PARTS, BESIDE, FAT, SPAN, HEAD, VITAL, POLY, FACE, CAP } from './creature.ts';
+import { BEND_GLSL } from './bend.ts';
 
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 const v = (a: number[]): string => `vec4(${a.map(f).join(', ')})`;
@@ -107,14 +108,21 @@ vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
 
 `;
 
-/** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t); `m` declares `uniform vec4 uM[4]` (a demo's numbers) before `solid`. */
-export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint; m?: boolean }
+/** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t); `m` declares `uniform vec4 uM[4]` (a demo's numbers) before `solid`; `bend` bends his slice (needs `m`). */
+export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint; m?: boolean; bend?: Bend }
+/** A slice that is not flat (T1830), GLSL each: `w` the slice's w at p, `k` a bound on its slope, `cut` the ray's t where w jumps (in ro, rd; none: 1e5). */
+export interface Bend { w: string; k: string; cut?: string }
+/** The slice's w, its point at p (s along w beside it), the ray's origin for the halo of a light at l. */
+const bendSrc = (b: Bend): string => `${BEND_GLSL}float SW(vec4 p){ return ${b.w}; }
+vec4 SP(vec4 p, float s){ p.w = SW(p) + s; return p; }
+#define BRO(l) (ro + vec4(0., 0., 0., SW(l) - uPos.w))
+`;
 /** A place drawn for the stroke pass (T1808): GLSL that defines \`vec4 anchor(vec4 p, vec4 n)\` (a stroke's place on its 4D surface), and its lights' own glow as a vec2 (sees ro rd t). Needs \`solid\`. */
 export interface Paint { anchor: string; glow: string }
 const PILOT: Place = { boxes: BOXES, over: OVER, solid: '', exit: `smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.)` };
 
 /** The view's shader for a place. */
-export const frag = (pl: Place): string => { const P = pl.paint; return `#version 300 es
+export const frag = (pl: Place): string => { const P = pl.paint, B = pl.bend; return `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime, uFade, uOut, uNear;
@@ -143,7 +151,7 @@ ${NOISE}float fbm(vec3 p){ return .5 * noise(p) + .3 * noise(p * 2.3 + 7.) + .2 
 
 #define W(x) (x)
 #define WA(q, u, r) (r - length(vec2(q + r, u)))
-${AIR(pl)}
+${AIR(pl)}${B ? bendSrc(B) : ''}
 // what he sees: air with the torn shell above and, on the walls, ringed shafts, tomb chests, weepers, candles, a pierced gallery; gFl is the distance to the nearest flame
 float gFl;
 float seen(vec4 p){
@@ -357,7 +365,9 @@ void main(){
   vec4 rd = rd3.x * uR + rd3.y * uU + rd3.z * uF, ro = uPos;
   S s;
   s.kind = 0; s.edge = 1.; s.ga = 0.; s.gk = 0.; s.fmin = 9.;
-  float t = .02, last = 1e5, lastT = 1.;
+  float t = .02, last = 1e5, lastT = 1.;${B ? `
+  // the slice bent: a step over the path's speed, a landing on its cut, far hits kept within .01 of the surface
+  float K = ${B.k}, KS = inversesqrt(1. + K * K), tK = ${B.cut ?? '1e5'}, HC = K > 0. ? .01 : 1e5;` : ''}
   // which bones the ray passes: inside the sphere of the bone's part, then the tube round the bone; then where it enters the nearest, tC
   vec4 hz = ro - uHz;
   float hq = dot(hz, rd), tC = 1e5;
@@ -381,15 +391,15 @@ void main(){
     }
   }
   for (int i = 0; i < 80; i++) {
-    vec4 p = ro + rd * t;
+    vec4 p = ${B ? 'SP(ro + rd * t, 0.)' : 'ro + rd * t'};
     float d = seen(p);
     s.fmin = min(s.fmin, gFl);
     // a step that went into the rock (the far wall on a rib's z doubles a shaft's field there) goes back to where the field crossed 0
-    if (d < .001 + .0012 * t) { s.kind = 1; if (d < 0.) t = mix(lastT, t, last / (last - d)); break; }
+    if (d < ${B ? 'min(.001 + .0012 * t, HC) * KS' : '.001 + .0012 * t'}) { s.kind = 1; if (d < 0.${B ? ' && (t < tK || lastT > tK)' : ''}) t = mix(lastT, t, last / (last - d)); break; }
     // a silhouette: the ray came near something and left it again
     if (d > last && last < .5 * lastT) s.edge = min(s.edge, last / lastT);
     last = d; lastT = t;
-    t += d;
+    ${B ? 't = t < tK && t + d * KS > tK ? tK + .001 : t + d * KS;' : 't += d;'}
     if (t >= tC) { t = tC; s.kind = 2; break; }
     if (t > 30. || (p.y > 14. && rd.y > 0.)) { t = 30.; break; }
   }
@@ -414,7 +424,7 @@ ${P ? `  // two more steps onto the surface: a depth left ragged by the march (i
     if (k < uNh.x) s.ga += g; else s.gk += g;
   }
   if (s.kind == 2) { s.ga *= .2; s.gk *= .2; }
-  vec4 p = ro + rd * t, n = vec4(0., 1., 0., 0.);
+  vec4 p = ${B ? 'SP(ro + rd * t, 0.)' : 'ro + rd * t'}, n = vec4(0., 1., 0., 0.);
   const vec2 E = vec2(.004, 0.);
   float fl0 = 9.;
   if (s.kind == 1) {
@@ -446,8 +456,8 @@ ${P ? `  // two more steps onto the surface: a depth left ragged by the march (i
   for (int i = 0; i < ${LIT}; i++) {
     vec4 l = uLamp[i] - p;
     float d2 = dot(l, l);
-    s.glow += uLampK[i] * halo(ro, rd, t, uLamp[i], 2.5);
-    s.core += uLampK[i] * halo(ro, rd, t, uLamp[i], 150.);
+    s.glow += uLampK[i] * halo(${B ? 'BRO(uLamp[i])' : 'ro'}, rd, t, uLamp[i], 2.5);
+    s.core += uLampK[i] * halo(${B ? 'BRO(uLamp[i])' : 'ro'}, rd, t, uLamp[i], 150.);
     if (s.kind != 0) gas += uLampK[i] * max(dot(n, l) * inversesqrt(d2), 0.) / (1. + .6 * d2);
     if (s.kind == 2) s.spec += uLampK[i] * pow(max(dot(n, normalize(l * inversesqrt(d2) - rd)), 0.), 200.) / (1. + .3 * d2);
   }
@@ -516,14 +526,14 @@ ${P ? `  // two more steps onto the surface: a depth left ragged by the march (i
       vec4 rr = rd - 2. * n * dot(rd, n);
       float rt = .06;
       for (int i = 0; i < 12; i++) {
-        vec4 q2 = p + rr * rt;
+        vec4 q2 = ${B ? 'SP(p + rr * rt, 0.)' : 'p + rr * rt'};
         float e = air(q2);
         if (e < .01 + .01 * rt) { s.rk = 1.; break; }
-        rt += e * 1.35;
+        rt += e * 1.35${B ? ' * KS' : ''};
         if (rt > 18. || q2.y > 14.) break;
       }
       s.rt = rt; s.rs = sky(rr);
-      for (int i = 0; i < ${LIT}; i++) s.rg += uLampK[i] * (halo(p, rr, rt, uLamp[i], 2.5) + 40. * halo(p, rr, rt, uLamp[i], 150.));
+      for (int i = 0; i < ${LIT}; i++) ${B ? '{ vec4 pl = p + vec4(0., 0., 0., SW(uLamp[i]) - p.w); s.rg += uLampK[i] * (halo(pl, rr, rt, uLamp[i], 2.5) + 40. * halo(pl, rr, rt, uLamp[i], 150.)); }' : 's.rg += uLampK[i] * (halo(p, rr, rt, uLamp[i], 2.5) + 40. * halo(p, rr, rt, uLamp[i], 150.));'}
     } else if (abs(n.y) < .5) {
       // marks run left to right for him, right to left for his mirror image
       s.tc = (abs(n.w) > .5 ? (p.x + p.z) * .7071 : dot(p.xyz, cross(vec3(0., 1., 0.), n.xyz)))${P ? '' : ' + p.w'};
@@ -566,7 +576,9 @@ ${P ? `  // two more steps onto the surface: a depth left ragged by the march (i
   vec3 col;
   float out_ = clamp(uOut * .5, 0., 1.), vig = dot(uv, uv) * .25;
   col = tide(s, fc) * (1. - (.3 + .5 * uNear) * vig);
-${P ? `  // the stroke on this surface point; against the slice he came from (uWl): d0 > 0 the surface is new here, < 0 it was inside the rock
+${B ? `  // where the bent slice lies ana of his own w, warm; kata, cold; on it, as it is
+  if (s.kind == 1) { float dw = p.w - uPos.w; col = mix(col, dw > 0. ? col * vec3(1.6, .95, .55) + vec3(.05, .02, 0.) : col * vec3(.55, .95, 1.6) + vec3(0., .02, .05), .8 * smoothstep(.03, .8, abs(dw))); }
+` : ''}${P ? `  // the stroke on this surface point; against the slice he came from (uWl): d0 > 0 the surface is new here, < 0 it was inside the rock
   vec4 an = s.kind == 0 ? vec4(s.sk.z * .16, log(s.sk.w + .04) * .5, 1., 1.) : anchor(p, n);
   float d0 = 0., un = -1., tone = 0.;
   if (abs(uPos.w - uWl) > 1e-5) {
@@ -610,7 +622,7 @@ export const FRAG = frag(PILOT);
 export const GHOST_UNIFORMS = ['uM', 'uRes', 'uPos', 'uR', 'uU', 'uF', 'uSteps', 'uK', 'uWs', 'uSide', 'uGs', 'uGr', 'uN', 'uMask', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq'];
 
 /** The ghost pass, at a fraction of his view's size: per ghost slice (rgba: two ana, two kata) 1 / the depth of what its ray meets, the level and, as masked, the creature; 0 for the sky. */
-export const ghostFrag = (pl: Place): string => `#version 300 es
+export const ghostFrag = (pl: Place): string => { const B = pl.bend; return `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform vec4 uPos, uR, uU, uF, uSteps, uK, uSide, uGr, uGs[4];
@@ -620,21 +632,25 @@ uniform int uN;
 uniform uvec2 uMask[4];
 uniform vec4 uBa[${N}], uBe[${N}], uBs[${N}], uBu[${N}], uBv[${N}], uBp[${N}], uBq[${N}];
 out vec4 o;
-float W(float x){ return clamp(x * uWs, -1e5, 1e5); }
+${B ? `// a bent slice: its rays cross w, so w is met as it is
+#define W(x) (x)
+#define WA(q, u, r) (r - length(vec2(q + r, u)))` : `float W(float x){ return clamp(x * uWs, -1e5, 1e5); }
 // a vault pointed over w: in a level slice a flat ceiling, its height in y the distance
-float WA(float q, float u, float r){ float a = q + r; return uWs < 1e4 ? r - length(vec2(a, u)) : a < r ? sqrt(r * r - a * a) - u : -1e5; }
-${AIR(pl)}${SHARD}
+float WA(float q, float u, float r){ float a = q + r; return uWs < 1e4 ? r - length(vec2(a, u)) : a < r ? sqrt(r * r - a * a) - u : -1e5; }`}
+${AIR(pl)}${SHARD}${B ? bendSrc(B) : ''}
 float depth(vec4 ro, vec4 rd, uvec2 m, vec4 sc, float sr){
-  float t = .02;
+  float t = .02;${B ? `
+  // on the slice, its own step along w beside his
+  float K = ${B.k}, KS = inversesqrt(1. + K * K), tK = ${B.cut ?? '1e5'}, sw = ro.w - uPos.w;` : ''}
   for (int i = 0; i < 44; i++) {
-    vec4 p = ro + rd * t;
+    vec4 p = ${B ? 'SP(ro + rd * t, sw)' : 'ro + rd * t'};
     float d = air(p);
     if (d < .004 + .004 * t) break;
-    t += d;
+    ${B ? 't = t < tK && t + d * KS > tK ? tK + .001 : t + d * KS;' : 't += d;'}
     if (t > 30. || (p.y > 14. && rd.y > 0.)) { t = 1e5; break; }
   }
   // two more steps onto the surface: a ragged depth would draw as lines
-  if (t < 1e4) { t += air(ro + rd * t); t += air(ro + rd * t); }
+  if (t < 1e4) { ${B ? 't += air(SP(ro + rd * t, sw)) * KS; t += air(SP(ro + rd * t, sw)) * KS;' : 't += air(ro + rd * t); t += air(ro + rd * t);'} }
   // the torn shell counts as sky: its ragged rim drew most of the noise
   if (t < 1e4 && (ro + rd * t).y > tearY(ro + rd * t) - .3) t = 1e5;
   vec4 oc = ro - sc;
@@ -655,7 +671,7 @@ void main(){
     c[g] = t < 1e4 ? 1. / (t * rd3.z) : 0.;
   }
   o = c;
-}`;
+}`; };
 export const GHOST_FRAG = ghostFrag(PILOT);
 
 export const LINE_UNIFORMS = ['uRes', 'uGhost', 'uGhostK', 'uGhostPx', 'uFade', 'uOut'];

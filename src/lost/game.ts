@@ -140,7 +140,8 @@ export class Game {
     for (const ax of [0, 2, 3]) {
       const q = [...cam.pos] as V4;
       q[ax] += d[ax];
-      if (this.world.free(q[0], q[2], q[3])) { cam.pos = q; moved += d[ax] * d[ax]; }
+      const l = this.land(q);
+      if (this.world.free(l[0], l[2], l[3])) { cam.pos = l; moved += d[ax] * d[ax]; }
     }
     moved = Math.sqrt(moved);
     const want = len(d);
@@ -171,6 +172,9 @@ export class Game {
     if (inSlice !== this.inSlice) this.events.push(inSlice ? 'enter' : 'leave');
     this.inSlice = inSlice;
   }
+
+  /** Where a step lands: a level slice leaves q as it is. */
+  protected land(q: V4): V4 { return q; }
 
   /** Distance from his body to the creature. */
   touch(): number {

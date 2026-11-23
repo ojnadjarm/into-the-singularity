@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths).
+// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync } from 'node:fs';
@@ -744,6 +744,91 @@ if (mode === 'demo') {
     console.log(`demo ${id}: ${rest.toFixed(1)} ms a frame at rest, ${along.toFixed(1)} ms along the path (1366x768, scale 0.75, no vsync), load ${load.toFixed(2)}`);
     if (!end.out) { console.error(`demo ${id}: FAIL, the path does not end out`); process.exitCode = 1; }
     if (Math.max(rest, along) > FLOOR) { console.error(`demo ${id}: FAIL, over ${FLOOR} ms a frame`); process.exitCode = 1; }
+  }
+}
+
+if (mode === 'bend') {
+  // T1830: the bent slice's proof room at one spot before the leaning wall: at k 0 it is the slant room (mean difference under 1/255);
+  // at k 0.4 the wall's edge stands within 8 px of the column bend.ts predicts; ms a frame at k 0, 0.4, 1. Exit 1 on a miss or over 12 ms at k 0 or 0.4
+  const { bowl } = await import('../src/lost/bend.ts');
+  const { XC, A_Z, A_T, edgeA } = await import('../src/lost/slant.ts');
+  const { KMAX } = await import('../src/lost/demos/bend.ts');
+  const AT = [XC, 1.2, 1], FACE = A_Z - A_T, Y = 1, FLOOR = 12;
+  const at = (page, k) => page.evaluate(({ AT, k }) => {
+    const L = window.lost, g = L.game;
+    g.place(0);
+    [g.cam.pos[0], g.cam.pos[2], g.cam.pos[3]] = AT;
+    if (k !== null) g.k = k;
+    L.frame(0);
+  }, { AT, k });
+  // the canvas's pixels right after a frame, bottom row first
+  const pixels = (page) => page.evaluate(() => {
+    const L = window.lost, gl = L.renderer.gl, c = L.renderer.canvas;
+    L.frame(0);
+    const px = new Uint8Array(c.width * c.height * 4);
+    gl.readPixels(0, 0, c.width, c.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let s = '';
+    for (let i = 0; i < px.length; i += 0x8000) s += String.fromCharCode(...px.subarray(i, i + 0x8000));
+    return { w: c.width, h: c.height, b64: btoa(s) };
+  }).then((r) => ({ ...r, px: Buffer.from(r.b64, 'base64') }));
+  const hide = (page) => page.addStyleTag({ content: '#foot, #say { visibility: hidden }' });
+  const slant = await open(1366, 768, '?slant&manual&scale=0.75'), bent = await open(1366, 768, '?m=bend&manual&scale=0.75');
+  await hide(slant); await hide(bent);
+  await at(slant, null); await at(bent, 0);
+  const a = await pixels(slant), b = await pixels(bent);
+  let diff = 0, n = 0;
+  for (let i = 0; i < a.px.length; i += 4) for (let c = 0; c < 3; c++) { diff += Math.abs(a.px[i + c] - b.px[i + c]); n++; }
+  const mean = diff / n;
+  await bent.screenshot({ path: join(out, 'bend-0.png') });
+  console.log(`bend: k 0 against ?slant, mean difference ${mean.toFixed(3)} of 255 (${a.w}x${a.h})`);
+  if (a.w !== b.w || mean >= 1) { console.error('bend: FAIL, k 0 is not the slant room'); process.exitCode = 1; }
+  // the edge: where x = edgeA(w) on the bowl, on the wall's face; projected as the view does, uv = (2 fc - res) / min(res) along (uv, 1.3)
+  const s = bowl(AT[0], AT[1], AT[2], KMAX);
+  let lo = XC - 3, hi = XC + 3;
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (m < edgeA(s(m, FACE))) lo = m; else hi = m; }
+  const xe = (lo + hi) / 2, col = (u) => (u * Math.min(b.w, b.h) + b.w) / 2;
+  const want = col(1.3 * (xe - AT[0]) / (FACE - AT[1])), row = Math.round((1.3 * (Y - 1.6) / (FACE - AT[1]) * Math.min(b.w, b.h) + b.h) / 2);
+  await at(bent, KMAX);
+  await bent.screenshot({ path: join(out, 'bend-04.png') });
+  // the measure: the same page's shader drawing only the wall's face (its normal toward him), white
+  const probe = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  await probe.addInitScript((face) => {
+    const P = WebGL2RenderingContext.prototype, src = P.shaderSource;
+    P.shaderSource = function (sh, s) { return src.call(this, sh, s.includes('SW(') ? s.replace('o = vec4(col, 1.);', `o = vec4(vec3(s.kind == 1 && abs(p.z - ${face}) < .02 && n.z < -.7 ? 1. : 0.), 1.);`) : s); };
+  }, FACE.toFixed(4));
+  await probe.goto(base + '?m=bend&manual&scale=0.75');
+  await probe.waitForFunction(() => window.lost?.renderer.ready(), null, { timeout: 60000 });
+  await at(probe, KMAX);
+  const m = await pixels(probe);
+  // the longest white run on the row, its left end
+  let best = [0, -1], start = -1;
+  for (let x = 0; x <= m.w; x++) {
+    const white = x < m.w && m.px[(row * m.w + x) * 4] > 127;
+    if (white && start < 0) start = x;
+    if (!white && start >= 0) { if (x - start > best[1] - best[0]) best = [start, x]; start = -1; }
+  }
+  const got = best[0], miss = Math.abs(got - want) * 1366 / m.w;
+  console.log(`bend: at k ${KMAX} the leaning wall's edge at column ${got}, predicted ${want.toFixed(1)} (x ${xe.toFixed(3)}, w ${s(xe, FACE).toFixed(3)}); miss ${miss.toFixed(1)} px of 1366, the face ${best[1] - best[0]} px wide`);
+  if (!(best[1] > best[0]) || miss > 8) { console.error('bend: FAIL, the edge is not where bend.ts puts it'); process.exitCode = 1; }
+  await probe.close();
+  // ms a frame, no vsync, at rest
+  const load = loadavg()[0];
+  for (const k of [0, KMAX, 1]) {
+    await at(bent, k);
+    const ms = await bent.evaluate(() => {
+      const L = window.lost, gl = L.renderer.gl, px = new Uint8Array(4);
+      const once = () => { L.frame(0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+      once();
+      let best = 1e9;
+      for (let b = 0; b < 8; b++) {
+        const t = performance.now();
+        for (let i = 0; i < 8; i++) once();
+        best = Math.min(best, (performance.now() - t) / 8);
+      }
+      return best;
+    });
+    console.log(`bend: k ${k}: ${ms.toFixed(1)} ms a frame (1366x768, scale 0.75, no vsync), load ${load.toFixed(2)}`);
+    if (k < 1 && ms > FLOOR) { console.error(`bend: FAIL, over ${FLOOR} ms a frame at k ${k}`); process.exitCode = 1; }
   }
 }
 
