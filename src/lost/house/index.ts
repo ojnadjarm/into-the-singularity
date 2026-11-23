@@ -13,6 +13,6 @@ const secs = (ps: Part[]): number => ps.reduce((t, p) => t + p.path.reduce((u, [
 
 export const house = (plain: boolean): Demo => ({
   id: 'house', name: 'The House on the Stack', does: 'Climb a house whose stairs are whole only through w', d1: 'bends', built: true,
-  keys: { slide: 'slide', use: 'drive / pull the stake' }, make: () => new HouseGame(), place: hplace(plain),
+  keys: { slide: 'slide', turn: 'hold: the bowl, Q E tip it', use: 'drive / pull the stake' }, make: () => new HouseGame(), place: hplace(plain),
   path: PARTS.flatMap((p) => p.path), marks: Object.fromEntries(PARTS.map((p, i) => [p.mark, secs(PARTS.slice(0, i))])),
 });
