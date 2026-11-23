@@ -109,8 +109,8 @@ vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
 
 `;
 
-/** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t); `m` declares `uniform vec4 uM[4]` (a demo's numbers) before `solid`; `bend` bends his slice (needs `m`). */
-export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint; m?: boolean; bend?: Bend; open?: Open; dress?: string }
+/** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t); `m` declares `uniform vec4 uM[4]` (a demo's numbers) before `solid`; `bend` bends his slice (needs `m`); `shared`: the matter's repeated probes go through one call each in a loop, a shorter compile (T1876). */
+export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint; m?: boolean; bend?: Bend; open?: Open; dress?: string; shared?: boolean }
 /** A place under the open sky (T1853): no torn shell, its own reach, haze, light and sky; the floor at y 0 is the sea that mirrors it. */
 export interface Open {
   far: number;
@@ -430,7 +430,7 @@ void main(){
     if (t > ${f(O?.far ?? 30)} || (p.y > ${f(O?.top ?? 14)} && rd.y > 0.)) { t = ${f(O?.far ?? 30)}; break; }
   }
 ${P ? `  // two more steps onto the surface: a depth left ragged by the march (in rings about a flame) sends the strokes' colour astray
-  if (s.kind == 1) { ${B ? 't += seen(SP(ro + rd * t, 0.)) * KS; t += seen(SP(ro + rd * t, 0.)) * KS;' : 't += seen(ro + rd * t); t += seen(ro + rd * t);'} }
+  if (s.kind == 1) ${pl.shared ? `for (int j = 0; j < 2; j++) t += ${B ? 'seen(SP(ro + rd * t, 0.)) * KS' : 'seen(ro + rd * t)'};` : `{ ${B ? 't += seen(SP(ro + rd * t, 0.)) * KS; t += seen(SP(ro + rd * t, 0.)) * KS;' : 't += seen(ro + rd * t); t += seen(ro + rd * t);'} }`}
 ` : ''}  // its silhouette: how near the ray came to each bone it passed, where it passed the bone's axis
   if (s.kind != 2) for (int k = 0; k < uN; k++) if (((k < 32 ? gLo >> k : gHi >> (k - 32)) & 1u) != 0u) {
     vec4 ba = uBe[k] / dot(uBe[k], uBe[k]), w0 = ro - uBa[k];
@@ -452,10 +452,16 @@ ${P ? `  // two more steps onto the surface: a depth left ragged by the march (i
   if (s.kind == 2) { s.ga *= .2; s.gk *= .2; }
   vec4 p = ${B ? 'SP(ro + rd * t, 0.)' : 'ro + rd * t'}, n = vec4(0., 1., 0., 0.);
   const vec2 E = vec2(.004, 0.);
-  float fl0 = 9.;
+  float fl0 = 9.${pl.shared ? ', c0 = 0.' : ''};
   if (s.kind == 1) {
-    float c0 = seen(p); fl0 = gFl;
-    if (p.y > .003) n = normalize(vec4(seen(p + E.xyyy), seen(p + E.yxyy), seen(p + E.yyxy), seen(p + E.yyyx)) - c0);
+${pl.shared ? `    // c0, then the field a step along x, y, z and w
+    vec4 nd;
+    for (int j = 0; j < (p.y > .003 ? 5 : 1); j++) {
+      float e = seen(p + (j == 1 ? E.xyyy : j == 2 ? E.yxyy : j == 3 ? E.yyxy : j == 4 ? E.yyyx : E.yyyy));
+      if (j == 0) { c0 = e; fl0 = gFl; } else if (j == 1) nd.x = e; else if (j == 2) nd.y = e; else if (j == 3) nd.z = e; else nd.w = e;
+    }
+    if (p.y > .003) n = normalize(nd - c0);` : `    float c0 = seen(p); fl0 = gFl;
+    if (p.y > .003) n = normalize(vec4(seen(p + E.xyyy), seen(p + E.yxyy), seen(p + E.yyxy), seen(p + E.yyyx)) - c0);`}
   }
   int hit = gK;
   if (s.kind == 2) { pres(p, false, 1e5); hit = gK; facet(p, hit, gD2 - bone(p, hit)); n = gN; }
@@ -569,9 +575,16 @@ ${O ? '' : `      float v = (p.y - 1.28) / .3, k = clamp(floor(p.w) + 1., 1., 7.
       s.tally = (1. - smoothstep(.016, .016 + s.aa, du)) * step(0., v) * step(v, 1.) * step(fl0, 8.5) * step(.3, s.facing + .3);
 `}      // a wall that is not there a step along the hidden axis
       vec4 q = p - n * .45, h = uA - n * dot(n, uA);
-      float rock = step(air(q), 0.);
+${pl.shared ? `      // the rock at q, then the air .7 and 1.4 along h, then against it
+      float rock, a1, a2, k1, k2;
+      for (int j = 0; j < 5; j++) {
+        float e = air(q + h * (j == 1 ? .7 : j == 2 ? 1.4 : j == 3 ? -.7 : j == 4 ? -1.4 : 0.));
+        if (j == 0) rock = step(e, 0.); else if (j == 1) a1 = e; else if (j == 2) a2 = e; else if (j == 3) k1 = e; else k2 = e;
+      }
+      s.ca = rock * max(step(0., a1), .5 * step(0., a2));
+      s.ck = rock * max(step(0., k1), .5 * step(0., k2));` : `      float rock = step(air(q), 0.);
       s.ca = rock * max(step(0., air(q + h * .7)), .5 * step(0., air(q + h * 1.4)));
-      s.ck = rock * max(step(0., air(q - h * .7)), .5 * step(0., air(q - h * 1.4)));
+      s.ck = rock * max(step(0., air(q - h * .7)), .5 * step(0., air(q - h * 1.4)));`}
       // ashlar: courses, each stone its own tone
       float cy = p.y / .42, bx = s.tc / .9 + .5 * mod(floor(cy), 2.);
       s.joint = (1. - smoothstep(.008, .014 + s.aa, min(min(fract(cy), 1. - fract(cy)) * .42, min(fract(bx), 1. - fract(bx)) * .9))) * (1. - s.gl);
@@ -609,10 +622,47 @@ ${B ? `  // where the bent slice lies ana of his own w, warm; kata, cold; on it,
   float d0 = 0., un = -1., tone = 0.;
   if (${B ? 'abs(SWL(p) - SW(p)) > 1e-5' : 'abs(uPos.w - uWl) > 1e-5'}) {
     vec4 back = vec4(0., 0., 0., ${B ? 'SWL(p) - SW(p)' : 'uWl - uPos.w'});
-    if (s.kind == 1) d0 = seen(p + back)${B ? ' - seen(p)' : ''};
+    if (s.kind == 1) d0 = seen(p + back)${B ? (pl.shared ? ' - c0' : ' - seen(p)') : ''};
     // was this line of sight shut by a mover on the slice he came from? its deepest point in it then (mO at tb), the same point now (mN)
     float tm = .05, mO = 1e5, tb = 0., te = min(t, 24.) - .08;
-    for (int i = 0; i < 20 && tm < te; i++) {
+${pl.shared ? `    // every step below through one call of solid: ph 0 the march, 1 at p, 2 at pc, 3 the secant, 4 the gradient, 5 done
+    float mN = 0., ua = 0., ub = 1., fa = 0., fb = 0., um = 0.;
+    vec3 g = vec3(0.);
+    vec4 pc = p;
+    int ph = 0, j = 0;
+    for (int i = 0; i < 32; i++) {
+      if (ph == 0 && (j == 20 || tm >= te)) {
+        pc = ${B ? 'SP(ro + rd * tb, 0.);\n        back.w = SWL(pc) - SW(pc);' : 'ro + rd * tb;'}
+        ph = mO < 0. ? (d0 < 0. ? 1 : 2) : 5;
+      }
+      if (ph == 5) break;
+      float e = solid(ph == 0 ? ${B ? 'SPL(ro + rd * tm)' : 'ro + rd * tm + back'} : ph == 1 ? p : ph == 2 ? pc : ph == 3 ? pc + back * um : pc + (j == 0 ? E.xyyy : j == 1 ? E.yxyy : E.yyxy));
+      if (ph == 0) {
+        if (e < mO) { mO = e; tb = tm; }
+        tm += max(abs(e), .15);
+        j++;
+      } else if (ph == 1) ph = e < .02 ? 5 : 2;
+      else if (ph == 2) {
+        mN = e; fa = mN; fb = mO; j = 0;
+        ph = mN > .002 ? 3 : 5;
+      } else if (ph == 3) {
+        if (e > 0.) { ua = um; fa = e; } else { ub = um; fb = e; }
+        if (++j == 4) { j = 0; ph = 4; }
+      } else {
+        if (j == 0) g.x = e; else if (j == 1) g.y = e; else g.z = e;
+        if (++j == 3) ph = 5;
+      }
+      if (ph == 3) um = clamp(ua + (ub - ua) * fa / (fa - fb), ua + .1 * (ub - ua), ub - .1 * (ub - ua));
+    }
+    // the canvas a mover has left: how long ago its edge passed this line of sight (0 now, 1 on the slice he came from), and the tone of the stroke on its face that passed
+    if (mN > .002) {
+      un = ua + (ub - ua) * fa / (fa - fb);
+      g = (g - mN) / E.x;
+      vec4 ft = anchor(pc - vec4(g, 0.) * mN / max(dot(g, g), .01), vec4(g, 0.));
+      tone = noise(vec3(ft.x * 16., ft.y * 1.5, ft.z));
+    }
+  }
+` : `    for (int i = 0; i < 20 && tm < te; i++) {
       float e = solid(${B ? 'SPL(ro + rd * tm)' : 'ro + rd * tm + back'});
       if (e < mO) { mO = e; tb = tm; }
       tm += max(abs(e), .15);
@@ -634,7 +684,7 @@ ${B ? `  // where the bent slice lies ana of his own w, warm; kata, cold; on it,
       tone = noise(vec3(ft.x * 16., ft.y * 1.5, ft.z));
     }
   }
-  vec2 gw = ${P.glow};
+`}  vec2 gw = ${P.glow};
   // light is pigment too: the glow goes into the colour the strokes take
   o = vec4(col + vec3(.8, .92, 1.) * gw.y + TO * .6 * min(gw.x, 1.5), d0);
   o1 = vec4(an.xy, s.kind == 0 ? 1.6 : t, an.z);

@@ -107,7 +107,7 @@ const POPEN: Open = { ...OPEN, skyAnchor: 'vec2(rd.y * 6., atan(rd.x, rd.z) * 2.
 /** The house's place: plain, or painted (T1859). */
 export const hplace = (plain: boolean): Place => ({
   boxes: [box(0, AIR.lo[0], AIR.hi[0], AIR.hi[1], AIR.lo[2], AIR.hi[2], ALLW[0], ALLW[1], 0, '')], over: [],
-  solid: solid(PARTS.flatMap((p) => p.groups)), flatW: true, m: true, bend: BEND, open: plain ? OPEN : POPEN, exit: '0.',
+  solid: solid(PARTS.flatMap((p) => p.groups)), flatW: true, m: true, bend: BEND, open: plain ? OPEN : POPEN, exit: '0.', shared: true,
   dress: STONE + PARTS.map((p) => p.dress ?? '').join('') + GUIDE,
   ...(plain ? {} : { paint: paint(PARTS.flatMap((p) => p.groups).flatMap((gr) => gr.flights ?? [])) }),
 });
