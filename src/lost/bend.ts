@@ -18,9 +18,9 @@ export const slope = (s: Bent, x: number, z: number, e = 1e-4): number =>
   Math.hypot(s(x + e, z) - s(x - e, z), s(x, z + e) - s(x, z - e)) / (2 * e);
 
 const GRID = [-1, -0.5, 0, 0.5, 1].map((k) => k * BODY);
-/** He stands at x z: his body, a 5 x 5 grid of BODY at y 1, is air on the slice. */
-export const stands = (air: (p: V4) => number, s: Bent, x: number, z: number): boolean =>
-  GRID.every((a) => GRID.every((b) => air([x + a, 1, z + b, s(x + a, z + b)]) >= 0));
+/** He stands at x z: his body, a 5 x 5 grid of BODY at y (1 when left out), is air on the slice. */
+export const stands = (air: (p: V4) => number, s: Bent, x: number, z: number, y = 1): boolean =>
+  GRID.every((a) => GRID.every((b) => air([x + a, y, z + b, s(x + a, z + b)]) >= 0));
 
 /** The straight way a -> b over the floor plan, on the slice, is air. */
 export function joined(air: (p: V4) => number, s: Bent, a: [number, number], b: [number, number], n = 400): boolean {

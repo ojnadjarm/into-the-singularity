@@ -4,11 +4,16 @@ import { Camera, EYE } from '../camera.ts';
 import { type Room, ROOMS, HALL, EXIT_Z, free, roomAt } from './level.ts';
 import { Creature, TOUCH, REACH, DEN_Z, sdCreature, inSlice, type Slice } from './creature.ts';
 import { ghostSides, GHOST_ALWAYS } from './ghost.ts';
+import { STEP } from './stair.ts';
 
 export const WALK = 2.4;
 export const SLIDE = 1.2;
 /** The held look's swing, in quarter turns a second, eased at both ends. */
 export const TURN = 0.8;
+/** How fast he falls, units a second. */
+export const FALL = 9;
+/** How fast his eye follows his feet over a step, a second. */
+const EASE = 12;
 
 export interface Intent {
   strafe: number;
@@ -28,12 +33,19 @@ export interface Intent {
 /** A place to walk: its rooms, where he can stand, the room that holds a point, where he is out, whether the creature lives there. */
 export interface World {
   rooms: Room[];
-  free: (x: number, z: number, w: number) => boolean;
+  /** y: his feet (0 when left out). */
+  free: (x: number, z: number, w: number, y?: number) => boolean;
   roomAt: (p: V4) => number;
   exitZ: number;
   creature: boolean;
+  /** The top he stands on at x z w (`stair.ts` ground); without it the world is flat at 0. */
+  ground?: (x: number, z: number, w: number, feet: number) => number;
+  /** A walked step whose ground lies more than this under his feet is refused. */
+  drop?: number;
+  /** Feet at or under it: put back at his room's start, `fell` counts it. */
+  sea?: number;
 }
-export const PILOT: World = { rooms: ROOMS, free, roomAt, exitZ: EXIT_Z, creature: true };
+export const PILOT: World = { rooms: ROOMS, free: (x, z, w) => free(x, z, w), roomAt, exitZ: EXIT_Z, creature: true };
 
 /** What his slice holds of a creature that is not there. */
 const NONE: Slice = { parts: 0, ranges: [], spheres: [], n: 0, a: [], b: [], p: [], e: [], s: [], u: [], v: [], q: [], hp: 0, hn: 0, ha: [], hb: [], hq: [], all: [0, 0, 0, 0, 0] };
@@ -94,6 +106,9 @@ export class Game {
   kata = 0;
   ghostAlways = GHOST_ALWAYS;
   caught = 0;
+  /** The height of his feet, and how often he fell into the sea. */
+  feet = 0;
+  fell = 0;
   out = false;
   private outT = 0;
   private speed = 0;
@@ -112,6 +127,7 @@ export class Game {
     this.cam = new Camera();
     this.cam.pos = v4(x, EYE, z, w);
     this.room = room;
+    this.feet = 0;
     this.swing = 0;
     this.creature = new Creature();
     this.out = false;
@@ -137,11 +153,28 @@ export class Game {
     const k = Math.max(1, Math.hypot(i.strafe, i.fwd)), wk = level ? WALK * dt / k : 0;
     const d = add(add(scale(cam.R, i.strafe * wk), scale(cam.F, i.fwd * wk)), scale(cam.A, i.slide * SLIDE * dt));
     let moved = 0;
+    const ground = this.world.ground, drop = this.world.drop;
     for (const ax of [0, 2, 3]) {
       const q = [...cam.pos] as V4;
       q[ax] += d[ax];
       const l = this.land(q);
-      if (this.world.free(l[0], l[2], l[3])) { cam.pos = l; moved += d[ax] * d[ax]; }
+      if (!ground) {
+        if (this.world.free(l[0], l[2], l[3])) { cam.pos = l; moved += d[ax] * d[ax]; }
+        continue;
+      }
+      // a walk never steps off an edge higher than drop; a slide may take the ground away
+      const h = ground(l[0], l[2], l[3], this.feet);
+      if ((ax !== 3 && drop !== undefined && h < this.feet - drop) || !this.world.free(l[0], l[2], l[3], Math.max(h, this.feet))) continue;
+      cam.pos = l; moved += d[ax] * d[ax];
+      if (h > this.feet) this.feet = h;
+    }
+    if (ground) {
+      const h = ground(cam.pos[0], cam.pos[2], cam.pos[3], this.feet);
+      // a step down sets him down; deeper he falls, held where his body would sink into an edge he leans over
+      const down = h >= this.feet - STEP, f = down ? h : Math.max(h, this.feet - FALL * dt);
+      if (down || this.world.free(cam.pos[0], cam.pos[2], cam.pos[3], f)) this.feet = f;
+      if (this.world.sea !== undefined && this.feet <= this.world.sea) { this.fell++; this.events.push('fell'); this.place(this.room); return; }
+      cam.pos[1] += (this.feet + EYE - cam.pos[1]) * (dt > 0 ? 1 - Math.exp(-EASE * dt) : 1);
     }
     moved = Math.sqrt(moved);
     const want = len(d);
@@ -151,7 +184,7 @@ export class Game {
       this.stuck = true;
     } else this.stuck = false;
 
-    const r = this.world.roomAt([cam.pos[0], 1, cam.pos[2], cam.pos[3]]);
+    const r = this.world.roomAt([cam.pos[0], this.feet + 1, cam.pos[2], cam.pos[3]]);
     if (r >= 0 && r !== this.room) { this.room = r; this.events.push('room'); }
     if (cam.pos[2] > this.world.exitZ) { this.out = true; this.events.push('out'); }
     if (!this.world.creature) return;
