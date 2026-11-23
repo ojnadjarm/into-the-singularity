@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { V4 } from '../src/math4.ts';
-import { frag, ghostFrag } from '../src/lost/shader.ts';
+import { frag, ghostFrag, passes } from '../src/lost/shader.ts';
 import { normalAt } from '../src/lost/paint.ts';
 import { type Group, sdGroups, treadW } from '../src/lost/stair.ts';
 import { RUN, RISE, FLIGHT_A } from '../src/lost/house/plan.ts';
@@ -28,7 +28,7 @@ test('house-look b: both shaders within 56000 bytes', () => {
 
 test('house-look c: the painted string still holds the tread tone and the guide light', () => {
   const s = frag(hplace(false));
-  assert.ok(s.includes('gTread(s.p)') && s.includes('vec3(.95, .5, .18)') && s.includes('vec3(.25, .65, .9)'), 'tone');
+  assert.ok(passes(hplace(false)).some((p) => p.frag.includes('gTread(p)')) && s.includes('probe.x') && s.includes('vec3(.95, .5, .18)') && s.includes('vec3(.25, .65, .9)'), 'tone');
   assert.ok(s.includes(GUIDE), 'guide');
 });
 

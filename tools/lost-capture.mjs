@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `walk <query> <dir> <tag> [mark]` (the page's own path filmed 15 s from its mark, 3 stills, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1), `pbend <dir>` (the painted stake: still at rest, the far half repainted while the rest slides, its foot dry), `hread <dir>` (flight A from the terrace, staked and slid 2: how many of its 16 treads read, plain and painted).
+// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `walk <query> <dir> <tag> [mark]` (the page's own path filmed 15 s from its mark, 3 stills, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1), `pbend <dir>` (the painted stake: still at rest, the far half repainted while the rest slides, its foot dry), `hread <dir>` (flight A from the terrace, staked and slid 2: how many of its 16 treads read, plain and painted), `stations <dir> <tag> [rooms]` (the house's stations, default sea (the landing turned), balcony, lit door, painted and plain: <tag>-<look>-<room>.png).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync } from 'node:fs';
@@ -856,6 +856,20 @@ if (mode === 'walk') {
     console.log(`walk ${query}: ${rest.toFixed(1)} ms a frame at rest, ${along.toFixed(1)} ms along the path (1366x768, scale 0.75, no vsync), load ${load.toFixed(2)}`);
     if (!end.out) { console.error(`walk ${query}: FAIL, the path does not end out`); process.exitCode = 1; }
     if (Math.max(rest, along) > FLOOR) { console.error(`walk ${query}: FAIL, over ${FLOOR} ms a frame`); process.exitCode = 1; }
+  }
+}
+
+if (mode === 'stations') {
+  // T1878: a still at each station of the house as he is put there, 30 frames on, painted and plain, the words hidden
+  const [tag = 'after', rooms = 'sea,2,4'] = process.argv.slice(4);
+  for (const [look, query] of [['paint', '?house'], ['plain', '?house&look=plain']]) for (const room of rooms.split(',')) {
+    const page = await open(1366, 768, `${query}&room=${room === 'sea' ? 0 : room}&manual&scale=0.75`);
+    await page.waitForFunction(() => window.lost.renderer.ghosts.ready(), null, { timeout: 60000 });
+    await page.addStyleTag({ content: '#foot, #say { visibility: hidden }' });
+    // `sea`: from the landing, turned to the sea and looking down on it
+    await run(page, room === 'sea' ? { set: { did: true, room: 0 }, n: 30, yaw: 4, pitch: 0.6 } : { set: { did: true }, n: 30 });
+    await page.screenshot({ path: join(out, `${tag}-${look}-${room}.png`) });
+    await page.close();
   }
 }
 

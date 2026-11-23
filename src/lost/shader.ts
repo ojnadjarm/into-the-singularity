@@ -109,8 +109,97 @@ vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
 
 `;
 
+/** What he sees at p: the place's air and solid shapes, and in the pilot's halls the dressing of its walls; gFl the distance to the nearest flame. */
+const seenSrc = (pl: Place): string => `// what he sees: air with the torn shell above and, on the walls, ringed shafts, tomb chests, weepers, candles, a pierced gallery; gFl is the distance to the nearest flame
+float gFl;
+float seen(vec4 p){
+  float d = -1e5, far = 1e5, dv = -1e5, gx = -1e5, rs = ribs(p), u, v, k; vec4 q;
+${roomsSrc(true, pl)}
+${pl.solid ? '  d = min(d, solid(p));\n' : ''}  gFl = 9.;
+${pl.open ? '  return d;\n}' : `  float yt = tearY(p);
+  if (p.y > yt - .3) return max(d, min(max(-${f(TORN)} - d, min(hole(p, yt), rs)), p.y - yt));
+  if (dv > .7) return min(d, dv - .3);
+  float s = rs + ${f(RIB_W)}, ring = .045 * (1. - smoothstep(.03, .09, abs(tri(p.y / 1.9 + .2) - .5) * .95));
+  d = min(d, min(length(vec2(dv, s)) - .14 - ring, length(vec2(dv - .03, s - .2)) - .065));
+  if (gx > -.1 && dv < gx + .05) {
+    float az = abs(p.z - 2. * floor(p.z * .5 + .5)), ac = abs(az - .42), cut = .3 - rs;
+    d = min(d, min(max(max(gx - .2, p.y - .5), cut), max(max(gx - .23, abs(p.y - .52) - .03), cut - .04)));
+    float wr = length(vec2(gx - .1, az));
+    d = min(d, min(max(max(wr - .085 + .06 * (p.y - .55), p.y - 1.22), cut), max(length(vec2(wr, p.y - 1.25)) - .065, cut)));
+    d = min(d, max(max(length(vec2(gx - .1, ac)) - .018, abs(p.y - .62) - .08), cut));
+    gFl = length(vec3(gx - .1, (p.y - .74) * .55, ac)) + 4. * max(cut, 0.);
+    d = min(d, max(gFl - .022, cut));
+    float hx = (tri(p.z / .3) - .5) * .15;
+    d = min(d, min(max(gx - .3, abs(p.y - 2.6) - .05), length(vec2(gx - .27, p.y - 3.1)) - .035));
+    d = min(d, max(max(abs(gx - .27) - .02, abs(p.y - 2.87) - .22), .09 - length(vec2(hx, p.y - 2.87))));
+  }
+  return d;
+}`}`;
+
+/** Whether a mover on the slice he came from shut this line of sight (painted): how long ago its edge passed (un) and the tone of its stroke; sees p, t, ro, rd, back, d0. */
+const moverSrc = (pl: Place): string => { const B = pl.bend; return `    // was this line of sight shut by a mover on the slice he came from? its deepest point in it then (mO at tb), the same point now (mN)
+    float tm = .05, mO = 1e5, tb = 0., te = min(t, 24.) - .08;
+${pl.shared ? `    // every step below through one call of solid: ph 0 the march, 1 at p, 2 at pc, 3 the secant, 4 the gradient, 5 done
+    float mN = 0., ua = 0., ub = 1., fa = 0., fb = 0., um = 0.;
+    vec3 g = vec3(0.);
+    vec4 pc = p;
+    int ph = 0, j = 0;
+    for (int i = 0; i < 32; i++) {
+      if (ph == 0 && (j == 20 || tm >= te)) {
+        pc = ${B ? 'SP(ro + rd * tb, 0.);\n        back.w = SWL(pc) - SW(pc);' : 'ro + rd * tb;'}
+        ph = mO < 0. ? (d0 < 0. ? 1 : 2) : 5;
+      }
+      if (ph == 5) break;
+      float e = solid(ph == 0 ? ${B ? 'SPL(ro + rd * tm)' : 'ro + rd * tm + back'} : ph == 1 ? p : ph == 2 ? pc : ph == 3 ? pc + back * um : pc + (j == 0 ? E.xyyy : j == 1 ? E.yxyy : E.yyxy));
+      if (ph == 0) {
+        if (e < mO) { mO = e; tb = tm; }
+        tm += max(abs(e), .15);
+        j++;
+      } else if (ph == 1) ph = e < .02 ? 5 : 2;
+      else if (ph == 2) {
+        mN = e; fa = mN; fb = mO; j = 0;
+        ph = mN > .002 ? 3 : 5;
+      } else if (ph == 3) {
+        if (e > 0.) { ua = um; fa = e; } else { ub = um; fb = e; }
+        if (++j == 4) { j = 0; ph = 4; }
+      } else {
+        if (j == 0) g.x = e; else if (j == 1) g.y = e; else g.z = e;
+        if (++j == 3) ph = 5;
+      }
+      if (ph == 3) um = clamp(ua + (ub - ua) * fa / (fa - fb), ua + .1 * (ub - ua), ub - .1 * (ub - ua));
+    }
+    // the canvas a mover has left: how long ago its edge passed this line of sight (0 now, 1 on the slice he came from), and the tone of the stroke on its face that passed
+    if (mN > .002) {
+      un = ua + (ub - ua) * fa / (fa - fb);
+      g = (g - mN) / E.x;
+      vec4 ft = anchor(pc - vec4(g, 0.) * mN / max(dot(g, g), .01), vec4(g, 0.));
+      tone = noise(vec3(ft.x * 16., ft.y * 1.5, ft.z));
+    }
+` : `    for (int i = 0; i < 20 && tm < te; i++) {
+      float e = solid(${B ? 'SPL(ro + rd * tm)' : 'ro + rd * tm + back'});
+      if (e < mO) { mO = e; tb = tm; }
+      tm += max(abs(e), .15);
+    }
+    vec4 pc = ${B ? 'SP(ro + rd * tb, 0.);\n    back.w = SWL(pc) - SW(pc);' : 'ro + rd * tb;'}
+    // not where the same body has only drawn back under this line of sight (d0 says that)
+    float mN = mO < 0. && !(d0 < 0. && solid(p) < .02) ? solid(pc) : 0.;
+    // the canvas a mover has left: how long ago its edge passed this line of sight (0 now, 1 on the slice he came from), and the tone of the stroke on its face that passed
+    if (mN > .002) {
+      // the w on which the mover's face crossed that point, between the two slices
+      float ua = 0., ub = 1., fa = mN, fb = mO;
+      for (int i = 0; i < 4; i++) {
+        float um = clamp(ua + (ub - ua) * fa / (fa - fb), ua + .1 * (ub - ua), ub - .1 * (ub - ua)), fm = solid(pc + back * um);
+        if (fm > 0.) { ua = um; fa = fm; } else { ub = um; fb = fm; }
+      }
+      un = ua + (ub - ua) * fa / (fa - fb);
+      vec3 g = (vec3(solid(pc + E.xyyy), solid(pc + E.yxyy), solid(pc + E.yyxy)) - mN) / E.x;
+      vec4 ft = anchor(pc - vec4(g, 0.) * mN / max(dot(g, g), .01), vec4(g, 0.));
+      tone = noise(vec3(ft.x * 16., ft.y * 1.5, ft.z));
+    }
+`}`; };
+
 /** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t); `m` declares `uniform vec4 uM[4]` (a demo's numbers) before `solid`; `bend` bends his slice (needs `m`); `shared`: the matter's repeated probes go through one call each in a loop, a shorter compile (T1876). */
-export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint; m?: boolean; bend?: Bend; open?: Open; dress?: string; shared?: boolean }
+export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint; m?: boolean; bend?: Bend; open?: Open; dress?: string; shared?: boolean; split?: boolean; probe?: string }
 /** A place under the open sky (T1853): no torn shell, its own reach, haze, light and sky; the floor at y 0 is the sea that mirrors it. */
 export interface Open {
   far: number;
@@ -143,11 +232,16 @@ export interface Paint {
   /** His view under the strokes at this fraction of the render scale (1 when left out). */
   view?: number;
 }
+/** A pass of a split place (T1878): its fragment shader and how many float textures it writes. */
+export interface Pass { frag: string; outs: number }
+/** The textures a split place's passes write, in order, by the name the view reads each by: the march (t, kind, edge), the normal, the near probes (c0, ao, crease, d0), the far ones (sun, ca, ck, rk), the mirror's reach (rt), the place's probe, the mover (un, tone). */
+const slots = (pl: Place): string[] => ['A', 'N', 'C', 'D', 'F', ...(pl.probe ? ['probe'] : []), ...(pl.paint ? ['H'] : [])];
 const PILOT: Place = { boxes: BOXES, over: OVER, solid: '', exit: `smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.)` };
 
 /** The view's shader for a place. */
-export const frag = (pl: Place): string => { const P = pl.paint, B = pl.bend, O = pl.open;
+export const frag = (pl: Place): string => { const P = pl.paint, B = pl.bend, O = pl.open, S = !!pl.split;
   if (P && B && !B.was) throw new Error('frag: a painted place with a bend needs bend.was, the slice it had SETTLE ago');
+  if (S && (!O || !pl.solid)) throw new Error('frag: a split place needs open and solid');
   return `#version 300 es
 precision highp float;
 uniform vec2 uRes;
@@ -164,7 +258,7 @@ uniform vec4 uBa[${N}], uBe[${N}], uBs[${N}], uBu[${N}], uBv[${N}], uBp[${N}], u
 // the bones of the slice beside his one way (the first uNh.x) and the other (to uNh.y), moved into his
 uniform vec4 uHa[${2 * N}], uHb[${2 * N}], uHq[${2 * N}];
 const int KIND[${N}] = int[${N}](${KIND.join(', ')});
-${P ? `// for the stroke pass: o colour and how the w he came from differs here; o1 the stroke's anchor, depth, surface; o2 the lights' glow, when a mover uncovered this, its stroke's tone
+${S ? `// what the passes before this one found (T1878)\nuniform highp sampler2D ${slots(pl).map((_, i) => `uS${i}`).join(', ')};\n` : ''}${P ? `// for the stroke pass: o colour and how the w he came from differs here; o1 the stroke's anchor, depth, surface; o2 the lights' glow, when a mover uncovered this, its stroke's tone
 layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 o1;
 layout(location = 2) out vec4 o2;
@@ -177,32 +271,8 @@ ${NOISE}float fbm(vec3 p){ return .5 * noise(p) + .3 * noise(p * 2.3 + 7.) + .2 
 
 #define W(x) (x)
 #define WA(q, u, r) (r - length(vec2(q + r, u)))
-${AIR(pl)}${B ? bendSrc(B) : ''}${O ? O.sky : ''}
-// what he sees: air with the torn shell above and, on the walls, ringed shafts, tomb chests, weepers, candles, a pierced gallery; gFl is the distance to the nearest flame
-float gFl;
-float seen(vec4 p){
-  float d = -1e5, far = 1e5, dv = -1e5, gx = -1e5, rs = ribs(p), u, v, k; vec4 q;
-${roomsSrc(true, pl)}
-${pl.solid ? '  d = min(d, solid(p));\n' : ''}  gFl = 9.;
-${O ? '  return d;\n}' : `  float yt = tearY(p);
-  if (p.y > yt - .3) return max(d, min(max(-${f(TORN)} - d, min(hole(p, yt), rs)), p.y - yt));
-  if (dv > .7) return min(d, dv - .3);
-  float s = rs + ${f(RIB_W)}, ring = .045 * (1. - smoothstep(.03, .09, abs(tri(p.y / 1.9 + .2) - .5) * .95));
-  d = min(d, min(length(vec2(dv, s)) - .14 - ring, length(vec2(dv - .03, s - .2)) - .065));
-  if (gx > -.1 && dv < gx + .05) {
-    float az = abs(p.z - 2. * floor(p.z * .5 + .5)), ac = abs(az - .42), cut = .3 - rs;
-    d = min(d, min(max(max(gx - .2, p.y - .5), cut), max(max(gx - .23, abs(p.y - .52) - .03), cut - .04)));
-    float wr = length(vec2(gx - .1, az));
-    d = min(d, min(max(max(wr - .085 + .06 * (p.y - .55), p.y - 1.22), cut), max(length(vec2(wr, p.y - 1.25)) - .065, cut)));
-    d = min(d, max(max(length(vec2(gx - .1, ac)) - .018, abs(p.y - .62) - .08), cut));
-    gFl = length(vec3(gx - .1, (p.y - .74) * .55, ac)) + 4. * max(cut, 0.);
-    d = min(d, max(gFl - .022, cut));
-    float hx = (tri(p.z / .3) - .5) * .15;
-    d = min(d, min(max(gx - .3, abs(p.y - 2.6) - .05), length(vec2(gx - .27, p.y - 3.1)) - .035));
-    d = min(d, max(max(abs(gx - .27) - .02, abs(p.y - 2.87) - .22), .09 - length(vec2(hx, p.y - 2.87))));
-  }
-  return d;
-}`}
+${S ? (pl.m ? 'uniform vec4 uM[4];\n' : '') : AIR(pl)}${B ? bendSrc(B) : ''}${O ? O.sky : ''}
+${S ? '' : seenSrc(pl)}
 
 // the wrong sky, a whorl on the sphere of 4D directions: x its light, y stars, z the phase along its arms, w the angle from its centre
 vec4 sky(vec4 rd){
@@ -218,7 +288,7 @@ vec4 sky(vec4 rd){
   return vec4(x, st * lit, arm, r);
 }
 
-// a bone: a shard of black glass, every face a plane; mirrors sdBone. h along it, its section (qs hidden side, qu qv the five faces), y along the creature's hidden side
+${S ? '' : `// a bone: a shard of black glass, every face a plane; mirrors sdBone. h along it, its section (qs hidden side, qu qv the five faces), y along the creature's hidden side
 ${SHARD}// at the hit only: rings (the five faces over their radius), the hidden coordinate, its half-width, the face's normal, how far to the nearest edge
 vec3 gHit;
 vec4 gN;
@@ -293,7 +363,7 @@ float pres(vec4 p, bool fast, float cap){
   return d;
 }
 
-// light gathered along a ray from a point of light at L: the integral of 1 / (1 + k r^2), in closed form
+`}// light gathered along a ray from a point of light at L: the integral of 1 / (1 + k r^2), in closed form
 float halo(vec4 ro, vec4 rd, float T, vec4 L, float k){
   vec4 d = ro - L;
   float b = dot(d, rd), m = sqrt(max(dot(d, d) - b * b, 0.) + 1. / k);
@@ -394,7 +464,10 @@ void main(){
   float t = .02, last = 1e5, lastT = 1.;${B ? `
   // the slice bent: a step over the path's speed, a landing on its cut, far hits kept within .01 of the surface
   float K = ${B.k}, KS = inversesqrt(1. + K * K), tK = ${B.cut ?? '1e5'}, HC = K > 0. ? .01 : 1e5;` : ''}
-  // which bones the ray passes: inside the sphere of the bone's part, then the tube round the bone; then where it enters the nearest, tC
+${S ? `  ivec2 ip = ivec2(fc);
+  vec4 ${slots(pl).map((x, i) => `${x} = texelFetch(uS${i}, ip, 0)`).join(', ')};
+  t = A.x; s.kind = int(A.y); s.edge = A.z;
+` : `  // which bones the ray passes: inside the sphere of the bone's part, then the tube round the bone; then where it enters the nearest, tC
   vec4 hz = ro - uHz;
   float hq = dot(hz, rd), tC = 1e5;
   bool passes = hq * hq - dot(hz, hz) + uHzR * uHzR > 0.;
@@ -450,23 +523,23 @@ ${P ? `  // two more steps onto the surface: a depth left ragged by the march (i
     if (k < uNh.x) s.ga += g; else s.gk += g;
   }
   if (s.kind == 2) { s.ga *= .2; s.gk *= .2; }
-  vec4 p = ${B ? 'SP(ro + rd * t, 0.)' : 'ro + rd * t'}, n = vec4(0., 1., 0., 0.);
+`}  vec4 p = ${B ? 'SP(ro + rd * t, 0.)' : 'ro + rd * t'}, n = vec4(0., 1., 0., 0.);
   const vec2 E = vec2(.004, 0.);
   float fl0 = 9.${pl.shared ? ', c0 = 0.' : ''};
   if (s.kind == 1) {
-${pl.shared ? `    // c0, then the field a step along x, y, z and w
+${S ? '    n = N;\n' : `${pl.shared ? `    // c0, then the field a step along x, y, z and w
     vec4 nd;
     for (int j = 0; j < (p.y > .003 ? 5 : 1); j++) {
       float e = seen(p + (j == 1 ? E.xyyy : j == 2 ? E.yxyy : j == 3 ? E.yyxy : j == 4 ? E.yyyx : E.yyyy));
       if (j == 0) { c0 = e; fl0 = gFl; } else if (j == 1) nd.x = e; else if (j == 2) nd.y = e; else if (j == 3) nd.z = e; else nd.w = e;
     }
     if (p.y > .003) n = normalize(nd - c0);` : `    float c0 = seen(p); fl0 = gFl;
-    if (p.y > .003) n = normalize(vec4(seen(p + E.xyyy), seen(p + E.yxyy), seen(p + E.yyxy), seen(p + E.yyyx)) - c0);`}
+    if (p.y > .003) n = normalize(vec4(seen(p + E.xyyy), seen(p + E.yxyy), seen(p + E.yyxy), seen(p + E.yyyx)) - c0);`}`}
   }
-  int hit = gK;
+${S ? '' : `  int hit = gK;
   if (s.kind == 2) { pres(p, false, 1e5); hit = gK; facet(p, hit, gD2 - bone(p, hit)); n = gN; }
   vec3 at = gHit;
-  vec3 ns = vec3(dot(n, uR), dot(n, uU), dot(n, uF));
+`}  vec3 ns = vec3(dot(n, uR), dot(n, uU), dot(n, uF));
   s.p = p; s.n = n; s.t = t;
   s.facing = clamp(-dot(normalize(ns + 1e-5), rd3), 0., 1.);
   s.aa = t * 2. / (1.3 * min(uRes.x, uRes.y)) / max(s.facing, .2);
@@ -496,7 +569,7 @@ ${pl.shared ? `    // c0, then the field a step along x, y, z and w
   vec4 eye = uHead + uGaze * .2, le = eye - p;
   s.eyeg = halo(ro, rd, t, eye, 5.);
   float eyed = s.kind == 1 ? max(dot(n, le) * inversesqrt(dot(le, le)), 0.) / (1. + 1.4 * dot(le, le)) : 0.;
-  if (s.kind == 2) {
+${S ? '' : `  if (s.kind == 2) {
     s.bk = KIND[int(uBp[hit].w)];
     // the cut: the surface faces the axis he cannot see, and the body goes on behind it into ana or kata
     float na = dot(n, uA), sg = na > 0. ? 1. : -1.;
@@ -520,17 +593,17 @@ ${pl.shared ? `    // c0, then the field a step along x, y, z and w
     vec4 dh = p - uHead;
     if (length(dh) < ${f(RADII[HEAD] * 1.3)}) s.eye = (1. - abs(dot(normalize(dh), uGaze) - .45) / (.05 + .1 * uNear)) * (1. - s.cut);
   }
-  float wmix = length(vec3(uR.w, uU.w, uF.w));
+`}  float wmix = length(vec3(uR.w, uU.w, uF.w));
   s.strata = (1. - smoothstep(.012, .014 + s.aa, abs(fract(p.w + .5) - .5))) * smoothstep(.03, .2, wmix);
   if (s.kind == 1) {
     s.flame = step(fl0, .03);
-    s.ao = clamp(seen(p + n * .4) / .4, 0., 1.);
+${S ? '    s.ao = C.y;\n    s.crease = C.z;\n' : `    s.ao = clamp(seen(p + n * .4) / .4, 0., 1.);
     float ce = .02 + 1.5 * s.aa;
     if (p.y > .003) s.crease = 1. - smoothstep(.55, .95, seen(p + n * ce) / ce);
-    s.exitl = ${pl.exit};
+`}    s.exitl = ${pl.exit};
     // the light of the sky comes down its own 4D way, through the tear
     const vec4 SC = ${v(O ? unit(O.sun) : SC)};
-    float sun = max(dot(n, SC), 0.), ts = .25;
+${S ? '    float sun = D.x;\n' : `    float sun = max(dot(n, SC), 0.), ts = .25;
     for (int i = 0; i < 4 && sun > .001; i++) {
       float e = air(p + n * .03 + SC * ts);
       sun = min(sun, 5. * e / ts);
@@ -538,7 +611,7 @@ ${pl.shared ? `    // c0, then the field a step along x, y, z and w
       if (ts > 16.) break;
     }
     sun = max(sun, 0.);
-    s.cold = .035 + .6 * sun + .22 * (.5 + .5 * n.y) * s.ao + 1.3 * gas + .2 * s.facing / (1. + t * t * .22) + eyed;
+`}    s.cold = .035 + .6 * sun + .22 * (.5 + .5 * n.y) * s.ao + 1.3 * gas + .2 * s.facing / (1. + t * t * .22) + eyed;
     s.warm = 1.3 / (1. + 30. * fl0 * fl0) * step(fl0, 8.);
 ${O ? '' : `    float yt = tearY(p);
     // stone turns to black glass toward its hall and at the tear, facet by facet
@@ -557,14 +630,14 @@ ${O ? '' : `      s.grout = 1. - smoothstep(.02, .02 + s.aa, min(abs(fract(p.x +
 `}      // the mirror: one more march, for the shapes and the sky only
       vec4 rr = rd - 2. * n * dot(rd, n);
       float rt = .06;
-      for (int i = 0; i < ${O?.mirror ?? 12}; i++) {
+${S ? '      rt = F.x; s.rk = D.w;\n' : `      for (int i = 0; i < ${O?.mirror ?? 12}; i++) {
         vec4 q2 = ${B ? 'SP(p + rr * rt, 0.)' : 'p + rr * rt'};
         float e = ${O && pl.solid ? 'solid(q2)' : 'air(q2)'};
         if (e < .01 + .01 * rt) { s.rk = 1.; break; }
         rt += e * 1.35${B ? ' * KS' : ''};
         if (rt > ${O ? f(O.far) : '18.'} || q2.y > ${f(O?.top ?? 14)}) break;
       }
-      s.rt = rt; s.rs = ${O ? 'vec4(skyCol(rr), 0.)' : 'sky(rr)'};
+`}      s.rt = rt; s.rs = ${O ? 'vec4(skyCol(rr), 0.)' : 'sky(rr)'};
       for (int i = 0; i < ${LIT}; i++) ${B ? '{ vec4 pl = p + vec4(0., 0., 0., SW(uLamp[i]) - p.w); s.rg += uLampK[i] * (halo(pl, rr, rt, uLamp[i], 2.5) + 40. * halo(pl, rr, rt, uLamp[i], 150.)); }' : 's.rg += uLampK[i] * (halo(p, rr, rt, uLamp[i], 2.5) + 40. * halo(p, rr, rt, uLamp[i], 150.));'}
     } else if (abs(n.y) < .5) {
       // marks run left to right for him, right to left for his mirror image
@@ -575,7 +648,7 @@ ${O ? '' : `      float v = (p.y - 1.28) / .3, k = clamp(floor(p.w) + 1., 1., 7.
       s.tally = (1. - smoothstep(.016, .016 + s.aa, du)) * step(0., v) * step(v, 1.) * step(fl0, 8.5) * step(.3, s.facing + .3);
 `}      // a wall that is not there a step along the hidden axis
       vec4 q = p - n * .45, h = uA - n * dot(n, uA);
-${pl.shared ? `      // the rock at q, then the air .7 and 1.4 along h, then against it
+${S ? '      s.ca = D.y; s.ck = D.z;' : `${pl.shared ? `      // the rock at q, then the air .7 and 1.4 along h, then against it
       float rock, a1, a2, k1, k2;
       for (int j = 0; j < 5; j++) {
         float e = air(q + h * (j == 1 ? .7 : j == 2 ? 1.4 : j == 3 ? -.7 : j == 4 ? -1.4 : 0.));
@@ -584,7 +657,7 @@ ${pl.shared ? `      // the rock at q, then the air .7 and 1.4 along h, then aga
       s.ca = rock * max(step(0., a1), .5 * step(0., a2));
       s.ck = rock * max(step(0., k1), .5 * step(0., k2));` : `      float rock = step(air(q), 0.);
       s.ca = rock * max(step(0., air(q + h * .7)), .5 * step(0., air(q + h * 1.4)));
-      s.ck = rock * max(step(0., air(q - h * .7)), .5 * step(0., air(q - h * 1.4)));`}
+      s.ck = rock * max(step(0., air(q - h * .7)), .5 * step(0., air(q - h * 1.4)));`}`}
       // ashlar: courses, each stone its own tone
       float cy = p.y / .42, bx = s.tc / .9 + .5 * mod(floor(cy), 2.);
       s.joint = (1. - smoothstep(.008, .014 + s.aa, min(min(fract(cy), 1. - fract(cy)) * .42, min(fract(bx), 1. - fract(bx)) * .9))) * (1. - s.gl);
@@ -622,69 +695,9 @@ ${B ? `  // where the bent slice lies ana of his own w, warm; kata, cold; on it,
   float d0 = 0., un = -1., tone = 0.;
   if (${B ? 'abs(SWL(p) - SW(p)) > 1e-5' : 'abs(uPos.w - uWl) > 1e-5'}) {
     vec4 back = vec4(0., 0., 0., ${B ? 'SWL(p) - SW(p)' : 'uWl - uPos.w'});
-    if (s.kind == 1) d0 = seen(p + back)${B ? (pl.shared ? ' - c0' : ' - seen(p)') : ''};
-    // was this line of sight shut by a mover on the slice he came from? its deepest point in it then (mO at tb), the same point now (mN)
-    float tm = .05, mO = 1e5, tb = 0., te = min(t, 24.) - .08;
-${pl.shared ? `    // every step below through one call of solid: ph 0 the march, 1 at p, 2 at pc, 3 the secant, 4 the gradient, 5 done
-    float mN = 0., ua = 0., ub = 1., fa = 0., fb = 0., um = 0.;
-    vec3 g = vec3(0.);
-    vec4 pc = p;
-    int ph = 0, j = 0;
-    for (int i = 0; i < 32; i++) {
-      if (ph == 0 && (j == 20 || tm >= te)) {
-        pc = ${B ? 'SP(ro + rd * tb, 0.);\n        back.w = SWL(pc) - SW(pc);' : 'ro + rd * tb;'}
-        ph = mO < 0. ? (d0 < 0. ? 1 : 2) : 5;
-      }
-      if (ph == 5) break;
-      float e = solid(ph == 0 ? ${B ? 'SPL(ro + rd * tm)' : 'ro + rd * tm + back'} : ph == 1 ? p : ph == 2 ? pc : ph == 3 ? pc + back * um : pc + (j == 0 ? E.xyyy : j == 1 ? E.yxyy : E.yyxy));
-      if (ph == 0) {
-        if (e < mO) { mO = e; tb = tm; }
-        tm += max(abs(e), .15);
-        j++;
-      } else if (ph == 1) ph = e < .02 ? 5 : 2;
-      else if (ph == 2) {
-        mN = e; fa = mN; fb = mO; j = 0;
-        ph = mN > .002 ? 3 : 5;
-      } else if (ph == 3) {
-        if (e > 0.) { ua = um; fa = e; } else { ub = um; fb = e; }
-        if (++j == 4) { j = 0; ph = 4; }
-      } else {
-        if (j == 0) g.x = e; else if (j == 1) g.y = e; else g.z = e;
-        if (++j == 3) ph = 5;
-      }
-      if (ph == 3) um = clamp(ua + (ub - ua) * fa / (fa - fb), ua + .1 * (ub - ua), ub - .1 * (ub - ua));
-    }
-    // the canvas a mover has left: how long ago its edge passed this line of sight (0 now, 1 on the slice he came from), and the tone of the stroke on its face that passed
-    if (mN > .002) {
-      un = ua + (ub - ua) * fa / (fa - fb);
-      g = (g - mN) / E.x;
-      vec4 ft = anchor(pc - vec4(g, 0.) * mN / max(dot(g, g), .01), vec4(g, 0.));
-      tone = noise(vec3(ft.x * 16., ft.y * 1.5, ft.z));
-    }
-  }
-` : `    for (int i = 0; i < 20 && tm < te; i++) {
-      float e = solid(${B ? 'SPL(ro + rd * tm)' : 'ro + rd * tm + back'});
-      if (e < mO) { mO = e; tb = tm; }
-      tm += max(abs(e), .15);
-    }
-    vec4 pc = ${B ? 'SP(ro + rd * tb, 0.);\n    back.w = SWL(pc) - SW(pc);' : 'ro + rd * tb;'}
-    // not where the same body has only drawn back under this line of sight (d0 says that)
-    float mN = mO < 0. && !(d0 < 0. && solid(p) < .02) ? solid(pc) : 0.;
-    // the canvas a mover has left: how long ago its edge passed this line of sight (0 now, 1 on the slice he came from), and the tone of the stroke on its face that passed
-    if (mN > .002) {
-      // the w on which the mover's face crossed that point, between the two slices
-      float ua = 0., ub = 1., fa = mN, fb = mO;
-      for (int i = 0; i < 4; i++) {
-        float um = clamp(ua + (ub - ua) * fa / (fa - fb), ua + .1 * (ub - ua), ub - .1 * (ub - ua)), fm = solid(pc + back * um);
-        if (fm > 0.) { ua = um; fa = fm; } else { ub = um; fb = fm; }
-      }
-      un = ua + (ub - ua) * fa / (fa - fb);
-      vec3 g = (vec3(solid(pc + E.xyyy), solid(pc + E.yxyy), solid(pc + E.yyxy)) - mN) / E.x;
-      vec4 ft = anchor(pc - vec4(g, 0.) * mN / max(dot(g, g), .01), vec4(g, 0.));
-      tone = noise(vec3(ft.x * 16., ft.y * 1.5, ft.z));
-    }
-  }
-`}  vec2 gw = ${P.glow};
+    if (s.kind == 1) d0 = ${S ? 'C.w' : `seen(p + back)${B ? (pl.shared ? ' - c0' : ' - seen(p)') : ''}`};
+${S ? '    un = H.x; tone = H.y;\n' : moverSrc(pl)}  }
+  vec2 gw = ${P.glow};
   // light is pigment too: the glow goes into the colour the strokes take
   o = vec4(col + vec3(.8, .92, 1.) * gw.y + TO * .6 * min(gw.x, 1.5), d0);
   o1 = vec4(an.xy, s.kind == 0 ? 1.6 : t, an.z);
@@ -692,13 +705,149 @@ ${pl.shared ? `    // every step below through one call of solid: ph 0 the march
 }` : `${pl.light ? pl.light + '\n' : ''}  col = mix(col * (1. - uFade), EXIT, out_);
   o = vec4(col, 1.);
 }`}`; };
+/** A point on his ray as the place's slice holds it. */
+const at = (pl: Place, x: string): string => (pl.bend ? `SP(${x}, 0.)` : x);
+
+/** The head of a pass: his eye, the place's matter and slice, the rooms alone (air is the least of them and the solid shapes); `ins` textures read into their slots, then t and the hit p; `outs` written. */
+const passHead = (pl: Place, ins: number, outs: number): string => `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform vec4 uPos, uR, uU, uF, uA;
+uniform float uWl;
+${ins ? `uniform highp sampler2D ${slots(pl).slice(0, ins).map((_, i) => `uS${i}`).join(', ')};\n` : ''}${[...Array(outs).keys()].map((i) => `layout(location = ${i}) out vec4 o${i};`).join('\n')}
+
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+${NOISE}
+#define W(x) (x)
+#define WA(q, u, r) (r - length(vec2(q + r, u)))
+${AIR(pl)}${pl.bend ? bendSrc(pl.bend) : ''}${seenSrc(pl)}
+float room(vec4 p){
+  float d = -1e5, far = 1e5, rs = ribs(p), u, v, k; vec4 q;
+${roomsSrc(false, pl)}
+  return d;
+}
+${pl.paint ? pl.paint.anchor : ''}
+void main(){
+  vec2 fc = gl_FragCoord.xy, uv = (2. * fc - uRes) / min(uRes.x, uRes.y);
+  vec3 rd3 = normalize(vec3(uv, 1.3));
+  vec4 rd = rd3.x * uR + rd3.y * uU + rd3.z * uF, ro = uPos;
+  ivec2 ip = ivec2(fc);
+  const vec2 E = vec2(.004, 0.);${pl.bend ? `
+  float K = ${pl.bend.k}, KS = inversesqrt(1. + K * K), tK = ${pl.bend.cut ?? '1e5'}, HC = K > 0. ? .01 : 1e5;` : ''}
+${ins ? `  vec4 ${slots(pl).slice(0, ins).map((x, i) => `${x} = texelFetch(uS${i}, ip, 0)`).join(', ')};
+  float t = A.x;
+  vec4 p = ${at(pl, 'ro + rd * t')};
+` : ''}`;
+
+/** The march: t, kind (0 the sky, 1 matter), the silhouette's edge. */
+const marchPass = (pl: Place, O: Open): string => { const B = pl.bend, P = pl.paint, n = O.steps ?? 80; return `${passHead(pl, 0, 1)}  float t = .02, last = 1e5, lastT = 1., edge = 1.;
+  int kind = 0, k = 0;
+  // the march${P ? ', then two more steps onto the surface, through the same call' : ''}
+  for (int i = 0; i < ${n + (P ? 2 : 0)}; i++) {
+    vec4 p = ${at(pl, 'ro + rd * t')};
+    float d = seen(p);
+    if (kind == 1) { t += d${B ? ' * KS' : ''}; if (++k == 2) break; continue; }
+    if (d < ${B ? 'min(.001 + .0012 * t, HC) * KS' : '.001 + .0012 * t'}) { kind = 1; if (d < 0.${B ? ' && (t < tK || lastT > tK)' : ''}) t = mix(lastT, t, last / (last - d)); ${P ? 'continue;' : 'break;'} }
+    if (d > last && last < .5 * lastT) edge = min(edge, last / lastT);
+    last = d; lastT = t;
+    ${B ? 't = t < tK && t + d * KS > tK ? tK + .001 : t + d * KS;' : 't += d;'}
+    if (t > ${f(O.far)} || (p.y > ${f(O.top)} && rd.y > 0.)) { t = ${f(O.far)}; break; }
+    if (i == ${n - 1}) break;
+  }
+  o0 = vec4(t, float(kind), edge, 0.);
+}`; };
+
+/** The probes near the hit through one call of seen: c0 and the field a step along x, y, z and w (c0 alone on the sea), then along n for ao and crease, painted: on the slice he came from (d0). */
+const nearPass = (pl: Place): string => { const B = pl.bend, P = pl.paint; return `${passHead(pl, 1, 2)}  vec4 n = vec4(0., 1., 0., 0.), nd;
+  float c0 = 0., ao = 1., crease = 0., d0 = 0., ce = 0.;
+  if (A.y == 1.) {
+    bool up = p.y > .003;${P ? `
+    vec4 back = vec4(0., 0., 0., ${B ? 'SWL(p) - SW(p)' : 'uWl - uPos.w'});` : ''}
+    for (int j = 0; j < ${P ? 8 : 7}; j++) {
+      if (!up && (j > 0 && j < 5 || j == 6)) continue;${P ? `
+      if (j == 7 && abs(back.w) <= 1e-5) break;` : ''}
+      if (j == 5) {
+        if (up) n = normalize(nd - c0);
+        vec3 ns = vec3(dot(n, uR), dot(n, uU), dot(n, uF));
+        float aa = t * 2. / (1.3 * min(uRes.x, uRes.y)) / max(clamp(-dot(normalize(ns + 1e-5), rd3), 0., 1.), .2);
+        ce = .02 + 1.5 * aa;
+      }
+      float e = seen(j == 0 ? p : j == 1 ? p + E.xyyy : j == 2 ? p + E.yxyy : j == 3 ? p + E.yyxy : j == 4 ? p + E.yyyx : j == 5 ? p + n * .4 : ${P ? 'j == 6 ? p + n * ce : p + back' : 'p + n * ce'});
+      if (j == 0) c0 = e; else if (j == 1) nd.x = e; else if (j == 2) nd.y = e; else if (j == 3) nd.z = e; else if (j == 4) nd.w = e;
+      else if (j == 5) ao = clamp(e / .4, 0., 1.); else if (j == 6) crease = 1. - smoothstep(.55, .95, e / ce);${P ? ` else d0 = e${B ? ' - c0' : ''};` : ''}
+    }
+  }
+  o0 = n;
+  o1 = vec4(c0, ao, crease, d0);
+}`; };
+
+/** The probes far from the hit through one call of solid: the sun's way to it, then on the sea the mirror's march, on a wall the air beside it along the hidden axis. */
+const farPass = (pl: Place, O: Open): string => { const B = pl.bend, M = O.mirror ?? 12; return `${passHead(pl, 2, 2)}  float sun = 0., ca = 0., ck = 0., rk = 0., rt = .06;
+  if (A.y == 1.) {
+    const vec4 SC = ${v(unit(O.sun))};
+    bool fl = N.y > .5 && p.y < .02, wall = !fl && abs(N.y) < .5;
+    vec4 n = N, rr = rd - 2. * n * dot(rd, n), qw = p - n * .45, h = uA - n * dot(n, uA);
+    float ts = .25, rock = 0., a1 = 0., a2 = 0., k1 = 0., k2 = 0.;
+    sun = max(dot(n, SC), 0.);
+    // ph 0 the sun's way, 1 the mirror or the wall
+    int ph = sun > .001 ? 0 : 1, j = 0;
+    for (int i = 0; i < ${4 + Math.max(M, 5)}; i++) {
+      if (ph == 1 && !fl && !wall) break;
+      vec4 q = ph == 0 ? p + n * .03 + SC * ts : fl ? ${at(pl, 'p + rr * rt')} : qw + h * (j == 1 ? .7 : j == 2 ? 1.4 : j == 3 ? -.7 : j == 4 ? -1.4 : 0.);
+      float sv = solid(q), e = ph == 1 && fl ? sv : min(room(q), sv);
+      if (ph == 0) {
+        sun = min(sun, 5. * e / ts);
+        ts += max(e, .9);
+        if (++j == 4 || ts > 16. || sun <= .001) { ph = 1; j = 0; }
+      } else if (fl) {
+        if (e < .01 + .01 * rt) { rk = 1.; break; }
+        rt += e * 1.35${B ? ' * KS' : ''};
+        if (rt > ${f(O.far)} || q.y > ${f(O.top)} || ++j == ${M}) break;
+      } else {
+        if (j == 0) rock = step(e, 0.); else if (j == 1) a1 = e; else if (j == 2) a2 = e; else if (j == 3) k1 = e; else k2 = e;
+        if (++j == 5) break;
+      }
+    }
+    sun = max(sun, 0.);
+    ca = rock * max(step(0., a1), .5 * step(0., a2));
+    ck = rock * max(step(0., k1), .5 * step(0., k2));
+  }
+  o0 = vec4(sun, ca, ck, rk);
+  o1 = vec4(rt, 0., 0., 0.);
+}`; };
+
+/** The place's own probe at the hit (p, n): GLSL that sets vec4 pr. */
+const probePass = (pl: Place): string => `${passHead(pl, 2, 1)}  vec4 n = N, pr = vec4(0.);
+  if (A.y == 1.) {
+${pl.probe}
+  }
+  o0 = pr;
+}`;
+
+/** The mover on the slice he came from (painted): un and the tone of its stroke. */
+const moverPass = (pl: Place): string => { const B = pl.bend; return `${passHead(pl, 3, 1)}  float d0 = C.w, un = -1., tone = 0.;
+  if (${B ? 'abs(SWL(p) - SW(p)) > 1e-5' : 'abs(uPos.w - uWl) > 1e-5'}) {
+    vec4 back = vec4(0., 0., 0., ${B ? 'SWL(p) - SW(p)' : 'uWl - uPos.w'});
+${moverSrc(pl)}  }
+  o0 = vec4(un, tone, 0., 0.);
+}`; };
+
+/** A split place's passes before its view, in the order they are drawn (T1878): each a short program, so no link holds the GPU process long; none for a place that is not split. */
+export const passes = (pl: Place): Pass[] => {
+  const O = pl.open;
+  if (!pl.split) return [];
+  if (!O || !pl.solid) throw new Error('passes: a split place needs open and solid');
+  return [{ frag: marchPass(pl, O), outs: 1 }, { frag: nearPass(pl), outs: 2 }, { frag: farPass(pl, O), outs: 2 },
+    ...(pl.probe ? [{ frag: probePass(pl), outs: 1 }] : []), ...(pl.paint ? [{ frag: moverPass(pl), outs: 1 }] : [])];
+};
+
 export const FRAG = frag(PILOT);
 
 
 export const GHOST_UNIFORMS = ['uM', 'uRes', 'uPos', 'uR', 'uU', 'uF', 'uSteps', 'uK', 'uWs', 'uSide', 'uGs', 'uGr', 'uN', 'uMask', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq'];
 
 /** The ghost pass, at a fraction of his view's size: per ghost slice (rgba: two ana, two kata) 1 / the depth of what its ray meets, the level and, as masked, the creature; 0 for the sky. */
-export const ghostFrag = (pl: Place): string => { const B = pl.bend, O = pl.open; return `#version 300 es
+export const ghostFrag = (pl: Place): string => { const B = pl.bend, O = pl.open, S = !!pl.split; return `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform vec4 uPos, uR, uU, uF, uSteps, uK, uSide, uGr, uGs[4];
@@ -713,12 +862,23 @@ ${B ? `// a bent slice: its rays cross w, so w is met as it is
 #define WA(q, u, r) (r - length(vec2(q + r, u)))` : `float W(float x){ return clamp(x * uWs, -1e5, 1e5); }
 // a vault pointed over w: in a level slice a flat ceiling, its height in y the distance
 float WA(float q, float u, float r){ float a = q + r; return uWs < 1e4 ? r - length(vec2(a, u)) : a < r ? sqrt(r * r - a * a) - u : -1e5; }`}
-${AIR(pl)}${SHARD}${B ? bendSrc(B) : ''}
+${AIR(pl)}${S ? '' : SHARD}${B ? bendSrc(B) : ''}
 float depth(vec4 ro, vec4 rd, uvec2 m, vec4 sc, float sr){
   float t = .02;${B ? `
   // on the slice, its own step along w beside his
   float K = ${B.k}, KS = inversesqrt(1. + K * K), tK = ${B.cut ?? '1e5'}, sw = ro.w - uPos.w;` : ''}
-  for (int i = 0; i < 44; i++) {
+${S ? `  int k = 0;
+  // the march, then two more steps onto the surface through the same call: a ragged depth would draw as lines
+  for (int i = 0; i < 46; i++) {
+    vec4 p = ${B ? 'SP(ro + rd * t, sw)' : 'ro + rd * t'};
+    float d = air(p);
+    if (k == 0 && d < .004 + .004 * t) k = 1;
+    if (k > 0) { t += d${B ? ' * KS' : ''}; if (++k == 3) break; continue; }
+    ${B ? 't = t < tK && t + d * KS > tK ? tK + .001 : t + d * KS;' : 't += d;'}
+    if (t > ${f(O?.far ?? 30)} || (p.y > ${f(O?.top ?? 14)} && rd.y > 0.)) { t = 1e5; break; }
+    if (i == 43) k = 1;
+  }
+` : `  for (int i = 0; i < 44; i++) {
     vec4 p = ${B ? 'SP(ro + rd * t, sw)' : 'ro + rd * t'};
     float d = air(p);
     if (d < .004 + .004 * t) break;
@@ -733,7 +893,7 @@ ${O ? '' : `  // the torn shell counts as sky: its ragged rim drew most of the n
   float b = dot(oc, rd);
   if ((m.x | m.y) != 0u && b * b - dot(oc, oc) + sr * sr > 0.)
     for (int k = 0; k < uN; k++) if (((k < 32 ? m.x >> k : m.y >> (k - 32)) & 1u) != 0u) t = min(t, shard(ro - uBa[k], rd, k, t, 0.).x);
-  return t;
+`}  return t;
 }
 
 void main(){

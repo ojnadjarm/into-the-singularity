@@ -2,7 +2,7 @@
 import { Renderer, type Loader, type Piece } from '../render.ts';
 import { VERT } from '../shader.ts';
 import { sub, len } from '../math4.ts';
-import { FRAG, UNIFORMS, LIT, GHOST_FRAG, GHOST_UNIFORMS, LINES_FRAG, LINE_UNIFORMS, type Paint } from './shader.ts';
+import { FRAG, UNIFORMS, LIT, GHOST_FRAG, GHOST_UNIFORMS, LINES_FRAG, LINE_UNIFORMS, type Paint, type Pass } from './shader.ts';
 import { LAMPS } from './level.ts';
 import { HEAD, HEART, sideOf } from './creature.ts';
 import { STEPS, GHOST_FAR, ghostBones } from './ghost.ts';
@@ -115,6 +115,90 @@ class GhostPass {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.colorMask(true, true, true, true);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+}
+
+/** Texture unit of a split place's first texture: past the stroke pass's eight. */
+const UNIT = 8;
+
+/** A split place's passes before its view (T1878): each its own short program, drawn in turn into float textures (one RGBA32F texel a pixel) that the later passes and the view read. */
+class SplitPass {
+  private gl: WebGL2RenderingContext;
+  private loader: Loader;
+  private pieces: Piece[];
+  private outs: number[];
+  private progs: WebGLProgram[] = [];
+  locs: Record<string, WebGLUniformLocation | null>[] = [];
+  private fbos: WebGLFramebuffer[];
+  private tex: WebGLTexture[];
+  private linked = false;
+  private w = 0;
+  private h = 0;
+
+  constructor(gl: WebGL2RenderingContext, ps: Pass[], loader: Loader) {
+    this.gl = gl;
+    this.loader = loader;
+    gl.getExtension('EXT_color_buffer_float');
+    this.pieces = ps.map((p) => loader.add(VERT, p.frag));
+    this.outs = ps.map((p) => p.outs);
+    this.fbos = ps.map(() => gl.createFramebuffer()!);
+    this.tex = this.outs.flatMap((n) => [...Array(n)].map(() => gl.createTexture()!));
+  }
+
+  ready(): boolean {
+    if (this.linked) return true;
+    const { gl } = this;
+    this.loader.step();
+    if (!this.pieces.every((p) => p.done)) return false;
+    const bad = this.pieces.find((p) => p.error);
+    if (bad) throw new Error('split: ' + bad.error);
+    this.progs = this.pieces.map((p) => p.prog!);
+    this.locs = this.progs.map((prog) => {
+      const loc: Record<string, WebGLUniformLocation | null> = {};
+      for (const k of [...UNIFORMS, 'uM', 'uWl']) loc[k] = gl.getUniformLocation(prog, k);
+      gl.useProgram(prog);
+      this.tex.forEach((_, i) => gl.uniform1i(gl.getUniformLocation(prog, `uS${i}`), UNIT + i));
+      return loc;
+    });
+    this.linked = true;
+    return true;
+  }
+
+  /** Every pass at w x h, `set` giving each program his frame's uniforms; the framebuffer is left unbound. */
+  draw(w: number, h: number, set: (loc: Record<string, WebGLUniformLocation | null>) => void): void {
+    const { gl } = this;
+    if (w !== this.w || h !== this.h) {
+      this.w = w; this.h = h;
+      let t = 0;
+      this.fbos.forEach((fbo, k) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        for (let i = 0; i < this.outs[k]; i++, t++) {
+          gl.bindTexture(gl.TEXTURE_2D, this.tex[t]);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+          for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, this.tex[t], 0);
+        }
+        gl.drawBuffers([...Array(this.outs[k]).keys()].map((i) => gl.COLOR_ATTACHMENT0 + i));
+      });
+    }
+    this.tex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + UNIT + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+    gl.activeTexture(gl.TEXTURE0);
+    gl.viewport(0, 0, w, h);
+    this.progs.forEach((prog, k) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbos[k]);
+      gl.useProgram(prog);
+      set(this.locs[k]);
+      gl.uniform2f(this.locs[k].uRes, w, h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  /** The view reads the passes' textures. */
+  bind(prog: WebGLProgram): void {
+    const { gl } = this;
+    gl.useProgram(prog);
+    this.tex.forEach((_, i) => gl.uniform1i(gl.getUniformLocation(prog, `uS${i}`), UNIT + i));
   }
 }
 
@@ -260,20 +344,25 @@ class PaintPass {
 export class LostRenderer extends Renderer {
   private ghosts: GhostPass;
   private strokes: PaintPass | null;
+  private split: SplitPass | null;
+  /** The view reads the split passes' textures once all are linked. */
+  private bound = false;
   private view: number;
   /** The pilot's shaders unless a place brings its own; `paint`: the place is drawn for the stroke pass (its Paint, or true). */
-  /** `still`: the loading still's colours (Renderer). */
-  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG, paint: boolean | Paint = false, still?: number[]) {
+  /** `still`: the loading still's colours (Renderer); `ps`: a split place's passes before its view (T1878). */
+  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG, paint: boolean | Paint = false, still?: number[], ps: Pass[] = []) {
     super(canvas, fixedScale, frag, [...UNIFORMS, 'uM', ...(paint ? ['uWl'] : [])], still);
-    // built in this order after the view: the strokes, then the ghosts
+    // built in this order after the view: its passes, the strokes, then the ghosts
+    this.split = ps.length ? new SplitPass(this.gl, ps, this.loader) : null;
     this.strokes = paint ? new PaintPass(this.gl, this.loader) : null;
     this.ghosts = new GhostPass(this.gl, ghost, this.loader);
     this.view = (typeof paint === 'object' && paint.view) || 1;
   }
 
   ready(): boolean {
-    const view = super.ready();
-    return (!this.strokes || this.strokes.ready()) && view;
+    const view = super.ready(), split = !this.split || this.split.ready();
+    if (view && split && this.split && !this.bound) { this.split.bind(this.main.prog!); this.bound = true; }
+    return (!this.strokes || this.strokes.ready()) && view && split;
   }
 
   paint(fr: Frame): void {
@@ -297,39 +386,49 @@ export class LostRenderer extends Renderer {
     }
     // the jets nearest him in 4D, each fading out with distance so none pops
     const near = LAMPS.map((l) => ({ l, d: len(sub(l, fr.pos)) })).sort((a, b) => a.d - b.d).slice(0, LIT);
-    gl.uniform4fv(loc.uLamp, fr.lamps ? fr.lamps.flat() : near.flatMap((n) => n.l));
-    gl.uniform1fv(loc.uLampK, fr.lampK ?? near.map((n) => Math.max(0, Math.min(1, (FAR - n.d) / 3))));
-    gl.uniform1f(loc.uTime, fr.time);
-    gl.uniform1f(loc.uFade, fr.fade);
-    gl.uniform1f(loc.uOut, fr.out);
-    gl.uniform1f(loc.uNear, fr.near);
-    gl.uniform4fv(loc.uPos, fr.pos);
-    gl.uniform4fv(loc.uR, fr.r);
-    gl.uniform4fv(loc.uU, fr.u);
-    gl.uniform4fv(loc.uF, fr.f);
-    gl.uniform4fv(loc.uA, fr.a);
-    const bs = fr.bones;
-    gl.uniform1i(loc.uParts, bs.parts);
-    gl.uniform1i(loc.uN, bs.n);
-    gl.uniform2i(loc.uNh, bs.hp, bs.hn);
-    if (bs.n) {
-      gl.uniform2iv(loc.uRange, bs.ranges);
-      gl.uniform4fv(loc.uSph, bs.spheres.filter((_, i) => i % 5 < 4));
-      gl.uniform1fv(loc.uSphR, bs.spheres.filter((_, i) => i % 5 === 4));
-      gl.uniform4fv(loc.uBa, bs.a); gl.uniform4fv(loc.uBp, bs.p);
-      gl.uniform4fv(loc.uBe, bs.e); gl.uniform4fv(loc.uBs, bs.s); gl.uniform4fv(loc.uBu, bs.u); gl.uniform4fv(loc.uBv, bs.v); gl.uniform4fv(loc.uBq, bs.q);
+    const lamps = fr.lamps ? fr.lamps.flat() : near.flatMap((n) => n.l), lampK = fr.lampK ?? near.map((n) => Math.max(0, Math.min(1, (FAR - n.d) / 3)));
+    // his frame's uniforms for one program: the view, or a pass of a split place
+    const set = (loc: Record<string, WebGLUniformLocation | null>): void => {
+      gl.uniform4fv(loc.uLamp, lamps);
+      gl.uniform1fv(loc.uLampK, lampK);
+      gl.uniform1f(loc.uTime, fr.time);
+      gl.uniform1f(loc.uFade, fr.fade);
+      gl.uniform1f(loc.uOut, fr.out);
+      gl.uniform1f(loc.uNear, fr.near);
+      gl.uniform4fv(loc.uPos, fr.pos);
+      gl.uniform4fv(loc.uR, fr.r);
+      gl.uniform4fv(loc.uU, fr.u);
+      gl.uniform4fv(loc.uF, fr.f);
+      gl.uniform4fv(loc.uA, fr.a);
+      const bs = fr.bones;
+      gl.uniform1i(loc.uParts, bs.parts);
+      gl.uniform1i(loc.uN, bs.n);
+      gl.uniform2i(loc.uNh, bs.hp, bs.hn);
+      if (bs.n) {
+        gl.uniform2iv(loc.uRange, bs.ranges);
+        gl.uniform4fv(loc.uSph, bs.spheres.filter((_, i) => i % 5 < 4));
+        gl.uniform1fv(loc.uSphR, bs.spheres.filter((_, i) => i % 5 === 4));
+        gl.uniform4fv(loc.uBa, bs.a); gl.uniform4fv(loc.uBp, bs.p);
+        gl.uniform4fv(loc.uBe, bs.e); gl.uniform4fv(loc.uBs, bs.s); gl.uniform4fv(loc.uBu, bs.u); gl.uniform4fv(loc.uBv, bs.v); gl.uniform4fv(loc.uBq, bs.q);
+      }
+      if (bs.hn) { gl.uniform4fv(loc.uHa, bs.ha); gl.uniform4fv(loc.uHb, bs.hb); gl.uniform4fv(loc.uHq, bs.hq); }
+      gl.uniform4fv(loc.uHz, bs.all.slice(0, 4));
+      gl.uniform1f(loc.uHzR, bs.all[4]);
+      gl.uniform4fv(loc.uHead, fr.joints[HEAD]);
+      gl.uniform4fv(loc.uHeart, fr.joints[HEART]);
+      gl.uniform4fv(loc.uGaze, fr.gaze);
+      gl.uniform4fv(loc.uSide, sideOf(fr.joints));
+      if (fr.m) gl.uniform4fv(loc.uM, fr.m);
+      if (this.strokes) gl.uniform1f(loc.uWl, (fr as PaintFrame).wl);
+    };
+    if (this.split) {
+      this.split.draw(vw, vh, set);
+      gl.useProgram(main);
+      gl.viewport(0, 0, vw, vh);
     }
-    if (bs.hn) { gl.uniform4fv(loc.uHa, bs.ha); gl.uniform4fv(loc.uHb, bs.hb); gl.uniform4fv(loc.uHq, bs.hq); }
-    gl.uniform4fv(loc.uHz, bs.all.slice(0, 4));
-    gl.uniform1f(loc.uHzR, bs.all[4]);
-    gl.uniform4fv(loc.uHead, fr.joints[HEAD]);
-    gl.uniform4fv(loc.uHeart, fr.joints[HEART]);
-    gl.uniform4fv(loc.uGaze, fr.gaze);
-    gl.uniform4fv(loc.uSide, sideOf(fr.joints));
-    if (fr.m) gl.uniform4fv(loc.uM, fr.m);
+    set(loc);
     if (this.strokes) {
       const pf = fr as PaintFrame;
-      gl.uniform1f(loc.uWl, pf.wl);
       this.strokes.begin(vw, vh);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       this.strokes.end(pf, this.ghosts, ghosts ? k : [0, 0, 0, 0], canvas.width, canvas.height);

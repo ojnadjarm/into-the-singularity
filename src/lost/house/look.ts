@@ -45,10 +45,10 @@ float solid(vec4 p){
 const STONE = `  if (s.kind == 1 && !s.fl) {
     vec3 an = abs(s.n.xyz);
     col *= an.y > .5 ? 1.2 : an.x > an.z ? .85 : .6;
-    float tw = gTread(s.p);
+    float tw = probe.x;
     if (tw < 1e4) {
       // a tread on every w (the rock steps) has no tone
-      if (matter(s.p - s.n * .02 + vec4(0., 0., 0., 1.)) > 0.) {
+      if (probe.y > 0.) {
         float dw = tw - uPos.w, tn = sign(dw) * clamp((abs(dw) - .05) / .25, 0., 1.);
         col = mix(col, tn > 0. ? vec3(.95, .5, .18) : vec3(.25, .65, .9), .75 * abs(tn));
       }
@@ -57,6 +57,8 @@ const STONE = `  if (s.kind == 1 && !s.fl) {
     if (uM[1].y > .5 && length(s.p.xz - uM[0].xz) < .1 && s.p.y < uM[0].y + ${g(POST + 0.05)}) col = vec3(.3, .2, .12);
   }
 `;
+/** STONE's probes in a pass of their own (T1878): the w of the tread at the hit, and the matter one w on from it. */
+const PROBE = `    if (!(n.y > .5 && p.y < .02)) { pr.x = gTread(p); if (pr.x < 1e4) pr.y = matter(p - n * .02 + vec4(0., 0., 0., 1.)); }`;
 /** The guide at his station's goal: sharp on its w, a faint glow two away; it fades as he reaches it. */
 export const GUIDE = `  col += vec3(.8, .92, 1.) * 1.1 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, s.t, uM[3], 4.);
 `;
@@ -107,7 +109,7 @@ const POPEN: Open = { ...OPEN, skyAnchor: 'vec2(rd.y * 6., atan(rd.x, rd.z) * 2.
 /** The house's place: plain, or painted (T1859). */
 export const hplace = (plain: boolean): Place => ({
   boxes: [box(0, AIR.lo[0], AIR.hi[0], AIR.hi[1], AIR.lo[2], AIR.hi[2], ALLW[0], ALLW[1], 0, '')], over: [],
-  solid: solid(PARTS.flatMap((p) => p.groups)), flatW: true, m: true, bend: BEND, open: plain ? OPEN : POPEN, exit: '0.', shared: true,
+  solid: solid(PARTS.flatMap((p) => p.groups)), flatW: true, m: true, bend: BEND, open: plain ? OPEN : POPEN, exit: '0.', shared: true, split: true, probe: PROBE,
   dress: STONE + PARTS.map((p) => p.dress ?? '').join('') + GUIDE,
   ...(plain ? {} : { paint: paint(PARTS.flatMap((p) => p.groups).flatMap((gr) => gr.flights ?? [])) }),
 });

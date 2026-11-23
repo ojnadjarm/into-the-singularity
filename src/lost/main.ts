@@ -8,7 +8,7 @@ import { Score } from './score.ts';
 import { PATHS } from './bot.ts';
 import { SROOMS, SPATH, SlantGame, slantShaders } from './slant.ts';
 import { MODES, PaintGame, paintShaders } from './paint.ts';
-import { frag, ghostFrag } from './shader.ts';
+import { frag, ghostFrag, passes } from './shader.ts';
 import { demo } from './demos.ts';
 import { house } from './house/index.ts';
 
@@ -32,7 +32,7 @@ if (made && room) made.place(room);
 const [view, ghost] = paint ? paintShaders() : slant ? slantShaders() : d ? [frag(d.place), ghostFrag(d.place)] : [];
 /** The house's loading still (T1877): the sea, the dusk's warm band, the cold sky above it. */
 const still = q.has('house') && !paint && !slant ? [0.3, 0.3, 0.28, 0.86, 0.76, 0.52, 0.16, 0.34, 0.44] : undefined;
-const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint || (d?.place.paint ?? false), still);
+const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint || (d?.place.paint ?? false), still, d && !paint && !slant ? passes(d.place) : []);
 const input = new Input(canvas, null);
 const sound = new Sound<Frame>($('mute'), $('volume'), manual, new Score());
 let awake = manual;
