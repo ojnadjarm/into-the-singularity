@@ -2,7 +2,7 @@
 import { Renderer } from '../render.ts';
 import { VERT } from '../shader.ts';
 import { sub, len } from '../math4.ts';
-import { FRAG, UNIFORMS, LIT, GHOST_FRAG, GHOST_UNIFORMS, LINES_FRAG, LINE_UNIFORMS } from './shader.ts';
+import { FRAG, UNIFORMS, LIT, GHOST_FRAG, GHOST_UNIFORMS, LINES_FRAG, LINE_UNIFORMS, type Paint } from './shader.ts';
 import { LAMPS } from './level.ts';
 import { HEAD, HEART, sideOf } from './creature.ts';
 import { STEPS, GHOST_FAR, ghostBones } from './ghost.ts';
@@ -283,11 +283,13 @@ class PaintPass {
 export class LostRenderer extends Renderer {
   private ghosts: GhostPass;
   private strokes: PaintPass | null;
-  /** The pilot's shaders unless a place brings its own; `paint`: the place is drawn for the stroke pass. */
-  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG, paint = false) {
+  private view: number;
+  /** The pilot's shaders unless a place brings its own; `paint`: the place is drawn for the stroke pass (its Paint, or true). */
+  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG, paint: boolean | Paint = false) {
     super(canvas, fixedScale, frag, [...UNIFORMS, 'uM', ...(paint ? ['uWl'] : [])]);
     this.ghosts = new GhostPass(this.gl, ghost);
     this.strokes = paint ? new PaintPass(this.gl) : null;
+    this.view = (typeof paint === 'object' && paint.view) || 1;
   }
 
   ready(): boolean {
@@ -299,11 +301,11 @@ export class LostRenderer extends Renderer {
     if (!this.ready()) return;
     const { gl, loc, canvas } = this, main = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram;
     // painted: the canvas at its full size for the strokes, his view at the render scale into textures of vw x vh
-    const sc = this.scale;
+    const sc = this.scale, vs = sc * this.view;
     if (this.strokes) this.scale = 1;
     this.resize();
     this.scale = sc;
-    const vw = this.strokes ? Math.max(2, Math.round(canvas.width * sc)) : canvas.width, vh = this.strokes ? Math.max(2, Math.round(canvas.height * sc)) : canvas.height;
+    const vw = this.strokes ? Math.max(2, Math.round(canvas.width * vs)) : canvas.width, vh = this.strokes ? Math.max(2, Math.round(canvas.height * vs)) : canvas.height;
     if (this.strokes) gl.uniform2f(loc.uRes, vw, vh);
     // the ghosts, eased, per side (ana near, far, kata near, far); their depths first, into their texture, their lines last, over his view
     const e = (x: number): number => (x < 0.002 ? 0 : x * x * (3 - 2 * x)), far = GHOST_FAR ? 0.4 : 0;

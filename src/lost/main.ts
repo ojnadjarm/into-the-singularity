@@ -30,7 +30,7 @@ const painted = paint ? new PaintGame(room, Math.max(0, Math.min(MODES.length - 
 const game = painted ?? made ?? (slant ? new SlantGame(room) : new Game(room));
 if (made && room) made.place(room);
 const [view, ghost] = paint ? paintShaders() : slant ? slantShaders() : d ? [frag(d.place), ghostFrag(d.place)] : [];
-const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint || !!d?.place.paint);
+const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint || (d?.place.paint ?? false));
 const input = new Input(canvas, null);
 const sound = new Sound<Frame>($('mute'), $('volume'), manual, new Score());
 let awake = manual;

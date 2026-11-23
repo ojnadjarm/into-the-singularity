@@ -135,7 +135,12 @@ float SWL(vec4 p){ return ${b.was}; }
 vec4 SPL(vec4 p){ p.w = SWL(p); return p; }
 ` : ''}`;
 /** A place drawn for the stroke pass (T1808): GLSL that defines \`vec4 anchor(vec4 p, vec4 n)\` (a stroke's place on its 4D surface), and its lights' own glow as a vec2 (sees ro rd t). Needs \`solid\`. */
-export interface Paint { anchor: string; glow: string }
+export interface Paint {
+  anchor: string;
+  glow: string;
+  /** His view under the strokes at this fraction of the render scale (1 when left out). */
+  view?: number;
+}
 const PILOT: Place = { boxes: BOXES, over: OVER, solid: '', exit: `smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.)` };
 
 /** The view's shader for a place. */
