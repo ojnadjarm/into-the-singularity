@@ -1,5 +1,5 @@
 /** The pilot's pass: the shared WebGL2 renderer with the pilot's shader and uniforms. */
-import { Renderer } from '../render.ts';
+import { Renderer, type Loader, type Piece } from '../render.ts';
 import { VERT } from '../shader.ts';
 import { sub, len } from '../math4.ts';
 import { FRAG, UNIFORMS, LIT, GHOST_FRAG, GHOST_UNIFORMS, LINES_FRAG, LINE_UNIFORMS, type Paint } from './shader.ts';
@@ -19,6 +19,8 @@ const GHOST_RES = 0.4;
 class GhostPass {
   tex: WebGLTexture;
   private progs: WebGLProgram[] = [];
+  private pieces: Piece[] = [];
+  private loader: Loader;
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private lineLoc: Record<string, WebGLUniformLocation | null> = {};
   private fbo: WebGLFramebuffer;
@@ -34,37 +36,24 @@ class GhostPass {
   /** Full floats where they filter, else half. */
   private full: boolean;
 
-  private frag: string;
-
-  constructor(gl: WebGL2RenderingContext, frag: string) {
+  constructor(gl: WebGL2RenderingContext, frag: string, loader: Loader) {
     this.gl = gl;
-    this.frag = frag;
+    this.loader = loader;
     this.ok = !!gl.getExtension('EXT_color_buffer_float');
     this.full = !!gl.getExtension('OES_texture_float_linear');
     this.tex = gl.createTexture()!;
     this.fbo = gl.createFramebuffer()!;
+    if (this.ok) this.pieces = [frag, LINES_FRAG].map((f) => loader.add(VERT, f));
   }
 
   ready(): boolean {
     if (this.linked || !this.ok) return this.linked;
-    const { gl } = this, par = gl.getExtension('KHR_parallel_shader_compile');
-    if (!this.progs.length) {
-      for (const frag of [this.frag, LINES_FRAG]) {
-        const prog = gl.createProgram()!;
-        for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]] as const) {
-          const sh = gl.createShader(type)!;
-          gl.shaderSource(sh, src);
-          gl.compileShader(sh);
-          gl.attachShader(prog, sh);
-        }
-        gl.linkProgram(prog);
-        this.progs.push(prog);
-      }
-      return false;
-    }
-    if (par && this.progs.some((p) => !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR))) return false;
-    const bad = this.progs.find((p) => !gl.getProgramParameter(p, gl.LINK_STATUS));
-    if (bad) { this.ok = false; console.error('ghosts:', gl.getProgramInfoLog(bad)); return false; }
+    const { gl } = this;
+    this.loader.step();
+    if (!this.pieces.every((p) => p.done)) return false;
+    const bad = this.pieces.find((p) => p.error);
+    if (bad) { this.ok = false; console.error('ghosts:', bad.error); return false; }
+    this.progs = this.pieces.map((p) => p.prog!);
     for (const k of GHOST_UNIFORMS) this.loc[k] = gl.getUniformLocation(this.progs[0], k);
     for (const k of LINE_UNIFORMS) this.lineLoc[k] = gl.getUniformLocation(this.progs[1], k);
     this.linked = true;
@@ -149,9 +138,13 @@ class PaintPass {
   private w = 0;
   private h = 0;
   private gl: WebGL2RenderingContext;
+  private loader: Loader;
+  private pieces: Piece[];
 
-  constructor(gl: WebGL2RenderingContext) {
+  constructor(gl: WebGL2RenderingContext, loader: Loader) {
     this.gl = gl;
+    this.loader = loader;
+    this.pieces = [[VERT, PAINT_FRAG], [TABLE_VERT, TABLE_FRAG], [SUM_VERT, SUM_FRAG]].map(([v, f]) => loader.add(v, f));
     gl.getExtension('EXT_color_buffer_float');
     this.fbo = gl.createFramebuffer()!;
     this.tex = [0, 1, 2].map(() => gl.createTexture()!);
@@ -182,28 +175,12 @@ class PaintPass {
 
   ready(): boolean {
     if (this.linked) return true;
-    const { gl } = this, par = gl.getExtension('KHR_parallel_shader_compile');
-    if (!this.prog || !this.tprog || !this.sprog) {
-      const link = (vert: string, frag: string): WebGLProgram => {
-        const prog = gl.createProgram()!;
-        for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const) {
-          const sh = gl.createShader(type)!;
-          gl.shaderSource(sh, src);
-          gl.compileShader(sh);
-          gl.attachShader(prog, sh);
-        }
-        gl.linkProgram(prog);
-        return prog;
-      };
-      this.prog = link(VERT, PAINT_FRAG);
-      this.tprog = link(TABLE_VERT, TABLE_FRAG);
-      this.sprog = link(SUM_VERT, SUM_FRAG);
-      return false;
-    }
-    for (const prog of [this.prog, this.tprog, this.sprog]) {
-      if (par && !gl.getProgramParameter(prog, par.COMPLETION_STATUS_KHR)) return false;
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('paint: ' + gl.getProgramInfoLog(prog));
-    }
+    const { gl } = this;
+    this.loader.step();
+    if (!this.pieces.every((p) => p.done)) return false;
+    const bad = this.pieces.find((p) => p.error);
+    if (bad) throw new Error('paint: ' + bad.error);
+    [this.prog, this.tprog, this.sprog] = this.pieces.map((p) => p.prog!);
     for (const k of PAINT_UNIFORMS) this.loc[k] = gl.getUniformLocation(this.prog, k);
     for (const k of TABLE_UNIFORMS) this.tloc[k] = gl.getUniformLocation(this.tprog, k);
     for (const k of SUM_UNIFORMS) this.sloc[k] = gl.getUniformLocation(this.sprog, k);
@@ -285,10 +262,12 @@ export class LostRenderer extends Renderer {
   private strokes: PaintPass | null;
   private view: number;
   /** The pilot's shaders unless a place brings its own; `paint`: the place is drawn for the stroke pass (its Paint, or true). */
-  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG, paint: boolean | Paint = false) {
-    super(canvas, fixedScale, frag, [...UNIFORMS, 'uM', ...(paint ? ['uWl'] : [])]);
-    this.ghosts = new GhostPass(this.gl, ghost);
-    this.strokes = paint ? new PaintPass(this.gl) : null;
+  /** `still`: the loading still's colours (Renderer). */
+  constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG, paint: boolean | Paint = false, still?: number[]) {
+    super(canvas, fixedScale, frag, [...UNIFORMS, 'uM', ...(paint ? ['uWl'] : [])], still);
+    // built in this order after the view: the strokes, then the ghosts
+    this.strokes = paint ? new PaintPass(this.gl, this.loader) : null;
+    this.ghosts = new GhostPass(this.gl, ghost, this.loader);
     this.view = (typeof paint === 'object' && paint.view) || 1;
   }
 
@@ -298,8 +277,9 @@ export class LostRenderer extends Renderer {
   }
 
   paint(fr: Frame): void {
-    if (!this.ready()) return;
-    const { gl, loc, canvas } = this, main = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram;
+    if (!this.ready()) { this.wait(); return; }
+    const { gl, loc, canvas } = this, main = this.main.prog!;
+    gl.useProgram(main);
     // painted: the canvas at its full size for the strokes, his view at the render scale into textures of vw x vh
     const sc = this.scale, vs = sc * this.view;
     if (this.strokes) this.scale = 1;

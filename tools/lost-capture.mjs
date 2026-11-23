@@ -706,7 +706,8 @@ if (mode === 'load') {
       new PerformanceObserver((l) => { for (const e of l.getEntries()) M.long.push(e.duration); }).observe({ type: 'longtask', buffered: true });
       const src = P.shaderSource, draw = P.drawArrays;
       P.shaderSource = function (sh, s) { M.frag = Math.max(M.frag, s.length); return src.call(this, sh, s); };
-      P.drawArrays = function (...a) { M.first ||= performance.now(); return draw.apply(this, a); };
+      // the place's own first frame, not the loading still (T1877): one frame late at most
+      P.drawArrays = function (...a) { M.first ||= document.body.classList.contains('loading') ? 0 : performance.now(); return draw.apply(this, a); };
     });
     await page.goto(base + query);
     await page.waitForFunction(() => window.__load.first > 0, null, { timeout: 30000 });
@@ -714,6 +715,41 @@ if (mode === 'load') {
     const m = await page.evaluate(() => window.__load), longest = Math.max(0, ...m.long);
     console.log(`load${query}: longest main-thread task ${longest.toFixed(0)} ms, first frame ${m.first.toFixed(0)} ms, fragment shader ${m.frag} bytes`);
     if (longest > 200 || m.first > 3000 || m.frag > 56000) { console.error('load: FAIL (limits 200 ms, 3000 ms, 56000 bytes)'); process.exitCode = 1; }
+    await page.close();
+  }
+}
+if (mode === 'open') {
+  // `open <dir> [query...]` (T1877): the house opens without freezing; longest block (long task or frame gap) under 250 ms, a canvas frame within 1 s, until every pass is linked
+  for (const query of process.argv.length > 4 ? process.argv.slice(4) : ['?house', '?house&look=plain']) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    page.on('pageerror', (e) => { console.error('page error:', e.message); process.exitCode = 1; });
+    await page.addInitScript(() => {
+      const M = (window.__open = { long: 0, gap: 0, first: 0, slow: {} });
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) M.long = Math.max(M.long, e.duration); }).observe({ type: 'longtask', buffered: true });
+      let last = performance.now();
+      const tick = (now) => { M.gap = Math.max(M.gap, now - last); last = now; requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+      // every GL call timed: the slowest of each name, so a blocking one is named
+      const P = WebGL2RenderingContext.prototype;
+      for (const k of Object.getOwnPropertyNames(P)) {
+        const f = Object.getOwnPropertyDescriptor(P, k).value;
+        if (typeof f !== 'function' || k === 'constructor') continue;
+        P[k] = function (...a) {
+          const t = performance.now(), r = f.apply(this, a), ms = performance.now() - t;
+          if (ms > (M.slow[k] ?? 20)) M.slow[k] = ms;
+          if (k === 'drawArrays') M.first ||= performance.now();
+          return r;
+        };
+      }
+    });
+    await page.goto(base + query);
+    await page.waitForFunction(() => window.lost?.renderer.ready() && window.lost.renderer.ghosts.ready(), null, { timeout: 120000, polling: 100 });
+    const done = await page.evaluate(() => performance.now());
+    await page.waitForTimeout(1000);
+    const m = await page.evaluate(() => window.__open), block = Math.max(m.long, m.gap);
+    const slow = Object.entries(m.slow).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(', ') || 'none';
+    console.log(`open${query}: longest block ${block.toFixed(0)} ms (task ${m.long.toFixed(0)}, frame gap ${m.gap.toFixed(0)}), first frame ${m.first.toFixed(0)} ms, all passes ${done.toFixed(0)} ms, slow GL calls: ${slow}, load ${loadavg()[0].toFixed(2)}`);
+    if (block > 250 || !m.first || m.first > 1000) { console.error('open: FAIL (limits 250 ms, first frame 1000 ms)'); process.exitCode = 1; }
     await page.close();
   }
 }

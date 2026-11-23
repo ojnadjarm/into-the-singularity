@@ -9,6 +9,74 @@ export interface Frame {
   pos: V4; r: V4; u: V4; f: V4; a: V4; vis: V4;
 }
 
+/** A flat still drawn while the place compiles (T1877): the ground below the horizon, the low sky, the high sky. */
+const STILL = `#version 300 es
+precision mediump float;
+uniform vec2 uRes;
+uniform vec3 uStill[3];
+out vec4 o;
+void main(){
+  float y = gl_FragCoord.y / uRes.y;
+  o = vec4(y < .42 ? uStill[0] * (.55 + y) : mix(uStill[1], uStill[2], smoothstep(.42, .95, y)), 1.);
+}`;
+
+/** One program of a Loader: done once linked or failed (error then holds the log). */
+export class Piece {
+  prog: WebGLProgram | null = null;
+  done = false;
+  error = '';
+  stage = 0;
+  shaders: WebGLShader[] = [];
+  src: [string, string];
+  constructor(vert: string, frag: string) { this.src = [vert, frag]; }
+}
+
+/** Programs built one at a time, one step a frame (compile, link, ask), so a driver that compiles on the GPU process's own thread holds it for one link at most (T1877). */
+export class Loader {
+  private gl: WebGL2RenderingContext;
+  private par: KHR_parallel_shader_compile | null;
+  private queue: Piece[] = [];
+  private armed = true;
+
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.par = gl.getExtension('KHR_parallel_shader_compile');
+  }
+
+  /** A program built after those asked for before it. */
+  add(vert: string, frag: string): Piece {
+    const p = new Piece(vert, frag);
+    this.queue.push(p);
+    return p;
+  }
+
+  /** The next step of the first unfinished piece, at most once a frame; a program's status is read only once the driver says it is done. */
+  step(): void {
+    const p = this.queue.find((q) => !q.done);
+    if (!p || !this.armed) return;
+    this.armed = false;
+    requestAnimationFrame(() => { this.armed = true; });
+    const { gl } = this;
+    if (p.stage === 0) {
+      p.shaders = ([gl.VERTEX_SHADER, gl.FRAGMENT_SHADER] as const).map((type, i) => {
+        const sh = gl.createShader(type)!;
+        gl.shaderSource(sh, p.src[i]);
+        gl.compileShader(sh);
+        return sh;
+      });
+    } else if (p.stage === 1) {
+      p.prog = gl.createProgram()!;
+      for (const sh of p.shaders) gl.attachShader(p.prog, sh);
+      gl.linkProgram(p.prog);
+    } else {
+      if (this.par && !gl.getProgramParameter(p.prog!, this.par.COMPLETION_STATUS_KHR)) return;
+      if (!gl.getProgramParameter(p.prog!, gl.LINK_STATUS)) p.error = p.shaders.map((sh) => gl.getShaderInfoLog(sh)).join('\n') + (gl.getProgramInfoLog(p.prog!) ?? 'link');
+      p.done = true;
+    }
+    p.stage++;
+  }
+}
+
 export class Renderer {
   protected gl: WebGL2RenderingContext;
   protected loc: Record<string, WebGLUniformLocation | null> = {};
@@ -17,17 +85,19 @@ export class Renderer {
   private fixed: boolean;
   private acc = 0;
   private n = 0;
-  private prog: WebGLProgram | null = null;
-  private shaders: WebGLShader[] = [];
+  /** Every program of the page, built in turn: the still first, then the view, then what a subclass adds. */
+  protected loader: Loader;
+  protected main: Piece;
+  private still: Piece;
+  private stillLoc: (WebGLUniformLocation | null)[] = [];
+  private stillCol: number[];
   private uniforms: string[];
-  private frag: string;
-  private asks = 0;
-  private parallel: KHR_parallel_shader_compile | null;
   private linked = false;
   fps = 0;
 
+  /** `still`: the loading still's ground, low sky and high sky (rgb 0..1 each), black when left out. */
   constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG,
-    uniforms = ['uRes', 'uTime', 'uLift', 'uAct', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uVis']) {
+    uniforms = ['uRes', 'uTime', 'uLift', 'uAct', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uVis'], still = [0, 0, 0, 0, 0, 0, 0, 0, 0]) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
     if (!gl) throw new Error('WebGL2 is not available');
     this.gl = gl;
@@ -35,42 +105,35 @@ export class Renderer {
     this.fixed = fixedScale !== undefined;
     this.scale = fixedScale ?? 0.6;
     this.uniforms = uniforms;
-    this.frag = frag;
-    this.parallel = gl.getExtension('KHR_parallel_shader_compile');
+    this.stillCol = still;
+    this.loader = new Loader(gl);
+    this.still = this.loader.add(VERT, STILL);
+    this.main = this.loader.add(VERT, frag);
   }
 
-  /** True once the program is linked; never blocks while the driver still compiles. */
+  /** True once the view's program is linked; never blocks while the driver still compiles. */
   ready(): boolean {
+    this.loader.step();
     if (this.linked) return true;
-    const { gl } = this;
-    // asked first in the page's first frame: the compile starts on the next, once the page has painted
-    if (!this.prog) {
-      if (this.asks++ > 0) this.prog = this.compile();
-      return false;
-    }
-    const prog = this.prog;
-    if (this.parallel && !gl.getProgramParameter(prog, this.parallel.COMPLETION_STATUS_KHR)) return false;
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      throw new Error(this.shaders.map((sh) => gl.getShaderInfoLog(sh)).join('\n') + (gl.getProgramInfoLog(prog) ?? 'link'));
-    }
+    if (!this.main.done) return false;
+    if (this.main.error) throw new Error(this.main.error);
+    const { gl } = this, prog = this.main.prog!;
     gl.useProgram(prog);
     for (const k of this.uniforms) this.loc[k] = gl.getUniformLocation(prog, k);
     this.linked = true;
     return true;
   }
 
-  /** Compile and link without asking how it went, so a slow driver works in the background (KHR_parallel_shader_compile). */
-  private compile(): WebGLProgram {
-    const { gl } = this, prog = gl.createProgram()!;
-    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, this.frag]] as const) {
-      const sh = gl.createShader(type)!;
-      gl.shaderSource(sh, src);
-      gl.compileShader(sh);
-      gl.attachShader(prog, sh);
-      this.shaders.push(sh);
-    }
-    gl.linkProgram(prog);
-    return prog;
+  /** The loading still, once its own small program is linked: a frame on screen while the view compiles. */
+  protected wait(): void {
+    const { gl, still } = this;
+    if (!still.done || still.error) return;
+    if (!this.stillLoc.length) this.stillLoc = ['uRes', 'uStill'].map((k) => gl.getUniformLocation(still.prog!, k));
+    gl.useProgram(still.prog);
+    const [w, h] = this.fit();
+    gl.uniform2f(this.stillLoc[0], w, h);
+    gl.uniform3fv(this.stillLoc[1], this.stillCol);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   /** Feed a measured frame time (seconds); the scale chases 40 fps. */
@@ -88,18 +151,24 @@ export class Renderer {
 
   /** Size the drawing buffer to the canvas and the render scale; `rows` caps its height. */
   protected resize(rows = 1e9): void {
-    const { gl, canvas, loc } = this;
+    const [w, h] = this.fit(rows);
+    this.gl.uniform2f(this.loc.uRes, w, h);
+  }
+
+  /** The drawing buffer's size and viewport for the render scale, `rows` capping its height. */
+  private fit(rows = 1e9): [number, number] {
+    const { gl, canvas } = this;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const k = Math.min(dpr * this.scale, rows / canvas.clientHeight);
     const w = Math.max(2, Math.round(canvas.clientWidth * k));
     const h = Math.max(2, Math.round(canvas.clientHeight * k));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
-    gl.uniform2f(loc.uRes, w, h);
+    return [w, h];
   }
 
   draw(fr: Frame): void {
-    if (!this.ready()) return;
+    if (!this.ready()) { this.wait(); return; }
     const { gl, loc } = this;
     this.resize();
     gl.uniform1f(loc.uTime, fr.time);

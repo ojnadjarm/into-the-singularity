@@ -30,7 +30,9 @@ const painted = paint ? new PaintGame(room, Math.max(0, Math.min(MODES.length - 
 const game = painted ?? made ?? (slant ? new SlantGame(room) : new Game(room));
 if (made && room) made.place(room);
 const [view, ghost] = paint ? paintShaders() : slant ? slantShaders() : d ? [frag(d.place), ghostFrag(d.place)] : [];
-const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint || (d?.place.paint ?? false));
+/** The house's loading still (T1877): the sea, the dusk's warm band, the cold sky above it. */
+const still = q.has('house') && !paint && !slant ? [0.3, 0.3, 0.28, 0.86, 0.76, 0.52, 0.16, 0.34, 0.44] : undefined;
+const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint || (d?.place.paint ?? false), still);
 const input = new Input(canvas, null);
 const sound = new Sound<Frame>($('mute'), $('volume'), manual, new Score());
 let awake = manual;
