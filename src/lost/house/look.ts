@@ -101,8 +101,8 @@ vec4 anchor(vec4 p, vec4 n){
   view: 0.8,
   glow: `vec2(uM[1].y * 5. * halo(BRO(uLamp[0]), rd, t, uLamp[0], 300.) + 1.5 * halo(ro, rd, t, vec4(0., 7., ${g(CORE.lo[2] - 0.1)}, uPos.w), 30.) + .6 * step(abs(col.r - 1.), .001) * step(col.b, .5), .6 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, t, uM[3], 4.))`,
 });
-/** Sky strokes laid level along the horizon. */
-const POPEN: Open = { ...OPEN, skyAnchor: 'vec2(rd.y * 6., atan(rd.x, rd.z) * 2.)' };
+/** Sky strokes laid level along the horizon; the sea mirrors 6 steps of matter (the plan's second frame-cost lever). */
+const POPEN: Open = { ...OPEN, skyAnchor: 'vec2(rd.y * 6., atan(rd.x, rd.z) * 2.)', mirror: 6 };
 
 /** The house's place: plain, or painted (T1859). */
 export const hplace = (plain: boolean): Place => ({
