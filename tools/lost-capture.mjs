@@ -1,12 +1,14 @@
-// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page).
+// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
-import { readFileSync, mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir, loadavg } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { extname, join } from 'node:path';
 
-const [mode = 'peek', out = 'out'] = process.argv.slice(2);
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
+const [mode = 'peek', arg = 'out'] = process.argv.slice(2);
+const out = mode === 'demo' ? process.argv[4] ?? 'out' : arg;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.mp4': 'video/mp4' };
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   try {
@@ -56,7 +58,7 @@ const run = (page, o) => page.evaluate(({ n = 1, keys = [], yaw = 0, pitch = 0, 
 }, o);
 
 // a bot move as held keys
-const KEYS = { strafe: ['KeyA', 'KeyD'], fwd: ['KeyS', 'KeyW'], slide: ['KeyQ', 'KeyE'], turn: ['', 'KeyR'] };
+const KEYS = { strafe: ['KeyA', 'KeyD'], fwd: ['KeyS', 'KeyW'], slide: ['KeyQ', 'KeyE'], turn: ['', 'KeyR'], use: ['', 'KeyF'], alt: ['', 'KeyG'] };
 const held = (hold) => Object.entries(hold).filter(([, v]) => v).map(([k, v]) => KEYS[k][v > 0 ? 1 : 0]);
 
 const VIEWS = {
@@ -652,8 +654,9 @@ if (mode === 'live') {
 
 if (mode === 'load') {
   // the page stays free while the driver compiles: no main-thread task over 200 ms, a first frame within 3 s, a bounded fragment shader
-  // the pilot, then the slant room (T1807)
-  for (const query of ['', '?slant', '?paint']) {
+  // the pilot, then the slant room (T1807), the painted room, every mechanic demo (T1829: the stubs too)
+  const { DEMOS } = await import('../src/lost/demos.ts');
+  for (const query of ['', '?slant', '?paint', ...DEMOS.map((d) => `?m=${d.id}`)]) {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await page.addInitScript(() => {
       const P = WebGL2RenderingContext.prototype, M = (window.__load = { long: [], first: 0, frag: 0 });
@@ -694,6 +697,77 @@ if (mode === 'bench') {
   await view(page, 'gallery'); console.log('gallery, in his slice', await time());
   await view(page, 'near'); console.log('near', await time());
   await view(page, 'turned'); console.log('turned', await time());
+}
+
+if (mode === 'demo') {
+  // T1829: a demo's ms a frame, no vsync, at rest and along its bot path; then the path on the virtual clock at 30 frames a second, the first 15 s filmed to <dir>/<id>.mp4
+  // exit 1 when the path does not end out, on a page or console error, or over 12 ms a frame
+  const id = process.argv[3], FLOOR = 12, dt = 1 / 30;
+  const page = await open(1366, 768, `?m=${id}&manual&scale=0.75`);
+  page.on('console', (m) => { if (m.type() === 'error') process.exitCode = 1; });
+  const path = await page.evaluate(() => window.lost.demo?.path);
+  if (!path) { console.error(`demo: no demo "${id}"`); process.exitCode = 1; } else {
+    const frames = [];
+    for (const [secs, hold] of path) for (let t = 0; t < secs - 1e-9; t += dt) frames.push(hold);
+    // the timing first, on a fresh page, its ghosts compiled; then the film on a new load
+    await page.waitForFunction(() => { window.lost.frame(0); return window.lost.renderer.ready() && window.lost.renderer.ghosts.ready(); }, null, { timeout: 60000, polling: 100 });
+    await run(page, { set: { did: true }, n: 0 });
+    const load = loadavg()[0];
+    const [rest, along] = await page.evaluate(({ frames, dt }) => {
+      const L = window.lost, gl = L.renderer.gl, px = new Uint8Array(4);
+      const once = (h, d) => { L.frame(d, h); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+      once({}, 0);
+      let best = 1e9;
+      for (let b = 0; b < 8; b++) {
+        const t = performance.now();
+        for (let i = 0; i < 8; i++) once({}, 0);
+        best = Math.min(best, (performance.now() - t) / 8);
+      }
+      const t = performance.now();
+      for (const h of frames) once(h, dt);
+      return [best, (performance.now() - t) / frames.length];
+    }, { frames, dt });
+    await page.reload();
+    await page.waitForFunction(() => window.lost?.renderer.ready(), null, { timeout: 60000 });
+    const tmp = mkdtempSync(join(tmpdir(), 'fourd-demo-'));
+    await run(page, { set: { did: true }, n: 0 });
+    const step = (holds) => page.evaluate(({ holds, dt }) => { for (const h of holds) window.lost.frame(dt, h); }, { holds, dt });
+    for (let i = 0; i < 450; i++) {
+      await step([frames[i] ?? {}]);
+      await page.screenshot({ path: join(tmp, `f${String(i).padStart(5, '0')}.jpg`), quality: 92 });
+    }
+    await step(frames.slice(450));
+    const end = await page.evaluate(() => { const g = window.lost.game; return { out: g.out, caught: g.caught, at: g.cam.pos.map((x) => +x.toFixed(2)) }; });
+    execFileSync('nice', ['-n', '19', 'ffmpeg', '-y', '-loglevel', 'error', '-framerate', '30', '-i', join(tmp, 'f%05d.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-movflags', '+faststart', join(out, `${id}.mp4`)]);
+    rmSync(tmp, { recursive: true });
+    console.log(`demo ${id}: ${frames.length} frames (${(frames.length * dt).toFixed(1)} s), out ${end.out}, caught ${end.caught}, at ${end.at}; video ${join(out, `${id}.mp4`)}`);
+    console.log(`demo ${id}: ${rest.toFixed(1)} ms a frame at rest, ${along.toFixed(1)} ms along the path (1366x768, scale 0.75, no vsync), load ${load.toFixed(2)}`);
+    if (!end.out) { console.error(`demo ${id}: FAIL, the path does not end out`); process.exitCode = 1; }
+    if (Math.max(rest, along) > FLOOR) { console.error(`demo ${id}: FAIL, over ${FLOOR} ms a frame`); process.exitCode = 1; }
+  }
+}
+
+if (mode === 'menu') {
+  // T1829: the demos' menu and one demo page (`menu <dir> [id]`, default the stake) at five widths; exit 1 on a side scroll
+  const id = process.argv[4] ?? 'stake';
+  const side = async (page, name) => {
+    await page.screenshot({ path: join(out, `${name}.png`), fullPage: name.startsWith('menu') });
+    const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    console.log(`${name}: scroll width ${sw}, width ${cw}`);
+    if (sw > cw) { console.error(`${name}: FAIL, side scroll`); process.exitCode = 1; }
+  };
+  for (const [w, h] of [[400, 860], [768, 1024], [1366, 768], [1920, 1080], [2560, 1440]]) {
+    const menu = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: w < 800, isMobile: w < 800 });
+    menu.on('pageerror', (e) => { console.error('page error:', e.message); process.exitCode = 1; });
+    await menu.goto(base + 'demos.html');
+    await menu.evaluate(() => document.fonts.ready);
+    await side(menu, `menu-${w}`);
+    await menu.close();
+    const page = await open(w, h, `?m=${id}&manual&scale=${Math.min(1, 960 / w)}`);
+    await run(page, { n: 1 });
+    await side(page, `demo-${w}`);
+    await page.close();
+  }
 }
 
 // he stands in the gallery, it has come to his slice and faces him: `slices` holds it at 8 offsets along w, `turn` turns his slice in 8 steps

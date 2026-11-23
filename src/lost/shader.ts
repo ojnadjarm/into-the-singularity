@@ -43,7 +43,7 @@ float noise(vec3 p){
 `;
 
 /** The level's air as a distance field: the boxes under their vaults, the shell torn open above. */
-const AIR = (pl: Place): string => `${pl.solid}// distance out of the nearest rib's slab: ribs sit on odd z and odd w; W scales a distance along w into one within the slice
+const AIR = (pl: Place): string => `${pl.m ? 'uniform vec4 uM[4];\n' : ''}${pl.solid}// distance out of the nearest rib's slab: ribs sit on odd z and odd w; W scales a distance along w into one within the slice
 float ribs(vec4 p){ return ${pl.flatW ? `abs(mod(p.z, 2.) - 1.) - ${f(RIB_W)}` : `min(abs(mod(p.z, 2.) - 1.) - ${f(RIB_W)}, W(abs(mod(p.w, 2.) - 1.) - ${f(RIB_W)}))`}; }
 
 float tri(float x){ return abs(fract(x) - .5) * 2.; }
@@ -107,8 +107,8 @@ vec2 shard(vec4 w0, vec4 rd, int k, float tmax, float m){
 
 `;
 
-/** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t). */
-export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint }
+/** A place for the shader: its air boxes, the boxes only seen, solid shapes in the air (GLSL that defines `float solid(vec4 p)`, or none), the glow of its way out at p; `flatW` keeps ribs and shafts off the odd w, where they would pop in and out as he slides; `light` adds to the colour (GLSL, sees ro rd t); `m` declares `uniform vec4 uM[4]` (a demo's numbers) before `solid`. */
+export interface Place { boxes: Box[]; over: Box[]; solid: string; exit: string; flatW?: boolean; light?: string; paint?: Paint; m?: boolean }
 /** A place drawn for the stroke pass (T1808): GLSL that defines \`vec4 anchor(vec4 p, vec4 n)\` (a stroke's place on its 4D surface), and its lights' own glow as a vec2 (sees ro rd t). Needs \`solid\`. */
 export interface Paint { anchor: string; glow: string }
 const PILOT: Place = { boxes: BOXES, over: OVER, solid: '', exit: `smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.)` };
@@ -607,7 +607,7 @@ ${P ? `  // the stroke on this surface point; against the slice he came from (uW
 export const FRAG = frag(PILOT);
 
 
-export const GHOST_UNIFORMS = ['uRes', 'uPos', 'uR', 'uU', 'uF', 'uSteps', 'uK', 'uWs', 'uSide', 'uGs', 'uGr', 'uN', 'uMask', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq'];
+export const GHOST_UNIFORMS = ['uM', 'uRes', 'uPos', 'uR', 'uU', 'uF', 'uSteps', 'uK', 'uWs', 'uSide', 'uGs', 'uGr', 'uN', 'uMask', 'uBa', 'uBe', 'uBs', 'uBu', 'uBv', 'uBp', 'uBq'];
 
 /** The ghost pass, at a fraction of his view's size: per ghost slice (rgba: two ana, two kata) 1 / the depth of what its ray meets, the level and, as masked, the creature; 0 for the sky. */
 export const ghostFrag = (pl: Place): string => `#version 300 es

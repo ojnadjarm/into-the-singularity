@@ -109,7 +109,8 @@ class GhostPass {
     const gb = ghostBones(fr);
     gl.uniform2f(loc.uRes, gw, gh);
     gl.uniform4fv(loc.uPos, fr.pos); gl.uniform4fv(loc.uR, fr.r); gl.uniform4fv(loc.uU, fr.u); gl.uniform4fv(loc.uF, fr.f);
-    gl.uniform4fv(loc.uSteps, STEPS);
+    gl.uniform4fv(loc.uSteps, fr.steps ?? STEPS);
+    if (fr.m) gl.uniform4fv(loc.uM, fr.m);
     gl.uniform4fv(loc.uK, side ? [0, 0, k[2], k[3]] : [k[0], k[1], 0, 0]);
     gl.uniform1f(loc.uWs, 1 / Math.max(Math.hypot(fr.r[3], fr.u[3], fr.f[3]), 1e-5));
     gl.uniform4fv(loc.uSide, gb.side);
@@ -283,7 +284,7 @@ export class LostRenderer extends Renderer {
   private strokes: PaintPass | null;
   /** The pilot's shaders unless a place brings its own; `paint`: the place is drawn for the stroke pass. */
   constructor(canvas: HTMLCanvasElement, fixedScale?: number, frag = FRAG, ghost = GHOST_FRAG, paint = false) {
-    super(canvas, fixedScale, frag, paint ? [...UNIFORMS, 'uWl'] : UNIFORMS);
+    super(canvas, fixedScale, frag, [...UNIFORMS, 'uM', ...(paint ? ['uWl'] : [])]);
     this.ghosts = new GhostPass(this.gl, ghost);
     this.strokes = paint ? new PaintPass(this.gl) : null;
   }
@@ -342,6 +343,7 @@ export class LostRenderer extends Renderer {
     gl.uniform4fv(loc.uHeart, fr.joints[HEART]);
     gl.uniform4fv(loc.uGaze, fr.gaze);
     gl.uniform4fv(loc.uSide, sideOf(fr.joints));
+    if (fr.m) gl.uniform4fv(loc.uM, fr.m);
     if (this.strokes) {
       const pf = fr as PaintFrame;
       gl.uniform1f(loc.uWl, pf.wl);

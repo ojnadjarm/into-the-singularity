@@ -253,6 +253,29 @@ node tools/lost-capture.mjs pflickervideo <dir> | pbench   # T1821: the evidence
 node tools/lost-capture.mjs cdisc <dir> [prefix]   # T1817: no dark disc on the cell's far wall (a march step into the rock goes back to where the field crossed 0)
 ```
 
+### Mechanic demos (T1826)
+Seven small rooms, one per way to play with the slice (T1819), picked by `?m=<id>` (unknown or absent: the pilot as
+before) and listed on `play/demos.html`. Plan: `~/agent-work/research/2026-11-23/T1826/plan.md`; lane rules:
+`~/agent-work/briefs/T1826-common.md`. A demo is one file; no demo edits a shared file.
+
+| File | Job |
+|---|---|
+| `src/lost/demos.ts` | `Demo` (id, name, what he does, D1 kept or bent, built, keys' words, `make`, `place`, bot `path`), `DEMOS`, `demo(id)`, `stub(...)`: the slant room saying "Not built yet." |
+| `src/lost/demos/{stake,bowl,reach,cast,frame,shard,cut}.ts` | one `Demo` each; a stub until its ticket builds it |
+| `src/lost/game.ts` | seams: `Intent.use` `Intent.alt` (F and G held, a touch button each), `Frame.m` (16 floats), `Frame.steps` (the ghost slices' steps along w) |
+| `src/lost/shader.ts` `render.ts` | `Place.m`: `uniform vec4 uM[4]` before `solid` in the view and ghost shaders, fed from `Frame.m` |
+| `test/shaders.test.ts` | the pilot's, the slant room's and the painted room's 8 shader strings, pinned by hash |
+| `test/demos.test.ts` | the registry: 7 ids in order, shaders within 56000 bytes, a built demo's bot ends out in 30 s, never caught |
+
+```bash
+OUT=out/T<n> npm run build                                    # own build folder; <OUT>/play/demos.html from DEMOS
+DIST=out/T<n>/play node tools/lost-capture.mjs demo <id> <dir>   # ms a frame at rest and along the path, then the first 15 s of the path to <dir>/<id>.mp4; exit 1 not out, an error, over 12 ms
+DIST=out/T<n>/play node tools/lost-capture.mjs menu <dir> [id]   # demos.html and one demo page at 400..2560 px; exit 1 on a side scroll
+tools/ship.sh ~/drop/T1829/play                                # the live page
+```
+Ship rule: the live page is built only from the committed HEAD, in a clean copy, one shipper at a time
+(`/tmp/fourd-ship.lock`); `VERSION` holds the commit. `load` covers the pilot, `?slant`, `?paint` and every `?m=<id>`.
+
 ## Run
 ```bash
 npm test                       # 4D maths, sound mapping and an offline render, needs only node 24

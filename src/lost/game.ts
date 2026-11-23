@@ -20,6 +20,9 @@ export interface Intent {
   pitch: number;
   /** The look through w, held: the slice swings to it and back to level on release. */
   turn: boolean;
+  /** Keys F and G, held: a demo's own two verbs. */
+  use?: boolean;
+  alt?: boolean;
 }
 
 /** A place to walk: its rooms, where he can stand, the room that holds a point, where he is out, whether the creature lives there. */
@@ -68,6 +71,10 @@ export interface Frame {
   /** Lights of a place that has its own (else the gas jets nearest him), and their strengths. */
   lamps?: V4[];
   lampK?: number[];
+  /** A demo's numbers for its shaders: 16 floats, `uM[4]`. */
+  m?: number[];
+  /** The ghost slices' 4 steps along w (default `STEPS`). */
+  steps?: number[];
 }
 
 const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
