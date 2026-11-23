@@ -13,6 +13,7 @@ import { CUT } from './demos/cut.ts';
 import { BEND } from './demos/bend.ts';
 import { OPEN } from './demos/open.ts';
 import { STEPS } from './demos/steps.ts';
+import { STAKEP, BOWLP, OPENP } from './demos/painted.ts';
 
 export interface Demo {
   /** `?m=<id>`. */
@@ -43,6 +44,6 @@ export function stub(id: string, name: string, does: string, d1: Demo['d1']): De
   return { id, name, does, d1, built: false, keys: { slide: 'slide', turn: 'turn' }, make, place: SPLACE, path: SPATH };
 }
 
-export const DEMOS: Demo[] = [STAKE, BOWL, REACH, CAST, FRAME, SHARD, CUT, BEND, OPEN, STEPS];
+export const DEMOS: Demo[] = [STAKE, BOWL, REACH, CAST, FRAME, SHARD, CUT, BEND, OPEN, STEPS, STAKEP, BOWLP, OPENP];
 
 export const demo = (id: string | null): Demo | undefined => DEMOS.find((d) => d.id === id);
