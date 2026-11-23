@@ -88,6 +88,8 @@ vec4 anchor(vec4 p, vec4 n){
   return a;
 }
 `,
+  // the view under the strokes at 0.6 of the canvas where the render scale is 0.75 (the first lever of the plan's frame cost)
+  view: 0.8,
   glow: `vec2(uM[1].y * 5. * halo(BRO(uLamp[0]), rd, t, uLamp[0], 300.) + 1.5 * halo(ro, rd, t, vec4(0., 7., ${g(CORE.lo[2] - 0.1)}, uPos.w), 30.), .6 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, t, uM[3], 4.))`,
 };
 /** Sky strokes laid level along the horizon. */
