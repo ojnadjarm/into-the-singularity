@@ -12,8 +12,11 @@ const tower = (s: Slab, out: boolean): Ramp => {
     width: s.hi[2] - s.lo[2], th: s.hi[1] - s.lo[1], w0: (s.lo[3] + s.hi[3] + (out ? -TAPER : TAPER)) / 2, dw: out ? TAPER : -TAPER, hw };
 };
 /** The first house (w -2 to 3) and the second (w 3 to 7): a tower and a wing each; the first tower narrows from w 2.4 to 3, the second grows from 3 to 3.6. */
-export const FIRST: Group = { slabs: [HOUSE1.wing], ramps: [tower(HOUSE1.tower, true)] };
-export const SECOND: Group = { slabs: [HOUSE2.wing], ramps: [tower(HOUSE2.tower, false)] };
+const T1 = tower(HOUSE1.tower, true), T2 = tower(HOUSE2.tower, false);
+export const FIRST: Group = { slabs: [HOUSE1.wing], ramps: [T1] };
+export const SECOND: Group = { slabs: [HOUSE2.wing], ramps: [T2] };
+/** The same four pieces culled by place, one group on each flank of the core, so neither bound spans the core. */
+const FLANKS: Group[] = [{ slabs: [HOUSE2.wing], ramps: [T1] }, { slabs: [HOUSE1.wing], ramps: [T2] }];
 
 const onBalcony = (x: number, z: number): boolean => x >= BALCONY.lo[0] && x <= BALCONY.hi[0] && z >= BALCONY.lo[2] && z <= BALCONY.hi[2];
 
@@ -43,7 +46,7 @@ ${which(1, [HOUSE1.tower, HOUSE1.wing])}${which(2, [HOUSE2.tower, HOUSE2.wing])}
 
 export const SELVES: Part = {
   mark: 'selves',
-  groups: [FIRST, SECOND],
+  groups: FLANKS,
   stations: STATIONS,
   path: PATH,
   goal: (p, feet, bent) => !bent && feet >= BALCONY.hi[1] - 1e-6 && onBalcony(p[0], p[2]) && p[3] >= 5 && p[3] <= 5.4,
