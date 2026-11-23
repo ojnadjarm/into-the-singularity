@@ -29,6 +29,8 @@ export interface Demo {
   place: Place;
   /** The bot's way to the goal, 30 s of game time at most. */
   path: Move[];
+  /** Named moments of `path`, in seconds. */
+  marks?: Record<string, number>;
 }
 
 /** A demo not built yet: the slant room, every line "Not built yet.". */

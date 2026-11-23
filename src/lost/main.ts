@@ -10,6 +10,7 @@ import { SROOMS, SPATH, SlantGame, slantShaders } from './slant.ts';
 import { MODES, PaintGame, paintShaders } from './paint.ts';
 import { frag, ghostFrag } from './shader.ts';
 import { demo } from './demos.ts';
+import { house } from './house/index.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
@@ -18,8 +19,8 @@ const manual = q.has('manual');
 /** The living painting (T1808): the slant room through the stroke pass, `?paint` or `data-world="paint"`; `?t=1..3` picks the transition. */
 const paint = q.has('paint') || document.documentElement.dataset.world === 'paint';
 const slant = paint || q.has('slant') || document.documentElement.dataset.world === 'slant';
-/** A mechanic demo (T1826): `?m=<id>`; unknown or absent, the page as it was. */
-const d = paint || slant ? undefined : demo(q.get('m'));
+/** A mechanic demo (T1826): `?m=<id>`; unknown or absent, the page as it was. The house (T1854): `?house`, `&look=plain`. */
+const d = paint || slant ? undefined : q.has('house') ? house(q.get('look') === 'plain') : demo(q.get('m'));
 const made = d?.make();
 const rooms = made ? made.world.rooms : slant ? SROOMS : ROOMS;
 
@@ -29,7 +30,7 @@ const painted = paint ? new PaintGame(room, Math.max(0, Math.min(MODES.length - 
 const game = painted ?? made ?? (slant ? new SlantGame(room) : new Game(room));
 if (made && room) made.place(room);
 const [view, ghost] = paint ? paintShaders() : slant ? slantShaders() : d ? [frag(d.place), ghostFrag(d.place)] : [];
-const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint);
+const renderer = new LostRenderer(canvas, q.has('scale') ? Number(q.get('scale')) : undefined, view, ghost, paint || !!d?.place.paint);
 const input = new Input(canvas, null);
 const sound = new Sound<Frame>($('mute'), $('volume'), manual, new Score());
 let awake = manual;
@@ -114,16 +115,18 @@ if (d) {
     hold(b, `Key${key}`);
   }
 }
-if (painted) {
+/** A game with a transition (the painted room, a painted demo): keys 1 2 3 and `?t=`. */
+const moded = typeof (game as { mode?: unknown }).mode === 'number' ? game as Game & { mode: number } : null;
+if (moded) {
   // the transition: keys 1 2 3, or a tap on its name
   const li = document.createElement('li'), b = document.createElement('button');
   li.id = 'k-paint';
   li.innerHTML = '<kbd class="desk">1 2 3</kbd> ';
   li.append(b);
   $('keys').append(li);
-  const pick = (m: number): void => { painted.mode = m; b.textContent = MODES[m]; };
-  pick(painted.mode);
-  b.addEventListener('click', () => pick((painted.mode + 1) % MODES.length));
+  const pick = (m: number): void => { moded.mode = m; b.textContent = MODES[m]; };
+  pick(made && q.has('t') ? Math.max(0, Math.min(MODES.length - 1, Number(q.get('t')) - 1)) : moded.mode);
+  b.addEventListener('click', () => pick((moded.mode + 1) % MODES.length));
   addEventListener('keydown', (e) => { const m = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (m >= 0) pick(m); });
 }
 $('again').addEventListener('click', () => { game.place(0); sound.cue('tick'); });

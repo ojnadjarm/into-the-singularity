@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1).
+// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `walk <query> <dir> <tag> [mark]` (the page's own path filmed 15 s from its mark, 3 stills, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { extname, join } from 'node:path';
 
 const [mode = 'peek', arg = 'out'] = process.argv.slice(2);
-const out = mode === 'demo' ? process.argv[4] ?? 'out' : arg;
+const out = mode === 'demo' || mode === 'walk' ? process.argv[4] ?? 'out' : arg;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.mp4': 'video/mp4' };
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
@@ -654,9 +654,9 @@ if (mode === 'live') {
 
 if (mode === 'load') {
   // the page stays free while the driver compiles: no main-thread task over 200 ms, a first frame within 3 s, a bounded fragment shader
-  // the pilot, then the slant room (T1807), the painted room, every mechanic demo (T1829: the stubs too)
+  // the pilot, then the slant room (T1807), the painted room, every mechanic demo (T1829: the stubs too), the house in both looks (T1854)
   const { DEMOS } = await import('../src/lost/demos.ts');
-  for (const query of ['', '?slant', '?paint', ...DEMOS.map((d) => `?m=${d.id}`)]) {
+  for (const query of ['', '?slant', '?paint', ...DEMOS.map((d) => `?m=${d.id}`), '?house', '?house&look=plain']) {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await page.addInitScript(() => {
       const P = WebGL2RenderingContext.prototype, M = (window.__load = { long: [], first: 0, frag: 0 });
@@ -699,6 +699,52 @@ if (mode === 'bench') {
   await view(page, 'turned'); console.log('turned', await time());
 }
 
+/** A path's ms a frame (no vsync, at rest and along it), then the path on the virtual clock at 30 frames a second, 15 s from frame `from` filmed to `file`; `stills` at 0, 7 and 14 s. */
+async function film(page, frames, file, from = 0, stills = []) {
+  const dt = 1 / 30;
+  // the timing first, on a fresh page, its ghosts compiled; then the film on a new load
+  await page.waitForFunction(() => { window.lost.frame(0); return window.lost.renderer.ready() && window.lost.renderer.ghosts.ready(); }, null, { timeout: 60000, polling: 100 });
+  await run(page, { set: { did: true }, n: 0 });
+  const load = loadavg()[0];
+  const [rest, along] = await page.evaluate(({ frames, dt }) => {
+    const L = window.lost, gl = L.renderer.gl, px = new Uint8Array(4);
+    const once = (h, d) => { L.frame(d, h); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+    once({}, 0);
+    let best = 1e9;
+    for (let b = 0; b < 8; b++) {
+      const t = performance.now();
+      for (let i = 0; i < 8; i++) once({}, 0);
+      best = Math.min(best, (performance.now() - t) / 8);
+    }
+    const t = performance.now();
+    for (const h of frames) once(h, dt);
+    return [best, (performance.now() - t) / frames.length];
+  }, { frames, dt });
+  await page.reload();
+  await page.waitForFunction(() => window.lost?.renderer.ready(), null, { timeout: 60000 });
+  const tmp = mkdtempSync(join(tmpdir(), 'fourd-demo-'));
+  await run(page, { set: { did: true }, n: 0 });
+  const step = (holds) => page.evaluate(({ holds, dt }) => { for (const h of holds) window.lost.frame(dt, h); }, { holds, dt });
+  await step(frames.slice(0, from));
+  for (let i = 0; i < 450; i++) {
+    await step([frames[from + i] ?? {}]);
+    await page.screenshot({ path: join(tmp, `f${String(i).padStart(5, '0')}.jpg`), quality: 92 });
+    const still = stills[[0, 210, 420].indexOf(i)];
+    if (still) await page.screenshot({ path: still });
+  }
+  await step(frames.slice(from + 450));
+  const end = await page.evaluate(() => { const g = window.lost.game; return { out: g.out, caught: g.caught, at: g.cam.pos.map((x) => +x.toFixed(2)) }; });
+  execFileSync('nice', ['-n', '19', 'ffmpeg', '-y', '-loglevel', 'error', '-framerate', '30', '-i', join(tmp, 'f%05d.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-movflags', '+faststart', file]);
+  rmSync(tmp, { recursive: true });
+  return { rest, along, load, end };
+}
+/** A path as one held intent a frame at 30 frames a second. */
+const holds = (path) => {
+  const frames = [];
+  for (const [secs, hold] of path) for (let t = 0; t < secs - 1e-9; t += 1 / 30) frames.push(hold);
+  return frames;
+};
+
 if (mode === 'demo') {
   // T1829: a demo's ms a frame, no vsync, at rest and along its bot path; then the path on the virtual clock at 30 frames a second, the first 15 s filmed to <dir>/<id>.mp4
   // exit 1 when the path does not end out, on a page or console error, or over 12 ms a frame
@@ -707,43 +753,30 @@ if (mode === 'demo') {
   page.on('console', (m) => { if (m.type() === 'error') process.exitCode = 1; });
   const path = await page.evaluate(() => window.lost.demo?.path);
   if (!path) { console.error(`demo: no demo "${id}"`); process.exitCode = 1; } else {
-    const frames = [];
-    for (const [secs, hold] of path) for (let t = 0; t < secs - 1e-9; t += dt) frames.push(hold);
-    // the timing first, on a fresh page, its ghosts compiled; then the film on a new load
-    await page.waitForFunction(() => { window.lost.frame(0); return window.lost.renderer.ready() && window.lost.renderer.ghosts.ready(); }, null, { timeout: 60000, polling: 100 });
-    await run(page, { set: { did: true }, n: 0 });
-    const load = loadavg()[0];
-    const [rest, along] = await page.evaluate(({ frames, dt }) => {
-      const L = window.lost, gl = L.renderer.gl, px = new Uint8Array(4);
-      const once = (h, d) => { L.frame(d, h); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
-      once({}, 0);
-      let best = 1e9;
-      for (let b = 0; b < 8; b++) {
-        const t = performance.now();
-        for (let i = 0; i < 8; i++) once({}, 0);
-        best = Math.min(best, (performance.now() - t) / 8);
-      }
-      const t = performance.now();
-      for (const h of frames) once(h, dt);
-      return [best, (performance.now() - t) / frames.length];
-    }, { frames, dt });
-    await page.reload();
-    await page.waitForFunction(() => window.lost?.renderer.ready(), null, { timeout: 60000 });
-    const tmp = mkdtempSync(join(tmpdir(), 'fourd-demo-'));
-    await run(page, { set: { did: true }, n: 0 });
-    const step = (holds) => page.evaluate(({ holds, dt }) => { for (const h of holds) window.lost.frame(dt, h); }, { holds, dt });
-    for (let i = 0; i < 450; i++) {
-      await step([frames[i] ?? {}]);
-      await page.screenshot({ path: join(tmp, `f${String(i).padStart(5, '0')}.jpg`), quality: 92 });
-    }
-    await step(frames.slice(450));
-    const end = await page.evaluate(() => { const g = window.lost.game; return { out: g.out, caught: g.caught, at: g.cam.pos.map((x) => +x.toFixed(2)) }; });
-    execFileSync('nice', ['-n', '19', 'ffmpeg', '-y', '-loglevel', 'error', '-framerate', '30', '-i', join(tmp, 'f%05d.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-movflags', '+faststart', join(out, `${id}.mp4`)]);
-    rmSync(tmp, { recursive: true });
+    const frames = holds(path);
+    const { rest, along, load, end } = await film(page, frames, join(out, `${id}.mp4`));
     console.log(`demo ${id}: ${frames.length} frames (${(frames.length * dt).toFixed(1)} s), out ${end.out}, caught ${end.caught}, at ${end.at}; video ${join(out, `${id}.mp4`)}`);
     console.log(`demo ${id}: ${rest.toFixed(1)} ms a frame at rest, ${along.toFixed(1)} ms along the path (1366x768, scale 0.75, no vsync), load ${load.toFixed(2)}`);
     if (!end.out) { console.error(`demo ${id}: FAIL, the path does not end out`); process.exitCode = 1; }
     if (Math.max(rest, along) > FLOOR) { console.error(`demo ${id}: FAIL, over ${FLOOR} ms a frame`); process.exitCode = 1; }
+  }
+}
+
+if (mode === 'walk') {
+  // T1854: `walk <query> <dir> <tag> [mark]`: the page's own path filmed 15 s from its mark (a shorter path holds its last frame), stills <tag>-1..3.png at 0, 7, 14 s
+  // exit 1 when the path does not end out, on a page or console error, or over 15.5 ms a frame
+  const [query, , tag = 'after', mark] = process.argv.slice(3), FLOOR = 15.5, dt = 1 / 30;
+  const page = await open(1366, 768, `?${query}&manual&scale=0.75`);
+  page.on('console', (m) => { if (m.type() === 'error') process.exitCode = 1; });
+  const d = await page.evaluate(() => window.lost.demo && { path: window.lost.demo.path, marks: window.lost.demo.marks ?? {} });
+  const at = mark === undefined ? 0 : d?.marks[mark];
+  if (!d || at === undefined) { console.error(`walk: no path${d ? ` or no mark "${mark}"` : ''} on ?${query}`); process.exitCode = 1; } else {
+    const frames = holds(d.path), from = Math.round(at / dt), file = join(out, `${tag}.mp4`);
+    const { rest, along, load, end } = await film(page, frames, file, from, [1, 2, 3].map((n) => join(out, `${tag}-${n}.png`)));
+    console.log(`walk ${query}: ${frames.length} frames (${(frames.length * dt).toFixed(1)} s), filmed from ${(from * dt).toFixed(1)} s, out ${end.out}, at ${end.at}; video ${file}`);
+    console.log(`walk ${query}: ${rest.toFixed(1)} ms a frame at rest, ${along.toFixed(1)} ms along the path (1366x768, scale 0.75, no vsync), load ${load.toFixed(2)}`);
+    if (!end.out) { console.error(`walk ${query}: FAIL, the path does not end out`); process.exitCode = 1; }
+    if (Math.max(rest, along) > FLOOR) { console.error(`walk ${query}: FAIL, over ${FLOOR} ms a frame`); process.exitCode = 1; }
   }
 }
 
