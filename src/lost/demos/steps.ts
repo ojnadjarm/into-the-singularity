@@ -9,18 +9,18 @@ import { flat } from '../bend.ts';
 import { type Group, ALLW, sdGroups, ground, clear, groupsGLSL } from '../stair.ts';
 
 /** The room's middle in x, its width, where he is out. */
-export const XC = 12, HALF = 2, EXIT_Z = 22;
-export const SBOXES: Box[] = [box(0, XC - HALF, XC + HALF, 5, 0, 23.5, -0.6, 2.65, 4.5, 'xw')];
+export const XC = 12, HALF = 2, EXIT_Z = 19;
+export const SBOXES: Box[] = [box(0, XC - HALF, XC + HALF, 5, 0, 20.5, -0.6, 2.65, 4.5, 'xw')];
 /** The leaning stair's own w at its foot: his w where he starts. */
 export const W = 0.5;
 const tread = { run: 0.4, rise: 0.25, width: 2 * HALF, th: 0.3 };
-/** A: 8 treads on every w up to the gallery at 2; B: 6 treads leaning in w up to the landing at 3.5; a slope back down to the floor. */
+/** A: 8 treads on every w up to the gallery at 2; B: 6 treads leaning in w up to the landing at 3.5; a slope back down to the floor; each its own group. */
 export const GROUPS: Group[] = [
-  { flights: [{ ...tread, foot: [XC, 0, 2.5], axis: 'z+', n: 8, w0: 0, dw: 0, hw: ALLW[1] }],
-    slabs: [{ lo: [XC - HALF, 0, 5.7, ALLW[0]], hi: [XC + HALF, 2, 7.2, ALLW[1]] }] },
-  { flights: [{ ...tread, foot: [XC, 2, 7.2], axis: 'z+', n: 6, w0: W - 0.0625, dw: 0.125, hw: 0.3 }],
-    slabs: [{ lo: [XC - HALF, 0, 9.6, ALLW[0]], hi: [XC + HALF, 3.5, 11, ALLW[1]] }] },
-  { ramps: [{ foot: [XC, 0, 21], axis: 'z-', len: 10, rise: 3.5, width: 2 * HALF, th: 0.3, w0: 0, dw: 0, hw: ALLW[1] }] },
+  { flights: [{ ...tread, foot: [XC, 0, 2.5], axis: 'z+', n: 8, w0: 0, dw: 0, hw: ALLW[1] }] },
+  { slabs: [{ lo: [XC - HALF, 0, 5.7, ALLW[0]], hi: [XC + HALF, 2, 7.2, ALLW[1]] }] },
+  { flights: [{ ...tread, foot: [XC, 2, 7.2], axis: 'z+', n: 6, w0: W - 0.0625, dw: 0.125, hw: 0.3 }] },
+  { slabs: [{ lo: [XC - HALF, 0, 9.6, ALLW[0]], hi: [XC + HALF, 3.5, 11, ALLW[1]] }] },
+  { ramps: [{ foot: [XC, 0, 18], axis: 'z-', len: 7, rise: 3.5, width: 2 * HALF, th: 0.3, w0: 0, dw: 0, hw: ALLW[1] }] },
 ];
 const sair = (p: V4): number => Math.min(air(p, SBOXES), sdGroups(p, GROUPS));
 
@@ -57,7 +57,7 @@ export class StepsGame extends Game {
 }
 
 /** Up the stair; up the leaning one until its next tread is not there; slide ana until it is; on, down the slope, out. */
-export const PATH: Move[] = [[3.4, { fwd: 1 }], [0.3, { slide: 1 }], [6, { fwd: 1 }]];
+export const PATH: Move[] = [[3.4, { fwd: 1 }], [0.3, { slide: 1 }], [5, { fwd: 1 }]];
 
 export const STEPS: Demo = {
   id: 'steps', name: 'The stair', d1: 'keeps', built: true, hidden: true,
