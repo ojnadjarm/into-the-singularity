@@ -121,32 +121,34 @@ const g = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 const v4s = (a: number[]): string => `vec4(${a.map(g).join(', ')})`;
 const LOCAL = { 'x+': 'q', 'x-': 'vec4(-q.x, q.yzw)', 'z+': 'q.zyxw', 'z-': 'vec4(-q.z, q.y, q.x, q.w)' };
 const at = (foot: [number, number, number], axis: Flight['axis']): string => `(q = p - ${v4s([...foot, 0])}, ${LOCAL[axis]})`;
-const flightSrc = (f: Flight): string => `gFlight(${at(f.foot, f.axis)}, ${[f.n, f.run, f.rise, f.width, f.th, f.w0, f.dw, f.hw].map(g).join(', ')}, tw)`;
+const flightSrc = (f: Flight): string => `gFlight(${at(f.foot, f.axis)}, ${[f.n, f.run, f.rise, f.width, f.th, f.w0, f.dw, f.hw].map(g).join(', ')})`;
 
 /** The same matter in GLSL: `float <name>(vec4 p)` (default name `matter`), and `float gTread`: the own w of the tread nearest p, 1e5 off a flight. */
 export const groupsGLSL = (gs: Group[], name = 'matter'): string => `// stairs (T1852): 4D boxes; a flight read at its three nearest treads, the rest by its leaning envelope; a ramp as four slabs
 float gBox(vec4 q, vec4 c, vec4 h){ q = abs(q - c) - h; return length(max(q, 0.)) + min(max(max(q.x, q.y), max(q.z, q.w)), 0.); }
-float gFlight(vec4 q, float n, float run, float rise, float wd, float th, float w0, float dw, float hw, out float tw){
-  float hy = (th + rise) * .5, i = clamp(floor(q.x / run), 1., max(n - 2., 1.)), d = 1e5;
-  for (float j = i - 1.; j < i + 1.5 && j < n; j++){
-    float e = gBox(q, vec4((j + .5) * run, (j + 1.) * rise - hy, 0., w0 + dw * (j + .5)), vec4(run * .5, hy, wd * .5, hw));
-    if (e < d){ d = e; tw = w0 + dw * (j + .5); }
-  }
+float gT(vec4 q, float j, float run, float rise, float w0, float dw, vec4 h){ return gBox(q, vec4((j + .5) * run, (j + 1.) * rise - h.y, 0., w0 + dw * (j + .5)), h); }
+// x: the distance, y: the own w of the nearest of the three treads
+vec2 gFlight(vec4 q, float n, float run, float rise, float wd, float th, float w0, float dw, float hw){
+  vec4 h = vec4(run * .5, (th + rise) * .5, wd * .5, hw);
+  float i = clamp(floor(q.x / run), 1., max(n - 2., 1.)), j0 = i - 1., j1 = min(i, n - 1.), j2 = min(i + 1., n - 1.);
+  float e0 = gT(q, j0, run, rise, w0, dw, h), e1 = gT(q, j1, run, rise, w0, dw, h), e2 = gT(q, j2, run, rise, w0, dw, h);
+  float j = e1 < e0 ? j1 : j0, d = min(e0, e1);
+  j = e2 < d ? j2 : j; d = min(d, e2);
   float k = rise / run, kw = dw / run;
   float env = max(max(abs(q.x - n * run * .5) - n * run * .5, abs(q.z) - wd * .5), max((abs(q.y - k * q.x + th * .5) - rise - th * .5) * inversesqrt(1. + k * k), (abs(q.w - w0 - kw * q.x) - hw - abs(dw) * .5) * inversesqrt(1. + kw * kw)));
-  return min(d, max(env, run));
+  return vec2(min(d, max(env, run)), w0 + dw * (j + .5));
 }
 float gRamp(vec4 q, float len, float rise, float wd, float th, float w0, float dw, float hw){
   float k = rise / len, kw = dw / len;
   return max(max(abs(q.x - len * .5) - len * .5, abs(q.z) - wd * .5), max((abs(q.y - k * q.x + th * .5) - th * .5) * inversesqrt(1. + k * k), (abs(q.w - w0 - kw * q.x) - hw) * inversesqrt(1. + kw * kw)));
 }
 float ${name}(vec4 p){
-  float d = 1e5, b, tw; vec4 q;
+  float d = 1e5, b; vec4 q;
 ${gs.map((gr) => {
     const [c, h] = bound(gr);
     const parts = [
       ...(gr.slabs ?? []).map((s) => `gBox(p, ${v4s(s.lo.map((l, i) => (l + s.hi[i]) / 2))}, ${v4s(s.lo.map((l, i) => (s.hi[i] - l) / 2))})`),
-      ...(gr.flights ?? []).map(flightSrc),
+      ...(gr.flights ?? []).map((f) => `${flightSrc(f)}.x`),
       ...(gr.ramps ?? []).map((r) => `gRamp(${at(r.foot, r.axis)}, ${[r.len, r.rise, r.width, r.th, r.w0, r.dw, r.hw].map(g).join(', ')})`),
     ];
     return `  b = gBox(p, ${v4s(c)}, ${v4s(h)});\n  if (b > 1.) d = min(d, b); else {\n${parts.map((s) => `    d = min(d, ${s});`).join('\n')}\n  }`;
@@ -154,8 +156,8 @@ ${gs.map((gr) => {
   return d;
 }
 float gTread(vec4 p){
-  float r = 1e5, best = .05, e, tw; vec4 q;
-${gs.flatMap((gr) => gr.flights ?? []).map((f) => `  e = ${flightSrc(f)}; if (e < best){ best = e; r = tw; }`).join('\n')}
+  float r = 1e5, best = .05; vec2 e; vec4 q;
+${gs.flatMap((gr) => gr.flights ?? []).map((f) => `  e = ${flightSrc(f)}; if (e.x < best){ best = e.x; r = e.y; }`).join('\n')}
   return r;
 }
 `;
