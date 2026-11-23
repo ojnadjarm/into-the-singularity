@@ -1,9 +1,11 @@
 /** The house's look (T1856, plain; T1859 paints it, T1860 lays the dusk): the open sky and sea, the matter, the bend, the dress. */
-import type { Place, Open } from '../shader.ts';
+import type { V4 } from '../../math4.ts';
+import type { Place, Open, Paint } from '../shader.ts';
 import { box } from '../level.ts';
 import { type Group, ALLW, groupsGLSL } from '../stair.ts';
+import { anchorSrc, LEAN, TOP, WALL } from '../paint.ts';
 import { PARTS } from './index.ts';
-import { AIR, R, RISE } from './plan.ts';
+import { AIR, R, RISE, CORE } from './plan.ts';
 
 const g = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 /** The post he drives: how high it stands. */
@@ -56,16 +58,45 @@ const STONE = `  if (s.kind == 1 && !s.fl) {
   }
 `;
 /** The guide at his station's goal: sharp on its w, a faint glow two away; it fades as he reaches it. */
-const GUIDE = `  col += vec3(.8, .92, 1.) * 1.1 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, s.t, uM[3], 4.);
+export const GUIDE = `  col += vec3(.8, .92, 1.) * 1.1 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, s.t, uM[3], 4.);
 `;
 
-/** The house's place; plain and painted are the same until T1859. */
-export const hplace = (plain: boolean): Place => {
-  void plain;
-  const bend = BEND;
-  return {
-    boxes: [box(0, AIR.lo[0], AIR.hi[0], AIR.hi[1], AIR.lo[2], AIR.hi[2], ALLW[0], ALLW[1], 0, '')], over: [],
-    solid: solid(PARTS.flatMap((p) => p.groups)), flatW: true, m: true, bend, open: OPEN, exit: '0.',
-    dress: STONE + PARTS.map((p) => p.dress ?? '').join('') + GUIDE,
-  };
+/** A tread's top is the surface TREAD + 2 k, its riser TREAD + 1 + 2 k, k its height in rises (mod 4): a stroke never crosses a nosing. */
+const TREAD = 60;
+const mod4 = (k: number): number => ((k % 4) + 4) % 4;
+
+/** A stroke's place on a tread of the house at p (normal n), mirroring the painted anchor's tread branch: across, along, surface; no w in it. */
+export const hanchor = (p: V4, n: V4): [number, number, number] => {
+  const k = p[1] / RISE;
+  if (n[1] > 0.5 * Math.hypot(n[0], n[1], n[2])) {
+    const a = 0.5;
+    return [Math.cos(a) * p[0] - Math.sin(a) * p[2], Math.sin(a) * p[0] + Math.cos(a) * p[2], TREAD + 2 * mod4(Math.floor(k + 0.5))];
+  }
+  const l = Math.hypot(n[0], n[2]), u = (p[0] * n[2] - p[2] * n[0]) / l, a = LEAN;
+  return [Math.cos(a) * u - Math.sin(a) * p[1], Math.sin(a) * u + Math.cos(a) * p[1], TREAD + 1 + 2 * mod4(Math.floor(k))];
 };
+
+/** The painted look: the slabs, the sea and the sky as anchorSrc lays them, every tread's top and riser a surface of its own; the stake's light and the door warm, the guide cold. */
+const PAINT: Paint = {
+  anchor: `${anchorSrc([]).replace('vec4 anchor(', 'vec4 anchor0(')}// a tread's top and its riser: surfaces of their own, numbered by height
+vec4 anchor(vec4 p, vec4 n){
+  vec4 a = anchor0(p, n);
+  if ((a.z == ${g(TOP)} || a.z >= ${g(WALL)}) && gTread(p) < 1e4) {
+    float k = p.y / ${g(RISE)};
+    a.z = a.z == ${g(TOP)} ? ${g(TREAD)} + 2. * mod(floor(k + .5), 4.) : ${g(TREAD + 1)} + 2. * mod(floor(k), 4.);
+  }
+  return a;
+}
+`,
+  glow: `vec2(uM[1].y * 5. * halo(BRO(uLamp[0]), rd, t, uLamp[0], 300.) + 1.5 * halo(ro, rd, t, vec4(0., 7., ${g(CORE.lo[2] - 0.1)}, uPos.w), 30.), .6 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, t, uM[3], 4.))`,
+};
+/** Sky strokes laid level along the horizon. */
+const POPEN: Open = { ...OPEN, skyAnchor: 'vec2(rd.y * 6., atan(rd.x, rd.z) * 2.)' };
+
+/** The house's place: plain, or painted (T1859). */
+export const hplace = (plain: boolean): Place => ({
+  boxes: [box(0, AIR.lo[0], AIR.hi[0], AIR.hi[1], AIR.lo[2], AIR.hi[2], ALLW[0], ALLW[1], 0, '')], over: [],
+  solid: solid(PARTS.flatMap((p) => p.groups)), flatW: true, m: true, bend: BEND, open: plain ? OPEN : POPEN, exit: '0.',
+  dress: STONE + PARTS.map((p) => p.dress ?? '').join('') + GUIDE,
+  ...(plain ? {} : { paint: PAINT }),
+});

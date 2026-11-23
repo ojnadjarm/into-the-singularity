@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `walk <query> <dir> <tag> [mark]` (the page's own path filmed 15 s from its mark, 3 stills, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1), `pbend <dir>` (the painted stake: still at rest, the far half repainted while the rest slides, its foot dry).
+// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `walk <query> <dir> <tag> [mark]` (the page's own path filmed 15 s from its mark, 3 stills, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1), `pbend <dir>` (the painted stake: still at rest, the far half repainted while the rest slides, its foot dry), `hread <dir>` (flight A from the terrace, staked and slid 2: how many of its 16 treads read, plain and painted).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync } from 'node:fs';
@@ -821,6 +821,55 @@ if (mode === 'walk') {
     if (!end.out) { console.error(`walk ${query}: FAIL, the path does not end out`); process.exitCode = 1; }
     if (Math.max(rest, along) > FLOOR) { console.error(`walk ${query}: FAIL, over ${FLOOR} ms a frame`); process.exitCode = 1; }
   }
+}
+
+if (mode === 'hread') {
+  // T1859: does flight A read? his eye on the terrace 3 behind its foot, the stake at its foot, the rest slid 2 (all 16 treads in his slice);
+  // per tread a 5 x 5 px patch at its top's middle and at its riser's: it reads when their means differ by 12 of 255 in a channel. Exit 1 under 10 of 16 painted
+  const { FLIGHT_A, TREADS, RUN, RISE } = await import('../src/lost/house/plan.ts');
+  const [fx, fy, fz] = FLIGHT_A.foot, count = {};
+  for (const [look, query] of [['plain', '?house&look=plain'], ['paint', '?house']]) {
+    const page = await open(1366, 768, `${query}&manual&scale=0.75`);
+    await page.waitForFunction(() => window.lost.renderer.ghosts.ready(), null, { timeout: 60000 });
+    await page.addStyleTag({ content: '#foot, #say { visibility: hidden }' });
+    await run(page, { set: { did: true }, n: 0 });
+    await page.evaluate(({ fx, fy, fz }) => {
+      const g = window.lost.game;
+      g.place(1);
+      g.cam.pos = [fx - 0.22, fy + 0.25 + 1.6, fz, 0]; g.feet = fy + 0.25; g.wb = 0;
+    }, { fx, fy, fz });
+    await run(page, { n: 1, keys: ['KeyF'] });
+    await page.evaluate(({ fx, fy, fz }) => {
+      const g = window.lost.game;
+      g.wb = 2;
+      g.cam.pos = [fx + 3, fy + 1.6, fz, g.slice()(fx + 3, fz)]; g.feet = fy;
+      g.cam.yaw(-Math.PI / 2);
+    }, { fx, fy, fz });
+    await run(page, { n: 60 });
+    const r = await page.evaluate(({ fx, fy, fz, TREADS, RUN, RISE }) => {
+      const L = window.lost, gl = L.renderer.gl, { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h);
+      L.frame(0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+      const fr = L.game.frame(), dot = (u, v) => u.reduce((t, x, i) => t + x * v[i], 0), m = Math.min(w, h);
+      // a patch's mean colour about a point of the world (y up, as the shader's)
+      const mean = (p) => {
+        const d = [0, 1, 2, 3].map((i) => [...p, fr.pos[3]][i] - fr.pos[i]), z = dot(d, fr.f);
+        const cx = Math.round((dot(d, fr.r) / z * 1.3 * m + w) / 2), cy = Math.round((dot(d, fr.u) / z * 1.3 * m + h) / 2), c = [0, 0, 0];
+        for (let y = cy - 2; y <= cy + 2; y++) for (let x = cx - 2; x <= cx + 2; x++) for (let k = 0; k < 3; k++) c[k] += a[4 * (y * w + x) + k] / 25;
+        return c;
+      };
+      const diffs = [];
+      for (let i = 0; i < TREADS; i++) {
+        const top = mean([fx - (i + 0.5) * RUN, fy + (i + 1) * RISE, fz]), riser = mean([fx - i * RUN, fy + (i + 0.5) * RISE, fz]);
+        diffs.push(Math.round(Math.max(...top.map((c, k) => Math.abs(c - riser[k])))));
+      }
+      return { diffs, whole: L.game.stake && L.game.wb };
+    }, { fx, fy, fz, TREADS, RUN, RISE });
+    await page.screenshot({ path: join(out, `hread-${look}.png`) });
+    count[look] = r.diffs.filter((d) => d >= 12).length;
+    console.log(`hread ${look}: ${count[look]} of ${TREADS} treads read (top against riser, levels: ${r.diffs.join(' ')}); the rest slid to ${r.whole}`);
+    await page.close();
+  }
+  if (!(count.paint >= 10)) { console.error('hread: FAIL, under 10 of 16 treads read painted'); process.exitCode = 1; }
 }
 
 if (mode === 'bend') {
