@@ -1,4 +1,4 @@
-/** The house's rules (T1856): the slide, the stake, one gravity, his station and the put-back; R does nothing yet (T1857). */
+/** The house's rules (T1856, the bowl T1857): the slide, the stake, the bowl, one gravity, his station and the put-back. */
 import type { V4 } from '../../math4.ts';
 import { EYE } from '../../camera.ts';
 import { Game, SLIDE, type Intent } from '../game.ts';
@@ -7,11 +7,13 @@ import { sdGroups, ground, clear } from '../stair.ts';
 import { Trail, type PaintFrame } from '../paint.ts';
 import type { Part, Station } from './part.ts';
 import { PARTS } from './index.ts';
-import { R, STAKE_K, DROP, START } from './plan.ts';
+import { R, STAKE_K, BOWL_K, DROP, START } from './plan.ts';
 import { POST } from './look.ts';
 
 /** How fast a pulled stake's two ends ease to his w, a second. */
 const PULL = 4;
+/** How fast Q or E tips the held bowl, and it eases level once let go, a second (the bowl's demo). */
+const TIP = 0.4, EASE = 0.6;
 /** Slides move the rest of his reality in steps this small, as far as his body stays clear. */
 const H = 0.02;
 /** Feet at or under it: the sea. */
@@ -27,7 +29,7 @@ export class HouseGame extends Game {
   stake: V4 | null = null;
   /** The w of the rest of his reality, past the stake's reach. */
   wb = 0;
-  /** The bowl's slope (T1857). */
+  /** The bowl's slope far out: ana above 0, kata below; it never carries him. */
   k = 0;
   /** The painted look's transition, keys 1 2 3. */
   mode = 0;
@@ -68,6 +70,7 @@ export class HouseGame extends Game {
     if (room === 0) this.cam.pitch = START.pitch;
     this.stake = null;
     this.pull = null;
+    this.k = 0;
     this.wb = w;
     this.wl = w;
     this.trails = [new Trail(w), new Trail(w), new Trail(w), new Trail(this.k)];
@@ -90,6 +93,9 @@ export class HouseGame extends Game {
     this.held = !!i.use;
     let slide = i.slide, s = 1;
     const st = this.stake;
+    // R held, no stake: Q or E tip the bowl about him instead of sliding; else it eases level
+    if (i.turn && !st) { this.k = clamp(this.k + slide * TIP * dt, -BOWL_K, BOWL_K); slide = 0; }
+    else this.k -= Math.sign(this.k) * Math.min(Math.abs(this.k), EASE * dt);
     if (st) {
       if (this.pull !== null) {
         // both ends ease to his w, then the stake is free: nothing jumps, and nothing eases into his body
@@ -118,7 +124,7 @@ export class HouseGame extends Game {
     if (this.feet < feet && !this.world.free(q[0], q[2], q[3], this.feet) && this.world.free(q[0], q[2], q[3], feet)) { this.feet = feet; q[1] = eye; }
     const here = this.world.rooms[this.room] as Station;
     if (this.feet < here.feet - DEEP) { this.fell++; this.events.push('fell'); this.place(this.room); }
-    if (!this.out && this.goal?.(this.cam.pos, this.feet, !!this.stake)) { this.out = true; this.events.push('out'); }
+    if (!this.out && this.goal?.(this.cam.pos, this.feet, !!this.stake || this.k !== 0)) { this.out = true; this.events.push('out'); }
     const w = this.cam.pos[3], sw = this.stake ? this.stake[3] : w, wb = this.stake ? this.wb : w;
     this.wl = this.trails[0].step(w, dt);
     this.old = [this.trails[1].step(sw, dt), this.trails[2].step(wb, dt), this.trails[3].step(this.k, dt)];
