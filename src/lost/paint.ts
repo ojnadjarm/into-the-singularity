@@ -32,8 +32,10 @@ export class Trail {
 export const LEAN = 0.42;
 /** Surfaces: the sky, the floor, a face that leans in w, a top, the vault, a wall across w, the pillars from PILLAR, the pedestal, the walls from WALL by their heading. */
 export const SKY = 1, FLOOR = 2, LEANT = 4, TOP = 5, VAULT = 6, ACROSS = 7, PILLAR = 8, PED = 16, WALL = 20;
-const ROUND: [number, number, number, number, number, number][] = [
-  ...PILLARS.map(([x, z], k): [number, number, number, number, number, number] => [x, z, RING_W, RING_R, RING_Y, PILLAR + k]),
+/** A round surface in x z w (a pillar, a pedestal): its middle, radius, top and surface id. */
+export type Round = [x: number, z: number, w: number, r: number, top: number, id: number];
+const ROUND: Round[] = [
+  ...PILLARS.map(([x, z], k): Round => [x, z, RING_W, RING_R, RING_Y, PILLAR + k]),
   [LAMP[0], LAMP[2], LAMP[3], PED_R, PED_Y, PED],
 ];
 
@@ -61,8 +63,8 @@ export function anchorOf(p: V4, n: V4): [number, number, number] {
 }
 
 const g = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
-/** The same in GLSL. */
-const ANCHOR = `vec2 rot2(vec2 v, float a){ return vec2(cos(a) * v.x - sin(a) * v.y, sin(a) * v.x + cos(a) * v.y); }
+/** The same in GLSL, for the rounds of a place (the slant room's when left out). */
+export const anchorSrc = (round: Round[] = ROUND): string => `vec2 rot2(vec2 v, float a){ return vec2(cos(a) * v.x - sin(a) * v.y, sin(a) * v.x + cos(a) * v.y); }
 // a stroke's place on its 4D surface: xy across and along the stroke, z the surface; mirrors anchorOf
 vec4 anchor(vec4 p, vec4 n){
   vec3 d;
@@ -70,7 +72,7 @@ vec4 anchor(vec4 p, vec4 n){
   if (l3 < .05) return vec4((p.x + p.z) * .7071, p.y, ${g(ACROSS)}, 1.);
   float ny = n.y / l3;
   if (abs(ny) < .5) {
-${ROUND.map(([x, z, w, r, top, id]) => `    d = vec3(p.x - ${g(x)}, p.z - ${g(z)}, p.w - ${g(w)}); if (p.y < ${g(top - 0.004)} && abs(length(d) - ${g(r)}) < .05) return vec4(atan(d.x, d.y) * ${g(r)}, p.y, ${g(id)}, 1.);`).join('\n')}
+${round.map(([x, z, w, r, top, id]) => `    d = vec3(p.x - ${g(x)}, p.z - ${g(z)}, p.w - ${g(w)}); if (p.y < ${g(top - 0.004)} && abs(length(d) - ${g(r)}) < .05) return vec4(atan(d.x, d.y) * ${g(r)}, p.y, ${g(id)}, 1.);`).join('\n')}
   }
   if (ny > .5) return p.y < .02 ? vec4(p.z, p.x, ${g(FLOOR)}, 1.) : vec4(rot2(p.xz, .5), ${g(TOP)}, 1.);
   if (ny < -.5) return vec4(p.z, p.x, ${g(VAULT)}, 1.);
@@ -80,6 +82,7 @@ ${ROUND.map(([x, z, w, r, top, id]) => `    d = vec3(p.x - ${g(x)}, p.z - ${g(z)
   return vec4(rot2(vec2(p.x * eb.y - p.z * eb.x, p.y), ${g(LEAN)}), ${g(WALL)} + b.x + 5. * b.y, 1.);
 }
 `;
+const ANCHOR = anchorSrc();
 
 /** The slant room, painted: the same shapes; the guide's halo and the lamp's flame go to the stroke pass as light to be painted. */
 export const PPLACE: Place = { ...SPLACE, light: undefined, paint: { anchor: ANCHOR,
@@ -130,8 +133,8 @@ export function ray(x: number, y: number, fr: Pick<Frame, 'r' | 'u' | 'f'>, w: n
   return [0, 1, 2, 3].map((i) => (ux * fr.r[i] + uy * fr.u[i] + 1.3 * fr.f[i]) / l) as V4;
 }
 
-/** What the painting adds to a frame: the slice he came from, the transition. */
-export interface PaintFrame extends Frame { wl: number; mode: number }
+/** What the painting adds to a frame: the slice he came from, the transition; `lag`: how far the far part of his slice moved in SETTLE (|pos.w - wl| when left out). */
+export interface PaintFrame extends Frame { wl: number; mode: number; lag?: number }
 
 export class PaintGame extends SlantGame {
   /** The w he came from. */

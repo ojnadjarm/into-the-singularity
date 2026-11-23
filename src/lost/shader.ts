@@ -124,19 +124,24 @@ export interface Open {
   /** GLSL vec2 in rd: a sky stroke's place for the stroke pass. */
   skyAnchor?: string;
 }
-/** A slice that is not flat (T1830), GLSL each: `w` the slice's w at p, `k` a bound on its slope, `cut` the ray's t where w jumps (in ro, rd; none: 1e5). */
-export interface Bend { w: string; k: string; cut?: string }
+/** A slice that is not flat (T1830), GLSL each: `w` the slice's w at p, `k` a bound on its slope, `cut` the ray's t where w jumps (in ro, rd; none: 1e5); `was` the slice's w at p SETTLE ago (reads uM; needed with paint). */
+export interface Bend { w: string; k: string; cut?: string; was?: string }
 /** The slice's w, its point at p (s along w beside it), the ray's origin for the halo of a light at l. */
 const bendSrc = (b: Bend): string => `${BEND_GLSL}float SW(vec4 p){ return ${b.w}; }
 vec4 SP(vec4 p, float s){ p.w = SW(p) + s; return p; }
 #define BRO(l) (ro + vec4(0., 0., 0., SW(l) - uPos.w))
-`;
+${b.was ? `// the slice he came from, and its point at p
+float SWL(vec4 p){ return ${b.was}; }
+vec4 SPL(vec4 p){ p.w = SWL(p); return p; }
+` : ''}`;
 /** A place drawn for the stroke pass (T1808): GLSL that defines \`vec4 anchor(vec4 p, vec4 n)\` (a stroke's place on its 4D surface), and its lights' own glow as a vec2 (sees ro rd t). Needs \`solid\`. */
 export interface Paint { anchor: string; glow: string }
 const PILOT: Place = { boxes: BOXES, over: OVER, solid: '', exit: `smoothstep(${f(EXIT_Z - 1.2)}, ${f(EXIT_Z + 1)}, p.z) * step(p.w, 1.)` };
 
 /** The view's shader for a place. */
-export const frag = (pl: Place): string => { const P = pl.paint, B = pl.bend, O = pl.open; return `#version 300 es
+export const frag = (pl: Place): string => { const P = pl.paint, B = pl.bend, O = pl.open;
+  if (P && B && !B.was) throw new Error('frag: a painted place with a bend needs bend.was, the slice it had SETTLE ago');
+  return `#version 300 es
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime, uFade, uOut, uNear;
@@ -418,7 +423,7 @@ void main(){
     if (t > ${f(O?.far ?? 30)} || (p.y > ${f(O?.top ?? 14)} && rd.y > 0.)) { t = ${f(O?.far ?? 30)}; break; }
   }
 ${P ? `  // two more steps onto the surface: a depth left ragged by the march (in rings about a flame) sends the strokes' colour astray
-  if (s.kind == 1) { t += seen(ro + rd * t); t += seen(ro + rd * t); }
+  if (s.kind == 1) { ${B ? 't += seen(SP(ro + rd * t, 0.)) * KS; t += seen(SP(ro + rd * t, 0.)) * KS;' : 't += seen(ro + rd * t); t += seen(ro + rd * t);'} }
 ` : ''}  // its silhouette: how near the ray came to each bone it passed, where it passed the bone's axis
   if (s.kind != 2) for (int k = 0; k < uN; k++) if (((k < 32 ? gLo >> k : gHi >> (k - 32)) & 1u) != 0u) {
     vec4 ba = uBe[k] / dot(uBe[k], uBe[k]), w0 = ro - uBa[k];
@@ -595,17 +600,17 @@ ${B ? `  // where the bent slice lies ana of his own w, warm; kata, cold; on it,
 ` : ''}${pl.dress ?? ''}${P ? `  // the stroke on this surface point; against the slice he came from (uWl): d0 > 0 the surface is new here, < 0 it was inside the rock
   vec4 an = s.kind == 0 ? vec4(${O ? O.skyAnchor ?? 'vec2(atan(rd.x, rd.z) * 2., rd.y * 6.)' : 's.sk.z * .16, log(s.sk.w + .04) * .5'}, 1., 1.) : anchor(p, n);
   float d0 = 0., un = -1., tone = 0.;
-  if (abs(uPos.w - uWl) > 1e-5) {
-    vec4 back = vec4(0., 0., 0., uWl - uPos.w);
-    if (s.kind == 1) d0 = seen(p + back);
+  if (${B ? 'abs(SWL(p) - SW(p)) > 1e-5' : 'abs(uPos.w - uWl) > 1e-5'}) {
+    vec4 back = vec4(0., 0., 0., ${B ? 'SWL(p) - SW(p)' : 'uWl - uPos.w'});
+    if (s.kind == 1) d0 = seen(p + back)${B ? ' - seen(p)' : ''};
     // was this line of sight shut by a mover on the slice he came from? its deepest point in it then (mO at tb), the same point now (mN)
     float tm = .05, mO = 1e5, tb = 0., te = min(t, 24.) - .08;
     for (int i = 0; i < 20 && tm < te; i++) {
-      float e = solid(ro + rd * tm + back);
+      float e = solid(${B ? 'SPL(ro + rd * tm)' : 'ro + rd * tm + back'});
       if (e < mO) { mO = e; tb = tm; }
       tm += max(abs(e), .15);
     }
-    vec4 pc = ro + rd * tb;
+    vec4 pc = ${B ? 'SP(ro + rd * tb, 0.);\n    back.w = SWL(pc) - SW(pc);' : 'ro + rd * tb;'}
     // not where the same body has only drawn back under this line of sight (d0 says that)
     float mN = mO < 0. && !(d0 < 0. && solid(p) < .02) ? solid(pc) : 0.;
     // the canvas a mover has left: how long ago its edge passed this line of sight (0 now, 1 on the slice he came from), and the tone of the stroke on its face that passed

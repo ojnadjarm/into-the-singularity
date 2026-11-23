@@ -1,4 +1,4 @@
-// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `walk <query> <dir> <tag> [mark]` (the page's own path filmed 15 s from its mark, 3 stills, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1).
+// Headless captures of the pilot (dist/play, or $DIST): `peek <dir> [views]`, `shots <dir>`, `evidence <dir> <prefix> [view]`, `slices <dir>`, `turn <dir>`, `video <dir>` (frames + tape.json), `steps <dir>` (the fold with a w readout), `ghosts <dir>` (T1805 steps + stills), `ink <dir>` (ghost ink and its two stills, T1806), `fps [scale] [ghosts]`, `bench [scale] [ghosts]`, `load` (fails on a blocked page), `demo <id> <dir>` (a mechanic demo's bot filmed, its ms a frame), `walk <query> <dir> <tag> [mark]` (the page's own path filmed 15 s from its mark, 3 stills, its ms a frame), `menu <dir>` (the demos' menu and a demo page at five widths), `bend <dir>` (the bent slice: k 0 against ?slant, the leaning wall's edge at k 0.4, ms a frame at k 0, 0.4, 1), `pbend <dir>` (the painted stake: still at rest, the far half repainted while the rest slides, its foot dry).
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync } from 'node:fs';
@@ -530,6 +530,49 @@ if (mode === 'pbench') {
       return `rest ${ms(0)} ms, sliding ${ms(1)} ms`;
     }, room));
   }
+}
+
+if (mode === 'pbend') {
+  // T1855: ?m=stakep, a stake driven where he stands, looking down at it: at rest two frames a second apart are equal pixel for pixel;
+  // while the rest slides ana the far (upper) half of the picture changes and a 40 px patch at the stake's foot does not (by over 4 levels: the light there still moves by a level or two). Exit 1 otherwise
+  const page = await open(1366, 768, '?m=stakep&manual&scale=0.75');
+  await page.waitForFunction(() => window.lost.renderer.ghosts.ready(), null, { timeout: 60000 });
+  await run(page, { set: { did: true }, n: 0 });
+  await page.evaluate(() => { window.lost.game.cam.pitch = -1; });
+  await run(page, { n: 1, keys: ['KeyF'] });
+  await run(page, { n: 45 });
+  // the canvas now, kept in the page; the stake's foot on it (y up)
+  const grab = (name) => page.evaluate((name) => {
+    const L = window.lost, gl = L.renderer.gl, { drawingBufferWidth: w, drawingBufferHeight: h } = gl, a = new Uint8Array(4 * w * h);
+    L.frame(0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+    (window.__px ??= {})[name] = a;
+    const fr = L.game.frame(), s = L.game.stake, d = [0, 1, 2, 3].map((i) => [s[0], 0, s[2] + 0.2, s[3]][i] - fr.pos[i]), dot = (u, v) => u.reduce((t, x, i) => t + x * v[i], 0);
+    const z = dot(d, fr.f), m = Math.min(w, h);
+    return { w, h, foot: [Math.round((dot(d, fr.r) / z * 1.3 * m + w) / 2), Math.round((dot(d, fr.u) / z * 1.3 * m + h) / 2)] };
+  }, name);
+  const diff = (a, b, foot) => page.evaluate(({ a, b, foot }) => {
+    const A = window.__px[a], B = window.__px[b], gl = window.lost.renderer.gl, { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+    let all = 0, far = 0, patch = 0, worst = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = 4 * (y * w + x), dv = Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2]));
+      if (dv) all++;
+      if (y >= h / 2 && dv > 4) far++;
+      if (Math.abs(x - foot[0]) < 20 && Math.abs(y - foot[1]) < 20) { worst = Math.max(worst, dv); if (dv > 4) patch++; }
+    }
+    return { all, far: far / (w * h / 2), patch, worst };
+  }, { a, b, foot });
+  const r0 = await grab('a');
+  await page.screenshot({ path: join(out, 'pbend-rest.png') });
+  await run(page, { n: 30 });
+  await grab('b');
+  await run(page, { n: 15, keys: ['KeyE'] });
+  await grab('c');
+  await page.screenshot({ path: join(out, 'pbend-slide.png') });
+  const rest = await diff('a', 'b', r0.foot), slide = await diff('a', 'c', r0.foot);
+  const wb = await page.evaluate(() => [window.lost.game.stake[3], window.lost.game.wb]);
+  console.log(`pbend: ${r0.w}x${r0.h}, the stake's foot at ${r0.foot} (y up); at rest, 1 s apart: ${rest.all} pixels differ`);
+  console.log(`pbend: the rest slid ${(wb[1] - wb[0]).toFixed(2)} in 0.5 s: ${(100 * slide.far).toFixed(1)} % of the far half changed by over 4 levels; the 40 px patch at the stake's foot (the floor 0.2 before it): ${slide.patch} pixels (${slide.worst} levels at most)`);
+  if (rest.all || slide.far < 0.4 || slide.patch) { console.error('pbend: FAIL (at rest 0 pixels; sliding, over 4 levels: far half 40 %, patch 0 pixels)'); process.exitCode = 1; }
 }
 
 if (mode === 'pflicker') {

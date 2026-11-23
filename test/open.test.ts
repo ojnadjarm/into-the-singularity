@@ -32,7 +32,7 @@ test('open: painted, the same, and its sky stroke takes skyAnchor (the default w
 });
 
 test('open: dress runs once in each path, after the tide and the bend\'s tint', () => {
-  const bend = { w: 'uPos.w', k: '0.' };
+  const bend = { w: 'uPos.w', k: '0.', was: 'uPos.w' };
   for (const pl of [{ ...SPLACE, open, dress: DRESS }, { ...PPLACE, open, dress: DRESS }, { ...SPLACE, m: true, bend, open, dress: DRESS }, { ...PPLACE, m: true, bend, dress: DRESS }] as Place[]) {
     const s = frag(pl), at = s.indexOf(DRESS);
     assert.equal(count(s, DRESS), 1);

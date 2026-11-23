@@ -271,9 +271,10 @@ class PaintPass {
     gl.uniform3fv(loc.uLight, lightsOn(fr, w, h));
     gl.uniform1f(loc.uFade, fr.fade);
     gl.uniform1f(loc.uOut, fr.out);
-    gl.uniform1f(loc.uLag, Math.abs(fr.pos[3] - fr.wl));
+    // a bent slice gives its own lag: its old slice is read per point, the echoes span the lag
+    gl.uniform1f(loc.uLag, fr.lag ?? Math.abs(fr.pos[3] - fr.wl));
     gl.uniform1f(loc.uW, fr.pos[3]);
-    gl.uniform1f(loc.uWl, fr.wl);
+    gl.uniform1f(loc.uWl, fr.lag === undefined ? fr.wl : fr.pos[3] + fr.lag);
     gl.uniform1i(loc.uMode, fr.mode);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
