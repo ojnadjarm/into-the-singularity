@@ -152,7 +152,7 @@ test('g. the stake pulled mid flight: he stands, a slide drops him, never inside
     assert.ok(feet > (t2 ? top(L1) : top(BALCONY)) + 1, `mid flight, feet ${feet}`);
     walk(g, [[0.1, { use: true }], [1, {}]], DT, () => assert.ok(free(g)));
     assert.ok(!g.stake && g.feet === feet && stands(g) && g.room === room);
-    walk(g, [[0.5, { slide: t2 ? -1 : 1 }], [1.5, {}]], DT, () => assert.ok(free(g)));
+    walk(g, [[0.9, { slide: t2 ? -1 : 1 }], [1.5, {}]], DT, () => assert.ok(free(g)));
     assert.equal(g.fell, 1);
     assert.equal(g.room, room);
     assert.deepEqual([g.cam.pos[0], g.cam.pos[2], g.cam.pos[3], g.feet], [st.start[0], st.start[1], st.start[2], st.feet]);

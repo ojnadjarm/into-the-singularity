@@ -1,10 +1,8 @@
 /** The tower stair and the lit door (T1858): T1 leans kata from the balcony to L1, T2 ana from L1 to L2 and the door in the core's face. */
-import type { Flight, Slab } from '../stair.ts';
+import type { Slab } from '../stair.ts';
 import type { Part, Station } from './part.ts';
 import { BALCONY, CORE, ROCK, FLIGHT_T1, FLIGHT_T2, L1, L2, WB, W2 } from './plan.ts';
 
-/** A flight's first 3 treads again on a wider window of w, so its foot is found from further off. */
-const foot = (f: Flight): Flight => ({ ...f, n: 3, hw: 0.6 });
 /** Where he stands on L1 after T1, and the door's middle on L2. */
 const L1W = 3.2, DOOR = { x: (L2.lo[0] + L2.hi[0]) / 2, y: L2.hi[1], z: CORE.lo[2] };
 const E = 1e-6;
@@ -39,8 +37,8 @@ const DRESS = `  if (s.kind == 1 && s.n.z < -.5 && abs(s.p.z - (${g(DOOR.z)})) <
 
 export const TOWER: Part = {
   mark: 'tower',
-  // each foot its own group: its three treads are read only near them
-  groups: [{ flights: [FLIGHT_T1] }, { flights: [foot(FLIGHT_T1)] }, { slabs: [L1] }, { flights: [FLIGHT_T2] }, { flights: [foot(FLIGHT_T2)] }, { slabs: [L2] }],
+  // one group: on the Iris Xe each group's branch costs more than the shapes it culls (painted, at rest: 6 groups 19.7 ms, 1 group 10.9)
+  groups: [{ flights: [FLIGHT_T1, FLIGHT_T2], slabs: [L1, L2] }],
   stations: STATIONS,
   path: PATH,
   goal: (p, feet) => feet >= top(L2) - E && p[0] >= L2.lo[0] && p[0] <= L2.hi[0] && p[2] >= L2.lo[2] && p[2] <= L2.hi[2],

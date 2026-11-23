@@ -30,11 +30,11 @@ export const CORE = slab(-5.2, 5.2, 6, 22, -4, 4);
 /** Flight A up the core's face, the inner lane: treads -0.14 to 1.74 (ana). */
 export const FLIGHT_A: Flight = { ...tread, foot: [3.2, 6, -4.7], axis: 'x-', w0: -0.2, dw: LEAN };
 export const BALCONY = slab(-5.4, -3.2, 9.7, 10, -7, -4);
-/** Flight T1 from the balcony, the outer lane: treads 5.14 down to 3.26 (kata). */
-export const FLIGHT_T1: Flight = { ...tread, foot: [-3.2, 10, -6.2], axis: 'x+', w0: 5.2, dw: -LEAN };
+/** Flight T1 from the balcony, the outer lane: treads 5.14 down to 3.26 (kata), each there within 0.53 of its w: its first 3 show on every w from 5 to 5.4. */
+export const FLIGHT_T1: Flight = { ...tread, foot: [-3.2, 10, -6.2], axis: 'x+', w0: 5.2, dw: -LEAN, hw: 0.53 };
 export const L1 = slab(3.2, 5.2, 13.7, 14, -7, -4, 2.3, 4.3);
-/** Flight T2 over A, the inner lane: treads 3.24 to 5.12 (ana), each there within 0.33 of its w: a stake from w 2.9 to 3.4 lays the bend on it. */
-export const FLIGHT_T2: Flight = { ...tread, foot: [3.2, 14, -4.7], axis: 'x-', w0: 3.18, dw: LEAN, hw: 0.33 };
+/** Flight T2 over A, the inner lane: treads 3.24 to 5.12 (ana), each there within 0.6 of its w: its first 3 show on every w from 2.9 to 3.4. */
+export const FLIGHT_T2: Flight = { ...tread, foot: [3.2, 14, -4.7], axis: 'x-', w0: 3.18, dw: LEAN, hw: 0.6 };
 /** Landing L2, the lit door. */
 export const L2 = slab(-5.2, -3.2, 17.7, 18, -5.4, -4, 4.1, 6.1);
 /** The first house (w -2 to 3) and the second (w 3 to 7): a tower and a wing each. */
