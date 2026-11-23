@@ -5,7 +5,7 @@ import { box } from '../level.ts';
 import { type Group, type Flight, ALLW, groupsGLSL } from '../stair.ts';
 import { anchorSrc, LEAN, TOP, WALL } from '../paint.ts';
 import { PARTS } from './index.ts';
-import { AIR, R, RISE, CORE } from './plan.ts';
+import { AIR, R, RISE, CORE, ROCK, HOUSE1, HOUSE2, WB } from './plan.ts';
 
 const g = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 /** The post he drives: how high it stands. */
@@ -17,14 +17,36 @@ export const tone = (tw: number, w: number): number => {
   return k && Math.sign(tw - w) * k;
 };
 
-/** Dusk: a low warm band, cold above, a few brown streaks; a ray down meets the horizon's band. */
-const SKY = `vec3 skyCol(vec4 rd){
-  float y = max(rd.y, 0.), n = noise(vec3(atan(rd.x, rd.z) * 3., y * 9., 1.));
-  vec3 c = mix(vec3(.86, .76, .52), vec3(.16, .34, .44), smoothstep(.02, .35, y + .08 * (n - .5)));
-  return mix(c, vec3(.46, .32, .2), .45 * smoothstep(.55, .8, n) * smoothstep(.1, .3, y));
+/** Far stacks, flat against the band: where each stands (x, z of its heading), its half-width and its height as seen. */
+const STACKS: [number, number, number, number][] = [[-0.758, 0.652, 0.05, 0.19], [0.717, 0.697, 0.042, 0.27], [0.802, 0.598, 0.05, 0.17]];
+/** Dusk (T1860): a pale gold band low, a cold field above going dark, long umber clouds, a wide sun going under on his left, far stacks with one lit window each; a ray down meets the sea that mirrors it. */
+const SKY = `const vec3 SUN = vec3(-.673, .05, .738);
+vec3 dusk(vec3 d){
+  vec2 h = normalize(d.xz + 1e-5);
+  float y = d.y, n = noise(vec3(h * 2.2, (y - .1 * h.x) * 10.)), ca = max(dot(d, SUN), 0.);
+  vec3 c = mix(vec3(.95, .8, .47), vec3(.72, .56, .34), smoothstep(0., .13, y));
+  c = mix(c, vec3(.11, .28, .39), smoothstep(.07, .36, y + .1 * (n - .5)));
+  c = mix(c, vec3(.02, .07, .13), smoothstep(.3, .9, y));
+  c = mix(c, mix(vec3(.3, .21, .16), vec3(.7, .44, .2), ca * ca), .62 * smoothstep(.5, .7, n) * smoothstep(.08, .26, y));
+  c += vec3(.55, .36, .12) * pow(ca, 20.) + vec3(1., .85, .5) * smoothstep(.9985, .9992, ca);
+  float el = y / max(length(d.xz), .001), st = 0., wn = 0., q;
+${STACKS.map(([x, z, hw, ht]) => `  q = dot(h, vec2(${g(x)}, ${g(z)}));
+  st = max(st, max(smoothstep(${g(Math.cos(hw))}, ${g(Math.cos(hw) + 2e-4)}, q) * step(el, ${g(0.72 * ht)}), smoothstep(${g(Math.cos(0.6 * hw))}, ${g(Math.cos(0.6 * hw) + 2e-4)}, q) * step(el, ${g(ht)})));
+  wn += step(${g(Math.cos(0.011))}, q) * step(abs(el - ${g(0.84 * ht)}), .012);
+`).join('')}  return mix(c, vec3(.06, .1, .14), .9 * st) + vec3(1., .8, .42) * wn;
+}
+// the sea at a ray going down: a mirror where it grazes, dark and green at his feet, the sun's path on it
+vec3 sea(vec3 refl, vec3 d){
+  float f = pow(1. - clamp(-d.y, 0., 1.), 4.);
+  return mix(vec3(.025, .075, .095), refl * vec3(.78, .86, .84), .35 + .65 * f) + vec3(1., .74, .36) * pow(max(dot(normalize(d.xz + 1e-5), normalize(SUN.xz)), 0.), 160.) * (.1 + .5 * f);
+}
+vec3 skyCol(vec4 rd){
+  vec3 c = dusk(vec3(rd.x, abs(rd.y), rd.z));
+  return rd.y < 0. ? sea(c, rd.xyz) : c;
 }
 `;
-const OPEN: Open = { far: 70, top: 30, steps: 96, haze: [12, 70], sun: [0.55, 0.5, -0.65, 0], sky: SKY };
+/** The march ends before the air's own walls (60 out): past it the sea is the sky's. */
+const OPEN: Open = { far: 40, top: 30, steps: 96, haze: [14, 40], sun: [0.55, 0.5, -0.65, 0], sky: SKY };
 
 /** The slice: the tent about the stake while it is driven (uM[0], the rest's w uM[1].x), else the bowl about him (slope uM[1].z, level at 0); the same SETTLE ago from uM[2]. */
 const BEND = {
@@ -41,10 +63,20 @@ float solid(vec4 p){
 }
 `;
 
-/** Stone in three tones by the normal; a leaning tread toned by its w against his, a light nosing over a dark riser; the post. */
-const STONE = `  if (s.kind == 1 && !s.fl) {
+/** The sea; stone in the picture's values (the rock darker than the house, a cold light side, the sun's side warm), the haze, the bend's tint as the view lays it; a leaning tread toned by its w against his, a light nosing over a dark riser; the post. */
+const STONE = `  if (s.kind == 1 && s.fl) col = mix(sea(s.rk > .5 ? mix(vec3(.02, .04, .055), s.rs.rgb, .12) : s.rs.rgb, rd.xyz), s.sk.rgb, s.hz);
+  if (s.kind == 1 && !s.fl) {
     vec3 an = abs(s.n.xyz);
-    col *= an.y > .5 ? 1.2 : an.x > an.z ? .85 : .6;
+    bool rock = s.p.y < ${g(ROCK[1].hi[1] + 0.01)} || (s.p.y < ${g(ROCK[2].hi[1] + 0.01)} && an.y < .5 && abs(s.p.x) < ${g(ROCK[2].hi[0] + 0.05)} && s.p.z < ${g(ROCK[2].hi[2] + 0.05)});
+    float v = smoothstep(.25, .95, pow(clamp(1.5 * s.cold * mix(.3, 1., s.ao), 0., 1.), .6));
+    col = rock ? mix(vec3(.035, .055, .075), vec3(.15, .21, .24), v) : mix(vec3(.05, .08, .11), vec3(.21, .29, .34), v);
+    col += vec3(.5, .3, .1) * max(dot(s.n.xyz, SUN), 0.) * s.ao * (rock ? .35 : .7);
+    col *= (.9 + .2 * s.tone) * (1. - .3 * s.joint) * (1. - .35 * s.crease) * (.55 + .45 * smoothstep(0., .012, s.edge));
+    col += (vec3(1., .33, .08) * s.ca + vec3(.2, .8, .85) * s.ck) * .07;
+    col = mix(col, mix(vec3(.24, .33, .38), s.sk.rgb, .3), .55 * s.hz);
+    float bw = s.p.w - uPos.w;
+    col = mix(col, bw > 0. ? col * vec3(1.6, .95, .55) + vec3(.05, .02, 0.) : col * vec3(.55, .95, 1.6) + vec3(0., .02, .05), .8 * smoothstep(.03, .8, abs(bw)));
+    col += vec3(.5, .72, 1.) * (.06 * s.glow + 3. * s.core);
     float tw = probe.x;
     if (tw < 1e4) {
       // a tread on every w (the rock steps) has no tone
@@ -55,6 +87,19 @@ const STONE = `  if (s.kind == 1 && !s.fl) {
       if (an.y < .5) col *= fract(s.p.y / ${g(RISE)}) > .8 ? 1.7 : .55;
     }
     if (uM[1].y > .5 && length(s.p.xz - uM[0].xz) < .1 && s.p.y < uM[0].y + ${g(POST + 0.05)}) col = vec3(.3, .2, .12);
+  }
+`;
+const v3 = (a: number[]): string => `vec3(${a.slice(0, 3).map(g).join(', ')})`;
+/** Each house's walls, and the core's above the first flight, in rows of sashes (T1860), a dark frame about each, some lit: the first house's pale, the second's a deeper gold; a pane stands whole on its wall. */
+const WINDOWS = `  if (s.kind == 1 && abs(s.n.y) < .5 && s.p.y > 6.9) {
+    float hs = 0.; vec3 a, b;
+${[HOUSE1, HOUSE2].flatMap((h, i) => [h.tower, h.wing].map((sl) => `    if (s.p.w >= ${g(sl.lo[3])} && s.p.w <= ${g(sl.hi[3])} && all(greaterThan(s.p.xyz, ${v3(sl.lo.map((l) => l - 0.25))})) && all(lessThan(s.p.xyz, ${v3(sl.hi.map((x) => x + 0.25))}))) { hs = ${g(i + 1)}; a = ${v3(sl.lo)}; b = ${v3(sl.hi)}; }
+`)).join('')}    if (hs == 0. && all(greaterThan(s.p.xyz, ${v3(CORE.lo.map((l) => l - 0.25))})) && all(lessThan(s.p.xyz, ${v3(CORE.hi.map((x) => x + 0.25))}))) { hs = s.p.w < ${g(WB)} ? 3. : 4.; a = vec3(-3.6, 9., ${g(CORE.lo[2])}); b = vec3(3.6, ${g(CORE.hi[1])}, ${g(CORE.hi[2])}); }
+    bool sx = abs(s.n.x) > abs(s.n.z);
+    vec2 c = vec2((sx ? s.p.z : s.p.x) / 1.8, (s.p.y - 6.6) / 3.2), k = floor(c), f = (c - k - .5) * vec2(1.8, 3.2);
+    float uc = (k.x + .5) * 1.8;
+    if (hs > 0. && 6.9 + k.y * 3.2 > a.y && uc - .52 > (sx ? a.z : a.x) && uc + .52 < (sx ? b.z : b.x) && 8.2 + k.y * 3.2 + 1.3 < b.y && abs(f.x) < .5 && abs(f.y) < .97)
+      col = abs(f.x) > .37 || abs(f.y) > .84 || abs(f.x) < .03 || abs(f.y - .12) < .03 ? vec3(.03, .04, .05) : hash(k + hs * 7.3) > .45 ? (mod(hs, 2.) > .5 ? vec3(1., .86, .48) : vec3(1., .72, .34)) : col * .3;
   }
 `;
 /** STONE's probes in a pass of their own (T1878): the w of the tread at the hit, and the matter one w on from it. */
@@ -96,6 +141,8 @@ vec4 anchor(vec4 p, vec4 n){
     float k = p.y / ${g(RISE)};
     a.z = a.z == ${g(TOP)} ? ${g(TREAD)} + 2. * mod(floor(k + .5), 4.) : ${g(TREAD + 1)} + 2. * mod(floor(k), 4.);
   }
+  // the house's walls in strokes a third of the rock's size: a window holds its shape
+  else if (a.z >= ${g(WALL)} && p.y > ${g(ROCK[2].hi[1] + 0.01)}) a.xy *= 3.;
   return a;
 }
 `,
@@ -103,13 +150,14 @@ vec4 anchor(vec4 p, vec4 n){
   view: 0.8,
   glow: `vec2(uM[1].y * 5. * halo(BRO(uLamp[0]), rd, t, uLamp[0], 300.) + 1.5 * halo(ro, rd, t, vec4(0., 7., ${g(CORE.lo[2] - 0.1)}, uPos.w), 30.) + .6 * step(abs(col.r - 1.), .001) * step(col.b, .5), .6 * smoothstep(1., 3., length(uPos.xyz - uM[3].xyz)) * halo(BRO(uM[3]), rd, t, uM[3], 4.))`,
 });
-/** Sky strokes laid level along the horizon; the sea mirrors 6 steps of matter (the plan's second frame-cost lever). */
-const POPEN: Open = { ...OPEN, skyAnchor: 'vec2(rd.y * 6., atan(rd.x, rd.z) * 2.)', mirror: 6 };
+/** Sky strokes laid along the clouds; the sea mirrors 6 steps of matter (the plan's second frame-cost lever). */
+const POPEN: Open = { ...OPEN, skyAnchor: 'vec2((rd.y - .1 * rd.x) * 6., atan(rd.x, rd.z) * 2.)', mirror: 6 };
 
 /** The house's place: plain, or painted (T1859). */
 export const hplace = (plain: boolean): Place => ({
   boxes: [box(0, AIR.lo[0], AIR.hi[0], AIR.hi[1], AIR.lo[2], AIR.hi[2], ALLW[0], ALLW[1], 0, '')], over: [],
   solid: solid(PARTS.flatMap((p) => p.groups)), flatW: true, m: true, bend: BEND, open: plain ? OPEN : POPEN, exit: '0.', shared: true, split: true, probe: PROBE,
-  dress: STONE + PARTS.map((p) => p.dress ?? '').join('') + GUIDE,
+  // the houses' windows are WINDOWS here, not the selves part's own
+  dress: STONE + WINDOWS + PARTS.map((p) => (p.mark === 'selves' ? '' : p.dress ?? '')).join('') + GUIDE,
   ...(plain ? {} : { paint: paint(PARTS.flatMap((p) => p.groups).flatMap((gr) => gr.flights ?? [])) }),
 });

@@ -276,6 +276,9 @@ tools/ship.sh ~/drop/T1829/play                                # the live page
 Ship rule: the live page is built only from the committed HEAD, in a clean copy, one shipper at a time
 (`/tmp/fourd-ship.lock`); `VERSION` holds the commit. `load` covers the pilot, `?slant`, `?paint` and every `?m=<id>`.
 The house (T1850): `?house` (`&look=plain` for the plain look) opens `house(plain)` from `src/lost/house/index.ts`, live at `~/drop/T1850/play/?house`; `load` covers both looks.
+- Link: https://darksaddlermachine.tail2ea32e.ts.net:8470/T1850/play/?house (he lands on the slip, looking up at the house).
+- Keys: drag looks, W A S D walk, Q E slide along w, F drives or pulls the stake, hold R for the bowl (Q E tip it), 1 2 3 pick the painting's transition.
+- Two looks, one dusk (T1860, `src/lost/house/look.ts`): `?house` the living painting, `?house&look=plain` the same tones without the strokes.
 Its capture: `DIST=out/T<n>/play node tools/lost-capture.mjs walk <query> <dir> <tag> [mark]` films 15 s of the page's path from `marks[mark]`, stills `<tag>-1..3.png` at 0, 7, 14 s, ms a frame; exit 1 not out, an error, over 15.5 ms.
 
 ## Run

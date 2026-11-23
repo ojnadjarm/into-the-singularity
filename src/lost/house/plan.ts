@@ -11,8 +11,8 @@ export const STAKE_K = 0.5, BOWL_K = 0.4;
 export const DROP = 1.2;
 /** Stations along w: where he lands, where flight A sets him on the balcony, where the two houses meet, the tower stair's foot. */
 export const W0 = 0, W1 = 2, WB = 3, W2 = 5.2;
-/** He starts on the slip, 15 from the core, looking up 20 degrees. */
-export const START = { x: 0, z: -19, w: W0, pitch: 0.35 };
+/** He starts on the slip, 15 from the core, looking up 22 degrees. */
+export const START = { x: 0, z: -19, w: W0, pitch: 0.38 };
 
 const slab = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, w0 = ALLW[0], w1 = ALLW[1]): Slab => ({ lo: [x0, y0, z0, w0], hi: [x1, y1, z1, w1] });
 const tread = { n: TREADS, run: RUN, rise: RISE, width: 1.4, th: 0.3, hw: HW };
