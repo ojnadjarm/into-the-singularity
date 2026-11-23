@@ -5,12 +5,12 @@ import { house } from '../src/lost/house/index.ts';
 
 const SEVEN = ['stake', 'bowl', 'reach', 'cast', 'frame', 'shard', 'cut'];
 
-test('house: plain or painted, a Demo "The House on the Stack", not built yet, with a path', () => {
+test('house: plain or painted, a Demo "The House on the Stack", built (T1856), with a path', () => {
   for (const plain of [false, true]) {
     const d = house(plain);
     assert.equal(d.id, 'house');
     assert.equal(d.name, 'The House on the Stack');
-    assert.equal(d.built, false);
+    assert.equal(d.built, true);
     assert.ok(Array.isArray(d.path) && d.path.length > 0);
   }
 });
