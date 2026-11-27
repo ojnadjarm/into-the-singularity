@@ -281,6 +281,20 @@ The house (T1850): `?house` (`&look=plain` for the plain look) opens `house(plai
 - Two looks, one dusk (T1860, `src/lost/house/look.ts`): `?house` the living painting, `?house&look=plain` the same tones without the strokes.
 Its capture: `DIST=out/T<n>/play node tools/lost-capture.mjs walk <query> <dir> <tag> [mark]` films 15 s of the page's path from `marks[mark]`, stills `<tag>-1..3.png` at 0, 7, 14 s, ms a frame; exit 1 not out, an error, over 15.5 ms.
 
+### The Well: a trailer (T2010)
+
+A 86 s reveal trailer of a game that does not exist, run by the engine with no input: `dist/trailer/`. A stone
+shaft of arcades and stairs (`src/lost/trailer/well.ts`, one 4D field for the tests and the eye); a timeline that
+makes every frame a pure function of its time (`timeline.ts`: camera, w, the slice's turn of x into w, the bearers);
+its own view (`shader.ts`) feeding the living painting's stroke passes (`render.ts`); the sound from the same
+timeline through the Synth (`score.ts`). The twists are the field's own: a stair whose treads have each a span of w,
+a bridge that shears with w, a second lantern on another w whose light is marched through 4D, stairs that climb
+along w and only stand whole when the slice turns.
+
+- Live: `dist/trailer/` (Play). Film, headless and offline: `node tools/trailer.mjs film <dir>`, `tape <dir>`,
+  `mux <dir> <out.mp4>`; stills: `still <dir> <seconds,...>`.
+- Tests: `test/trailer.test.ts`.
+
 ## Run
 ```bash
 npm test                       # 4D maths, sound mapping and an offline render, needs only node 24
