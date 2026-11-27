@@ -154,7 +154,7 @@ class Stair:
 
 
 STAIRS = [  # (low end, high end, up, tier): every way is up for someone
-    Stair([4.5, -7.5, -4.6], [-2.2, -7.5, 0.0], Z, 2.6),
+    Stair([6.5, -8.5, -4.6], [-0.2, -8.5, 0.0], Z, 2.6),
     Stair([-10.5, 1.0, -5.5], [-2.0, 9.5, 3.4], Z, 2.4),
     Stair([10.0, -1.0, -9.0], [3.5, 8.5, -1.0], Z, 2.4),
     Stair([-3.0, 11.0, -9.0], [7.5, 11.0, -3.0], Z, 2.2),
@@ -169,7 +169,7 @@ STAIRS = [  # (low end, high end, up, tier): every way is up for someone
     Stair([-7.5, 12.4, 9.5], [-1.5, 7.5, 9.5], -Y, 2.2, 1),
     Stair([8.0, 12.4, -6.0], [8.0, 8.0, -11.5], -Y, 2.2, -1),
 ]
-HERO = dict(start=np.array([-3.8, -9.2, 0.0]), fwd=np.array([0.18, 1.0, 0.0]))
+HERO = dict(start=np.array([-2.9, -7.6, 0.0]), fwd=np.array([0.18, 1.0, 0.0]))
 WALKERS = [  # (stair, s at t 0, speed in s per second, lamp watts)
     (1, 0.25, 0.022, 26), (4, 0.6, -0.02, 26), (7, 0.35, 0.024, 30), (11, 0.5, 0.02, 30), (6, 0.2, 0.018, 22), (9, 0.55, -0.02, 22),
 ]
@@ -196,12 +196,12 @@ def middle(rng):
     """What stands in the void and does not turn: the hero's landing, the flights, lamps, chains, roots, rubble."""
     g = G.Geo()
     g.lamps, g.falls, g.banners = [], [], []
-    g.add("step", *G.box([-9.0, -13.0, -0.6], [-2.2, -5.2, 0.0]), tone=1.05)
-    g.add("stone", *G.box([-9.2, -13.0, -1.0], [-2.0, -5.0, -0.6]), tone=0.85)
+    g.add("step", *G.box([-9.0, -13.0, -0.6], [-0.4, -3.4, 0.0]), tone=1.05)
+    g.add("stone", *G.box([-9.2, -13.0, -1.0], [-0.2, -3.2, -0.6]), tone=0.85)
     g.add("stone", *G.box([-8.6, -12.8, -9.0], [-6.8, -6.5, -1.0]), tone=0.7)
-    for x in (-8.7, -2.9):  # parapet posts by the edge
+    for x in (-8.7, -4.6, -0.8):  # parapet posts by the edge
         g.add("stone", *G.lathe([(0, 0), (0.3, 0), (0.3, 0.2), (0.2, 0.3), (0.2, 1.0), (0.3, 1.1), (0.3, 1.25), (0.12, 1.5), (0, 1.5)], 8),
-              fr=G.Fr(t=[x, -5.6, 0]), flat=False, tone=1.1)
+              fr=G.Fr(t=[x, -3.8, 0]), flat=False, tone=1.1)
     for i in range(16):  # rubble near him
         s = 0.12 + 0.3 * rng.random()
         g.add("stone", *G.cbox([0, 0, 0], [s, s * 0.8, s * 0.6]),
@@ -219,6 +219,9 @@ def middle(rng):
         g.add("iron", *G.link_chain(p, e))
         R = G.basis(-np.asarray(d), Z if abs(d[2]) < 0.5 else X)
         g.lamps.append((lantern(g, G.Fr(R, e)), -np.asarray(d, float), 30, 0))
+    for p, d, a, L, kind in (([-6.0, 3.0, 12.0], -Z, X, 16.0, "water"), ([5.0, 9.0, 3.0], -X, Y, 11.0, "water"), ([6.5, 6.0, -8.0], Z, X, 13.0, "water"),
+                             ([-3.0, 11.0, 14.0], Y * -1, X, 9.0, "water"), ([-9.0, -4.0, 8.0], X, Y, 8.0, "dust"), ([9.0, 4.0, 15.0], -Z, Y, 12.0, "dust")):
+        g.falls.append((np.array(p), np.asarray(d, float), np.asarray(a, float), L, 0, kind))
     for p, d, L in (([-12.2, -9.0, 6.5], [0.5, 0.2, -1], 9), ([-12.4, -6.0, 6.9], [0.4, 0.5, -1], 7), ([11.5, -12.0, 3.0], [-0.6, 0.5, -1], 8),
                     ([12.0, -8.0, 0.2], [-1, 0.2, -0.3], 6), ([3.0, 6.0, 21.0], [0.2, 0.1, -1], 9), ([0.0, 3.0, 21.0], [-0.3, 0.2, -1], 7),
                     ([-4.0, -5.4, -0.3], [0.2, 0.3, -1], 5), ([-12.3, 6.0, 0.2], [1, -0.2, -0.5], 6), ([6.0, 12.2, 6.8], [0.1, -0.6, -1], 8)):
@@ -229,7 +232,9 @@ def middle(rng):
 def dress(g, st, i, rng):
     """Furnish a flight's landings in its own gravity: statue, lamp post, portal, fall of water, banner."""
     top, low = st.top(), st.low()
-    if i % 2 == 0:
+    if i == 0:
+        pass
+    elif i % 2 == 0:
         g.add("stone", *G.cbox([0, 0, 0.25], [0.9, 0.9, 0.5]), fr=top.at([0.9, 0.6, 0]), tone=1.1)
         g.add("statue", *statue(1.9), fr=top.at([0.9, 0.6, 0.5]).turn(G.rotz(np.pi)), flat=False)
     else:  # a portal standing on the landing
@@ -308,12 +313,6 @@ def masses(rng):
         st.build(g, rng)
         key, ws = swell(anchor, w0, w0 + 1.5, axes=(1, 0.6, 0.4))
         out.append((g, key, ws, name))
-    g = G.Geo()  # a colossus standing on the north wall, looking at him
-    R = G.basis(-Y, Z)
-    g.add("statue", *statue(10.0), fr=G.Fr(R @ G.rotz(np.pi), [2.0, 12.6, 6.0]), flat=False)
-    g.add("stone", *G.cbox([0, 0, 0.4], [4.4, 4.4, 0.8]), fr=G.Fr(R, [2.0, 13.0, 6.0]), tone=1.1)
-    key, ws = swell([2.0, 13.0, 6.0], 2.5, 4.0)
-    out.append((g, key, ws, "colossus"))
     return out
 
 
@@ -321,24 +320,24 @@ CORE = np.array([1.5, 6.5, 8.0])
 
 
 def veil():
-    """The body's bell: a thin veil that opens out of its core as the slice reaches it, and billows on along w."""
-    n, m = 44, 22
+    """The body's bell: a veil that opens out of its core as the slice reaches it, and billows on along w."""
+    n, m = 120, 40
     th = np.linspace(0, 2 * np.pi, n, endpoint=False)
-    ws = np.array([5.3, 5.6, 5.9, 6.2, 6.5, 7.0, 8.0])
+    ws = np.array([5.2, 5.5, 5.8, 6.1, 6.5, 7.2, 8.0])
     keys = []
     for w in ws:
-        u = np.clip((w - 5.3) / 1.2, 0, 1)
+        u = np.clip((w - 5.2) / 1.3, 0, 1)
         op = u * u * (3 - 2 * u)
         rings = []
         for side in (0, 1):  # outer skin, then the inner skin back up: a closed thin shell
             for k in range(m):
                 s = k / (m - 1) if side == 0 else 1 - k / (m - 1)
-                r = op * (0.25 + 4.6 * s ** 0.8) * (1 + 0.16 * np.sin(5 * th + 3 * s + 2.2 * w) * s + 0.1 * np.sin(11 * th - 1.5 * w) * s * s)
-                z = op * (1.6 - 4.2 * s ** 1.7 + 0.5 * s * np.sin(3 * th + 1.7 * w))
-                thick = (0.1 + 0.25 * (1 - s)) * op * (1 if side == 0 else -1)
-                rings.append(np.column_stack([r * np.cos(th), r * np.sin(th) * 0.8, z + thick]))
-        V = np.vstack(rings) @ G.rotx(-0.5).T @ G.roty(0.25).T + CORE
-        keys.append(V)
+                lobe = 1 + 0.2 * np.sin(3 * th + 1.1 * w) * s + 0.1 * np.sin(7 * th + 2.0 * s - 0.9 * w) * s * s
+                r = op * (0.2 + 3.9 * np.sin(s * np.pi / 2) ** 0.9) * lobe
+                z = op * (1.9 * np.cos(s * np.pi / 2) ** 0.7 - 3.4 * s ** 2.4 * (1 + 0.3 * np.sin(4 * th - 0.8 * w)) - 0.5)
+                thick = (0.05 + 0.3 * (1 - s) ** 2) * op * (1 if side == 0 else -1)
+                rings.append(np.column_stack([r * np.cos(th), r * np.sin(th) * 0.85, z + thick]))
+        keys.append(np.vstack(rings) @ G.rotx(-0.45).T @ G.roty(0.2).T + CORE)
     F = []
     R = 2 * m
     for k in range(R - 1):
@@ -347,32 +346,36 @@ def veil():
             F += [[a, b, d], [a, d, c]]
     for i in range(1, n - 1):  # close the two small rings at the crown
         F += [[0, i, i + 1], [(R - 1) * n, (R - 1) * n + i + 1, (R - 1) * n + i]]
-    uv = np.column_stack([np.tile(th * 1.5, R), np.repeat(np.concatenate([np.linspace(0, 6, m), np.linspace(6, 0, m)]), n), np.zeros(R * n)])
-    return S.loft(np.array(keys), ws, np.array(F), {"uv": uv, "tone": np.ones((R * n, 1))})
+    uv = np.column_stack([np.tile(th * 2.0, R), np.repeat(np.concatenate([np.linspace(0, 6, m), np.linspace(6, 0, m)]), n), np.zeros(R * n)])
+    return S.loft(np.array(keys), ws, np.array(F), {"uv": uv, "tone": np.full((R * n, 1), 0.35)})
 
 
 def presence():
-    """One body, closed in every slice and open along w: limbs that cross the slice apart and meet in its bell."""
+    """One body, closed in every slice and open along w: limbs that cross the slice apart and meet under its bell."""
     sv, sf = S.icosphere(2)
     rng = np.random.default_rng(7)
-    tips = [[-2.0, -2.5, 5.5], [7.5, -1.0, 12.5], [-9.5, 5.0, 13.0], [10.0, 9.0, 2.0], [-7.0, 9.5, -2.0], [4.0, 2.0, -4.0], [0.5, 0.0, 15.0],
-            [-10.5, -1.0, 7.5], [10.5, 3.0, 8.5], [-4.5, 10.5, 12.5], [6.0, 10.0, 14.0], [-1.5, 3.0, -6.0], [4.5, -3.0, 4.0], [-6.0, 2.0, 2.0]]
     bodies = [veil()]
-    for j, tip in enumerate(tips):
-        tip = np.asarray(tip, float)
-        s = np.linspace(0, 1, 64)
-        bend = np.cross(CORE - tip, [0.3, -0.4, 0.86])
-        bend = bend / np.linalg.norm(bend) * np.linalg.norm(CORE - tip) * (0.2 + 0.25 * rng.random())
-        wig = np.cross(CORE - tip, bend)
+    for j in range(30):
+        a, el = rng.uniform(0, 2 * np.pi), rng.uniform(-0.9, 0.7)
+        far = CORE + rng.uniform(9, 15) * np.array([np.cos(a) * np.cos(el), np.sin(a) * np.cos(el) * 0.8, np.sin(el)])
+        far = np.clip(far, [-11.5, -4.0, -9.0], [11.5, 11.5, 16.0])
+        s = np.linspace(0, 1, 90)
+        d = CORE - far
+        bend = np.cross(d, rng.normal(size=3))
+        bend = bend / np.linalg.norm(bend) * np.linalg.norm(d) * rng.uniform(0.15, 0.4)
+        wig = np.cross(d, bend)
         wig = wig / np.linalg.norm(wig)
-        xyz = tip + (CORE - tip) * s[:, None] + bend * np.sin(np.pi * s)[:, None] + wig * (1.1 * np.sin(7 * s + j) * (1 - s))[:, None]
-        w0 = 3.0 + 0.3 * (j % 4)
-        w = w0 + (6.1 - w0) * s ** 0.9 + 0.2 * np.sin(11 * s + 2 * j) * np.sin(np.pi * s)
-        rad = (0.07 + 0.42 * s ** 0.8) * (1 + 0.22 * np.sin(31 * s + j)) * np.minimum(1, (1 - s) * 8 + 0.6)
+        hang = np.array([0, 0, -1.0]) * rng.uniform(0.5, 2.0)
+        xyz = (far + d * s[:, None] + bend * np.sin(np.pi * s)[:, None] + wig * (1.3 * np.sin(6 * s + j) * (1 - s) ** 0.5 * s)[:, None]
+               + hang * (np.sin(np.pi * np.clip(s * 1.3, 0, 1)) * (1 - s))[:, None])
+        flat = 0.55  # past here the limb lies in the last slice: an arm of the whole body
+        wend, dw = W_END, rng.uniform(1.8, 3.4)
+        w = wend - dw * (1 - np.clip(s / flat, 0, 1)) ** 1.6
+        rad = (0.24 + 0.22 * s ** 1.3) * (1 + 0.3 * np.sin(41 * s + j) * (1 - s)) * (1 + 0.6 * np.clip((s - 0.85) / 0.15, 0, 1))
         rad[0] = 0.0
-        w, xyz, rad = np.append(w, 8.0), np.vstack([xyz, CORE]), np.append(rad, 0.2)
+        w, xyz, rad = np.append(w, 8.0), np.vstack([xyz, CORE]), np.append(rad, rad[-1])
         n = len(rad)
-        uv = np.stack([np.tile(sv[:, 0] * 2 + j * 3.3, (n, 1)), np.repeat(np.linspace(0, 14, n)[:, None], len(sv), 1) + sv[None, :, 1],
+        uv = np.stack([np.tile(sv[:, 0] * 2 + j * 3.3, (n, 1)), np.repeat(np.linspace(0, 20, n)[:, None], len(sv), 1) + sv[None, :, 1],
                        np.tile(sv[:, 2], (n, 1))], axis=2)
         bodies.append(S.tube(np.column_stack([xyz, w]), rad, sv, sf, {"uv": uv, "tone": np.ones((n, len(sv), 1))}))
     return S.merge(bodies), CORE
@@ -393,13 +396,13 @@ def build(seed=11):
     for tier in range(-4, 3):
         take(ring(tier, rng), turn_key(tier), TW)
         take(tier_extras(tier, rng), turn_key(tier), TW)
-    take(ceiling(rng), turn_key(3), TW)
+    take(ceiling(rng), None, (-60.0, 60.0))  # the vault holds
     take(middle(rng), None, (-60.0, 60.0))
     for g, key, ws, name in masses(rng):
         take(g, key, ws)
         events.setdefault(name, ws[0])
     pres, core = presence()
-    events.update(presence=3.0, core=5.3, whole=6.3)
+    events.update(presence=3.2, core=5.2, whole=6.4)
     out = {m: S.merge(b) for m, b in bodies.items()}
     out["flesh"] = pres
     return out, extras, events

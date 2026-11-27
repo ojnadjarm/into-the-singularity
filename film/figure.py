@@ -67,7 +67,9 @@ def figure(phase=0.0, walk=1.0, lift=0.0, t=0.0, look=0.0):
             a, b, c, d = k * M + i, k * M + (i + 1) % M, (k + 1) * M + i, (k + 1) * M + (i + 1) % M
             F += [[a, b, d], [a, d, c]]
     uv = np.column_stack([np.tile(phi, Rn) * 0.5, np.repeat(np.linspace(0, 1.4, Rn), M), np.zeros(M * Rn)])
-    out.append(("cloak", V, np.array(F), False, 1.0, uv))
+    hh = np.repeat(np.linspace(0, 1, Rn), M)
+    tone = 1.0 + 0.45 * hh ** 0.8 * np.cos(7 * np.tile(phi, Rn) + 1.3 * np.sin(2 * np.pi * phase) * hh * walk + 0.4)
+    out.append(("cloak", V, np.array(F), False, tone, uv))
     mantle = [(0.0, 1.55), (0.13, 1.54), (0.2, 1.47), (0.29, 1.36), (0.33, 1.2), (0.31, 1.17), (0.0, 1.3)]
     Vm, Fm = G.lathe([(r, z + bob) for r, z in mantle], 14, 0.72)
     out.append(("cloak", Vm, Fm, False, 1.25))
@@ -83,10 +85,20 @@ def figure(phase=0.0, walk=1.0, lift=0.0, t=0.0, look=0.0):
     out.append(("dark", *G.ball(hd + [0, 0.085, -0.01], 0.105, 1, (0.9, 0.5, 1.15)), False, 1.0))
     # the arm that carries the lamp
     sh = np.array([0.2, 0.02, 1.4 + bob])
-    hand = np.array([0.3, 0.3 + 0.1 * lift, 1.02 + 0.5 * lift + bob + 0.012 * np.sin(4 * np.pi * phase) * walk])
+    hand = np.array([0.42, 0.26 + 0.1 * lift, 1.02 + 0.5 * lift + bob + 0.012 * np.sin(4 * np.pi * phase) * walk])
     el = (sh + hand) / 2 + np.array([0.07, -0.1, -0.1 + 0.05 * lift])
     out.append(("cloak", *G.tube3([sh, el, hand - (hand - el) * 0.12], [0.085, 0.08, 0.1], 8), False, 1.15))
     out.append(("skin", *G.ball(hand, 0.047, 1), False, 1.0))
+    # the staff in the other hand, planted with the steps
+    grip = np.array([-0.36, 0.22 + 0.06 * np.sin(2 * np.pi * phase) * walk, 1.12 + bob])
+    foot_s = np.array([-0.4, 0.3 + 0.16 * np.sin(2 * np.pi * phase) * walk, 0.0])
+    tip = grip + (grip - foot_s) * 0.62
+    out.append(("wood", *G.tube3([foot_s, grip, tip], [0.016, 0.02, 0.024], 6), False, 1.3))
+    out.append(("wood", *G.ball(tip, 0.045, 1, (1, 1, 1.4)), False, 1.1))
+    sh2 = np.array([-0.2, 0.02, 1.4 + bob])
+    el2 = (sh2 + grip) / 2 + np.array([-0.08, -0.08, -0.08])
+    out.append(("cloak", *G.tube3([sh2, el2, grip - (grip - el2) * 0.1], [0.085, 0.08, 0.095], 8), False, 1.15))
+    out.append(("skin", *G.ball(grip, 0.045, 1), False, 1.0))
     sw = 0.1 * np.sin(2 * np.pi * phase + 0.6) * walk
     hang = np.array([0.0, np.sin(sw), -np.cos(sw)])
     top = hand + hang * 0.1

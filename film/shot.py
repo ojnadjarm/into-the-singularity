@@ -51,7 +51,7 @@ def events():
     """Seconds of each thing that happens, from the slice's w."""
     global EVENTS
     if EVENTS is None:
-        ev = dict(tower=0.35, bridge=1.0, bridge2=1.3, tower2=1.7, colossus=2.5, meet=2.8, presence=3.0, core=5.3, whole=6.3)
+        ev = dict(tower=0.35, bridge=1.0, bridge2=1.3, tower2=1.7, meet=2.8, presence=3.2, core=5.2, whole=6.4)
         EVENTS = {k: round(t_of_w(v), 3) for k, v in ev.items()}
         EVENTS.update(stop=3.6, lift=4.1, slide=T_SLIDE)
     return EVENTS

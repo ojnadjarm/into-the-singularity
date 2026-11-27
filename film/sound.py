@@ -88,7 +88,7 @@ def main(out):
         dry[:, c] += np.sin(2 * np.pi * 36.7 * T + ph) * sl * 0.085 + np.sin(2 * np.pi * 55.0 * T + ph) * sl * 0.03
     # each mass that comes out of nothing lands as a blow
     for name, pan, g, f in (("tower", 0.25, 0.5, 46), ("bridge", 0.7, 0.42, 52), ("bridge2", -0.7, 0.42, 49), ("tower2", -0.5, 0.5, 43),
-                            ("colossus", 0.1, 0.6, 37), ("meet", 0.0, 0.5, 58)):
+                            ("meet", 0.0, 0.6, 38)):
         b = boom(f, f * 0.7)
         place(dry, b, ev[name], g, pan)
         place(wet, b, ev[name], g * 0.5, pan)
@@ -117,13 +117,14 @@ def main(out):
         mix[:, c] += np.fft.irfft(np.fft.rfft(src, N + n_ir) * np.fft.rfft(ir, N + n_ir))[:N] * 0.9
     fade = np.minimum(1, np.minimum(T / 0.3, (shot.DUR - T) / 0.25))
     mix *= fade[:, None]
-    write(out, np.tanh(mix / np.abs(mix).max() * 1.2) * 0.5)
-    lufs = loud(out)
-    g = 10 ** ((-16.0 - lufs) / 20)
-    y = np.tanh(mix / np.abs(mix).max() * 1.2) * 0.5 * g
-    y = np.tanh(y / 0.89) * 0.89  # soft ceiling at -1 dBFS
-    write(out, y)
-    print("LUFS before %.1f, after %.1f, peak %.2f" % (lufs, loud(out), np.abs(y).max()))
+    base = np.tanh(mix / np.abs(mix).max() * 1.2) * 0.5
+    g = 1.0
+    for _ in range(4):  # gain, soft ceiling at -1 dBFS, measure, correct
+        y = np.tanh(base * g / 0.89) * 0.89
+        write(out, y)
+        lufs = loud(out)
+        g *= 10 ** ((-16.0 - lufs) / 20)
+    print("LUFS %.1f, peak %.2f" % (lufs, np.abs(y).max()))
 
 
 def write(path, y):

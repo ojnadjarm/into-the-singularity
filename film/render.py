@@ -127,22 +127,17 @@ def stone(name, c1, c2, mortar, bw, rh, bump=0.7):
     uv, tone = n.attr("uv").outputs["Vector"], n.attr("tone").outputs["Fac"]
     br = n.new("ShaderNodeTexBrick")
     n.link(uv, br.inputs["Vector"])
-    for k, v in (("Color1", col(c1)), ("Color2", col(c2)), ("Mortar", col(mortar)), ("Scale", 1.0), ("Mortar Size", 0.022),
+    for k, v in (("Color1", col(c1)), ("Color2", col(c2)), ("Mortar", col(mortar)), ("Scale", 1.0), ("Mortar Size", 0.014),
                  ("Mortar Smooth", 0.4), ("Bias", 0.0), ("Brick Width", bw), ("Row Height", rh)):
         br.inputs[k].default_value = v
-    vo = n.new("ShaderNodeTexVoronoi", feature="DISTANCE_TO_EDGE")
-    vo.inputs["Scale"].default_value = 0.42
-    n.link(n.vmath("ADD", uv, n.vmath("SCALE", n.new("ShaderNodeTexNoise").outputs["Color"], 0.5)), vo.inputs["Vector"])
-    crack = n.ramp(vo.outputs["Distance"], 0.0, 0.035)
     tint = n.mixc(n.ramp(n.noise(uv, 0.16, detail=2.0), 0.3, 0.7), col((0.72, 0.9, 1.2)), col((1.22, 1.0, 0.74)))
-    brush = n.noise(uv, 1.0, (2.6, 13.0, 2.6), 3.0, 0.65)
-    dab = n.noise(uv, 1.0, (7.0, 3.0, 7.0), 2.0, 0.5)
-    drip = n.noise(uv, 1.0, (2.2, 0.2, 2.2), 2.0)
+    brush = n.noise(uv, 1.0, (2.6, 13.0, 2.6), 2.0, 0.65)
+    dab = n.noise(uv, 1.0, (7.0, 3.0, 7.0), 1.0, 0.5)
+    drip = n.noise(uv, 1.0, (2.2, 0.2, 2.2), 1.0)
     k = n.math("MULTIPLY", n.math("MULTIPLY", n.ramp(brush, 0.25, 0.75), n.ramp(drip, 0.2, 0.8)), tone)
     k = n.math("MULTIPLY", n.math("ADD", n.math("MULTIPLY", k, 1.7), 0.32), n.math("ADD", n.math("MULTIPLY", dab, 0.5), 0.75))
-    k = n.math("MULTIPLY", k, n.math("ADD", n.math("MULTIPLY", crack, 0.8), 0.2))
     base = n.vmath("SCALE", n.vmath("MULTIPLY", br.outputs["Color"], tint), k)
-    h = n.math("ADD", n.math("ADD", n.math("MULTIPLY", br.outputs["Fac"], -0.9), crack), n.math("ADD", n.math("MULTIPLY", brush, 0.5), n.math("MULTIPLY", dab, 0.35)))
+    h = n.math("ADD", n.math("MULTIPLY", br.outputs["Fac"], -0.9), n.math("ADD", n.math("MULTIPLY", brush, 0.5), n.math("MULTIPLY", dab, 0.35)))
     n.out(base, 0.78, h, bump)
     return m
 
@@ -163,11 +158,18 @@ def flesh():
     m, t = nodes("flesh")
     n = N(t)
     uv = n.attr("uv").outputs["Vector"]
-    vein = n.ramp(n.math("ABSOLUTE", n.math("SUBTRACT", n.noise(uv, 1.0, (1.3, 0.35, 1.3), 4.0, 0.6), 0.5)), 0.035, 0.0)
-    mot = n.noise(uv, 0.35, detail=2.0)
-    base = n.mixc(n.math("MULTIPLY", vein, 0.7), col((0.8, 0.7, 0.64)), col((0.5, 0.16, 0.14)))
-    base = n.vmath("SCALE", base, n.math("ADD", n.math("MULTIPLY", mot, 0.5), 0.75))
-    n.out(base, 0.3, vein, 0.3, emit=base, emit_k=0.3, spec=0.8)
+    tone = n.attr("tone").outputs["Fac"]
+    vein = n.ramp(n.math("ABSOLUTE", n.math("SUBTRACT", n.noise(uv, 1.0, (0.9, 0.5, 0.9), 3.0, 0.5), 0.5)), 0.03, 0.0)
+    wr = n.noise(uv, 1.0, (1.4, 3.0, 1.4), 3.0, 0.6)
+    mot = n.ramp(n.noise(uv, 0.3, detail=3.0), 0.3, 0.75)
+    base = n.mixc(mot, col((0.62, 0.46, 0.43)), col((0.9, 0.84, 0.77)))
+    base = n.mixc(n.math("MULTIPLY", vein, 0.6), base, col((0.4, 0.1, 0.1)))
+    lw = n.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.22
+    base = n.mixc(lw.outputs["Facing"], base, col((0.5, 0.24, 0.22)))  # thin at the edges: the red shows
+    base = n.vmath("SCALE", base, n.math("ADD", n.math("MULTIPLY", wr, 0.5), 0.72))
+    h = n.math("ADD", n.math("MULTIPLY", wr, 1.0), n.math("MULTIPLY", vein, 0.6))
+    n.out(base, 0.27, h, 0.6, emit=n.vmath("MULTIPLY", base, (1.0, 0.75, 0.62)), emit_k=0.16, spec=0.9)
     return m
 
 
@@ -204,22 +206,45 @@ def fall(name, c, k, speed, density):
     return m
 
 
+def shaft():
+    """The light through the breach: faint where the cone turns edge-on, streaked along its fall."""
+    m, t = nodes("shaft")
+    n = N(t)
+    uv, tone = n.attr("uv").outputs["Vector"], n.attr("tone").outputs["Fac"]
+    lw = n.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.5
+    face = n.math("POWER", n.math("SUBTRACT", 1.0, lw.outputs["Facing"]), 3.5)
+    streak = n.math("ADD", n.math("MULTIPLY", n.noise(uv, 1.0, (2.5, 0.03, 1.0), 2.0), 0.9), 0.3)
+    a = n.math("MULTIPLY", n.math("MULTIPLY", face, streak), tone)
+    e = n.new("ShaderNodeEmission")
+    e.inputs["Color"].default_value = (1.0, 0.68, 0.36, 1)
+    e.inputs["Strength"].default_value = float(os.environ.get("SHAFT", 0.3))
+    tr = n.new("ShaderNodeBsdfTransparent")
+    mx = n.new("ShaderNodeMixShader")
+    n.link(n.math("MULTIPLY", a, 0.5, clamp=True), mx.inputs[0]); n.link(tr.outputs[0], mx.inputs[1]); n.link(e.outputs[0], mx.inputs[2])
+    n.link(mx.outputs[0], n.new("ShaderNodeOutputMaterial").inputs["Surface"])
+    m.surface_render_method = "BLENDED"
+    m.use_transparency_overlap = True
+    return m
+
+
 def materials():
     M = {
-        "stone": stone("stone", (0.085, 0.098, 0.125), (0.19, 0.2, 0.225), (0.016, 0.018, 0.024), 0.86, 0.36),
-        "step": stone("step", (0.14, 0.15, 0.17), (0.27, 0.27, 0.28), (0.02, 0.022, 0.03), 1.3, 0.52, 0.55),
+        "stone": stone("stone", (0.085, 0.098, 0.125), (0.19, 0.2, 0.225), (0.05, 0.056, 0.07), 0.86, 0.36),
+        "step": stone("step", (0.14, 0.15, 0.17), (0.27, 0.27, 0.28), (0.07, 0.075, 0.09), 1.3, 0.52, 0.55),
         "dark": plain("dark", (0.004, 0.005, 0.007), 1.0, amp=0.0, bump=0.0),
         "statue": plain("statue", (0.2, 0.2, 0.2), 0.7, (2, 2, 7), 0.7, bump=0.5),
         "wood": plain("wood", (0.07, 0.04, 0.022), 0.7, (10, 1, 1), 0.8),
         "iron": plain("iron", (0.03, 0.03, 0.034), 0.45, (6, 6, 6), 0.5, metal=0.8),
         "glow": glow(),
-        "water": fall("water", (0.55, 0.72, 0.9), 1.3, 3.2, 0.42),
+        "water": fall("water", (0.55, 0.72, 0.9), 0.7, 3.2, 0.5),
         "dust": fall("dust", (0.8, 0.66, 0.45), 0.5, 1.1, 0.5),
         "cloth": plain("cloth", (0.2, 0.03, 0.025), 0.9, (30, 2, 1), 0.7),
         "root": plain("root", (0.06, 0.042, 0.028), 0.8, (8, 8, 1.5), 0.9, bump=0.8),
         "cloak": plain("cloak", (0.022, 0.024, 0.032), 0.75, (14, 1.5, 1), 0.7, bump=0.35),
         "skin": plain("skin", (0.5, 0.36, 0.28), 0.6, amp=0.2),
         "flesh": flesh(),
+        "shaft": shaft(),
     }
     return M
 
@@ -287,7 +312,9 @@ class Film:
         self.M = materials()
         self.B, self.ex, _ = world.build()
         self.o4 = {m: new_obj("4d_" + m, self.M[m]) for m in self.B}
-        self.o3 = {m: new_obj("3d_" + m, self.M[m]) for m in G.MATS}
+        self.o3 = {m: new_obj("3d_" + m, self.M[m]) for m in G.MATS + ("shaft",)}
+        for m in ("glow", "water", "dust", "shaft"):
+            self.o3[m].visible_shadow = False
         cd = bpy.data.cameras.new("cam")
         cd.clip_start, cd.clip_end, cd.sensor_width = 0.1, 200, 36
         self.cam = bpy.data.objects.new("cam", cd)
@@ -297,6 +324,9 @@ class Film:
         self.walk_l = [point("walker%d" % i, wt * LAMP, shadow=False, vol=0.25) for i, (_, _, _, wt) in enumerate(world.WALKERS)]
         self.hero_l = point("hero", 420, 0.05)
         self.last_w = None
+        for l in bpy.data.lights:
+            l.shadow_maximum_resolution = float(os.environ.get("SHRES", 0.04))  # the default 1 mm costs 4x here
+        bpy.data.lights["fill"].use_shadow = False
         if os.environ.get("NOSHADOW"):
             for l in bpy.data.lights:
                 l.use_shadow = False
@@ -312,22 +342,27 @@ class Film:
         t.nodes.clear()
         bg = t.nodes.new("ShaderNodeBackground")
         bg.inputs[0].default_value = (0.05, 0.075, 0.13, 1)
-        bg.inputs[1].default_value = 0.3
+        bg.inputs[1].default_value = 0.5
         vs = t.nodes.new("ShaderNodeVolumeScatter")
         vs.inputs["Color"].default_value = (0.82, 0.9, 1.0, 1)
-        vs.inputs["Density"].default_value = float(os.environ.get("DENS", 0.026))
+        vs.inputs["Density"].default_value = float(os.environ.get("DENS", 0.02))
         vs.inputs["Anisotropy"].default_value = 0.35
         o = t.nodes.new("ShaderNodeOutputWorld")
         t.links.new(bg.outputs[0], o.inputs["Surface"])
-        if not os.environ.get("NOVOL"):
-            t.links.new(vs.outputs[0], o.inputs["Volume"])
+        em = t.nodes.new("ShaderNodeEmission")  # the far air: depth turns blue-grey
+        em.inputs[0].default_value = (0.3, 0.44, 0.66, 1)
+        em.inputs[1].default_value = float(os.environ.get("AIR", 0.0012))
+        ad = t.nodes.new("ShaderNodeAddShader")
+        t.links.new(vs.outputs[0], ad.inputs[0])
+        t.links.new(em.outputs[0], ad.inputs[1])
+        t.links.new(ad.outputs[0], o.inputs["Volume"])
         d = bpy.data.lights.new("sun", "SUN")
         d.energy, d.color, d.angle, d.volume_factor = float(os.environ.get("SUN", 30.0)), (1.0, 0.66, 0.33), 0.06, 2.2
         s = bpy.data.objects.new("sun", d)
         bpy.context.collection.objects.link(s)
         s.rotation_euler = (np.radians(-13), np.radians(7), 0)
         d = bpy.data.lights.new("fill", "AREA")
-        d.energy, d.color, d.size, d.volume_factor, d.use_shadow = float(os.environ.get("FILL", 1300.0)), (0.42, 0.6, 1.0), 14.0, 0.0, True
+        d.energy, d.color, d.size, d.volume_factor, d.use_shadow = float(os.environ.get("FILL", 1700.0)), (0.5, 0.64, 1.0), 14.0, 0.0, True
         f = bpy.data.objects.new("fill", d)
         bpy.context.collection.objects.link(f)
         f.location = (5.0, -11.0, 12.0)
@@ -370,7 +405,7 @@ class Film:
             Rt = G.rotz(world.twist(tier, w))
             s = np.linspace(0, 1, 14)
             path = p + np.outer(s * L, d)
-            V, F, uv = G.ribbon(path @ Rt.T, 0.7 if kind == "water" else 0.45, Rt @ across, 2)
+            V, F, uv = G.ribbon(path @ Rt.T, 0.5 if kind == "water" else 0.4, Rt @ across, 2)
             tone = np.tile(np.sin(np.pi * np.clip(s * 1.02, 0, 1)) ** 0.4 * (1 - 0.7 * s), 3)
             g.add(kind, V, F, flat=False, uv=uv + [p[0] * 3, 0, 0], tone=tone)
         for j, (p, d, across, L, tier) in enumerate(self.ex["banners"]):
@@ -380,7 +415,16 @@ class Film:
             path = p + np.outer(s * L, d) + np.outer(0.16 * s * np.sin(2 * np.pi * 0.3 * t + 3.0 * s + j), nrm)
             V, F, uv = G.ribbon(path @ Rt.T, 1.3, Rt @ across, 3)
             g.add("cloth", V, F, flat=False, uv=uv)
-        for m in G.MATS:
+        top = np.array([2.0, 5.0, 21.0])
+        down = np.array([-0.12, -0.22, -0.97])
+        for k, r in enumerate((5.6, 4.0, 2.4)):
+            path = [top + down * d for d in (0.0, 12.0, 26.0, 44.0)]
+            V, F = G.tube3(path, [r, r * 1.12, r * 1.25, r * 1.4], 28)
+            V, F = V[:-2], F[:-56]
+            ang = np.tile(np.linspace(0, 2 * np.pi, 28, endpoint=False), 4)
+            hgt = np.repeat([0.0, 12.0, 26.0, 44.0], 28)
+            g.add("shaft", V, F, flat=False, uv=np.column_stack([ang * r + k, hgt, 0 * ang]), tone=np.repeat([1.0, 0.85, 0.5, 0.0], 28))
+        for m in G.MATS + ("shaft",):
             if m in g.parts:
                 set_mesh(self.o3[m], *g.merged(m))
             else:
@@ -426,7 +470,7 @@ def main():
     p.add_argument("--frames", default="0")
     p.add_argument("--scale", type=float, default=1.0)
     p.add_argument("--samples", type=int, default=24)
-    p.add_argument("--exposure", type=float, default=0.0)
+    p.add_argument("--exposure", type=float, default=0.3)
     p.add_argument("--cam", default="")
     a = p.parse_args(sys.argv[sys.argv.index("--") + 1:])
     frames = []
