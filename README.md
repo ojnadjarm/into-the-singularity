@@ -290,6 +290,8 @@ its own view (`shader.ts`) feeding the living painting's stroke passes (`render.
 timeline through the Synth (`score.ts`). The twists are the field's own: a stair whose treads have each a span of w,
 a bridge that shears with w, a second lantern on another w whose light is marched through 4D, stairs that climb
 along w and only stand whole when the slice turns.
+No one down (Amendment 1): flights on the four walls and under the landings (`OTHERWISE`, a `Steps` with its own
+`up`), walkers each upright to his own gravity (`frameOf`).
 
 - Live: `dist/trailer/` (Play). Film, headless and offline: `node tools/trailer.mjs film <dir>`, `tape <dir>`,
   `mux <dir> <out.mp4>`; stills: `still <dir> <seconds,...>`.
