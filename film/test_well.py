@@ -85,9 +85,7 @@ class Well(unittest.TestCase):
             hall = [m for m in self.s.meshes(t) if not m.name.startswith("res_") and len(m.F)]
             banks = [SeedBank(m.V, m.F, mats.index(m.material), m.attrs["ident"], well.DIRECTION.get(m.material, "course"),
                               well.RHO0, zlib.crc32(("hall_" + m.material).encode()) + salt, well.OCTAVES) for m in hall]
-            fills = [b.place(m.V, cam, px) for b, m in zip(banks, hall)]
-            fills = [type(f)(*(getattr(f, k)[f.kind == 0] for k in f.__dataclass_fields__)) for f in fills]  # marks: B2
-            return concat(fills + [self.s.residents.seeds(t, cam, px)])
+            return concat([b.place(m.V, cam, px) for b, m in zip(banks, hall)] + [self.s.residents.seeds(t, cam, px)])
 
         def paint(seeds):
             img = DiscMedium().composite(solve(ref, seeds, look, size), ref, look, size).astype(np.float32) / 255
