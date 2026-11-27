@@ -1,7 +1,8 @@
-"""The Well as an atelier Scene (A3: 3D at the walk-in): the hall cut at w = 0, steady lamps, haze, the code figures.
+"""The Well as an atelier Scene4D (B1): the hall and the presence cut by the shot's slice, steady lamps, haze, the code
+figures living in the slice.
 
-Chains, falls and dust wait for B2 (marks); the slide waits for B1 (Scene4D). Idents: one per part the set adds,
-emitters with the engine's emitter rule, the presence with its own rule.
+Chains, falls and dust wait for B2 (marks). Idents: one per part the set adds, emitters with the engine's emitter rule,
+the presence with its own rule.
 """
 import zlib
 
@@ -13,6 +14,7 @@ import shot
 import slicer as S
 import world
 from atelier.anchor import SeedBank, concat
+from atelier.four import Scene4D
 from atelier.scene import RULE_EMITTER, Camera, Light, Mesh, ident_of
 
 RULE_PRESENCE = 2
@@ -65,32 +67,30 @@ def _no_chain(p0, p1, link=0.26):
     return np.zeros((0, 3)), np.zeros((0, 3), np.int64)
 
 
-def hall(w=0.0):
-    """The 4D set cut at w: one Mesh per material, idents from the parts; the presence is one thing."""
+def bodies():
+    """The 4D set, one body per material (the presence is the "flesh" one), with the parts' idents, and the extras."""
     geo, chain = G.Geo, G.link_chain
     G.Geo, G.link_chain, Tagged.count = Tagged, _no_chain, 0
     try:
         B, ex, _ = world.build()
     finally:
         G.Geo, G.link_chain = geo, chain
-    out, sl = [], S.Slice(w)
-    for m in sorted(B):
-        V, F, A = S.cut(B[m], sl)
-        rule = MATERIALS[m].get("rule", 0)
-        index = np.rint(A["ident"][:, 0]).astype(np.int64) if "ident" in A else np.ones(len(V), np.int64)
-        out.append(Mesh("hall_" + m, V.astype(np.float32), F.astype(np.int32), m,
-                        {"tone": A["tone"][:, 0].astype(np.float32), "ident": ident_of(rule, index)}))
-    return out, ex
+    return B, ex
 
 
-class Well:
+def slice_at(t):
+    return S.Slice(shot.w_at(t))
+
+
+class Residents:
+    """What lives in the slice itself (the bearers, flames, banners), and the shot's camera, lights and events."""
     fps, duration = shot.FPS, shot.DUR
     materials = MATERIALS
     world = {"color": (0.05, 0.075, 0.13), "strength": 0.5, "haze": 0.02, "anisotropy": 0.35,
              "haze_color": (0.82, 0.9, 1.0), "air": (0.3, 0.44, 0.66), "air_strength": 0.0012}
 
-    def __init__(self):
-        self.static, self.ex = hall(0.0)
+    def __init__(self, ex):
+        self.ex = ex
 
     def residents(self, t):
         """The bearer, the far walkers, the lamps' flames (steady) and the banners, at t (kept for the last t asked)."""
@@ -135,7 +135,7 @@ class Well:
         return out, lights
 
     def meshes(self, t):
-        return self.static + self.residents(t)[0]
+        return self.residents(t)[0]
 
     def lights(self, t):
         sun = Light("sun", rot=(np.radians(-13), np.radians(7), 0.0), color=(1.0, 0.66, 0.33), watts=30.0, radius=0.06,
@@ -151,7 +151,7 @@ class Well:
         return Camera.aim(pos, aim, roll, lens, SIZE)
 
     def seeds(self, t, cam, px_per_stroke):
-        """Seeds of every mesh at t: the hall's banks on its fixed cut, the residents' on their moving vertices."""
+        """Seeds of the residents at t, on their moving vertices."""
         if not hasattr(self, "_banks"):
             mats = sorted(MATERIALS)
             self._banks = {m.name: SeedBank(m.V, m.F, mats.index(m.material), m.attrs["ident"],
@@ -161,6 +161,15 @@ class Well:
 
     def events(self):
         return shot.events()
+
+
+class Well(Scene4D):
+    """The hall and the presence as 4D bodies cut by the shot's slice, the residents in the slice."""
+    rho0, octaves, direction = RHO0, OCTAVES, DIRECTION
+
+    def __init__(self):
+        B, ex = bodies()
+        super().__init__(B, slice_at, Residents(ex))
 
 
 def scene():
