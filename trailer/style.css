@@ -1,0 +1,21 @@
+@font-face { font-family: Fell; src: url(fonts/fell.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: Fell; font-style: italic; src: url(fonts/fell-italic.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: "Fell SC"; src: url(fonts/fell-sc.woff2) format("woff2"); font-display: block; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #000; overflow: hidden; }
+body { display: grid; place-items: center; color: #d9dccb; font-family: Fell, Georgia, serif; }
+/* the picture: 16 by 9, as large as the window holds */
+main { position: relative; width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); font-size: min(1vw, 1.7778vh); }
+canvas, #card { position: absolute; inset: 0; width: 100%; height: 100%; }
+canvas { display: block; }
+#card { display: grid; place-content: center; justify-items: center; gap: 1.6em; text-align: center; opacity: 0; padding: 0 8%; }
+#card p { font-size: 2.3em; font-style: italic; letter-spacing: 0.03em; color: #aeb9b6; }
+#card h1 { font: normal 9em "Fell SC", Fell, Georgia, serif; letter-spacing: 0.24em; margin-right: -0.24em; color: #e6e2c8; }
+#card.title p { font-size: 2.1em; color: #c98a45; }
+#card.credits { gap: 2.2em; }
+#card.credits p { font-style: normal; font-size: 2.1em; letter-spacing: 0.06em; color: #c9cdbd; }
+#play { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 2.4em "Fell SC", Fell, Georgia, serif; letter-spacing: 0.2em; padding: 0.5em 1.4em; color: #e6e2c8; background: rgb(5 9 15 / 0.6); border: 1px solid rgb(230 226 200 / 0.5); cursor: pointer; }
+#play:focus-visible { outline: 2px solid #c98a45; outline-offset: 3px; }
+.playing #play { display: none; }
+.playing { cursor: none; }

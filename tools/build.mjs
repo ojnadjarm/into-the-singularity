@@ -26,6 +26,13 @@ mkdirSync(`${OUT}/paint`, { recursive: true });
 cpSync(`${OUT}/play`, `${OUT}/paint`, { recursive: true });
 writeFileSync(`${OUT}/paint/index.html`, readFileSync('lost/index.html', 'utf8').replace('<html lang="en">', '<html lang="en" data-world="paint">'));
 
+// the trailer (T2010): dist/trailer/, the timeline's own page
+mkdirSync(`${OUT}/trailer`, { recursive: true });
+await build({ entryPoints: ['src/lost/trailer/main.ts'], bundle: true, minify: true, format: 'esm', outfile: `${OUT}/trailer/app.js` });
+cpSync(`${OUT}/worklet.js`, `${OUT}/trailer/worklet.js`);
+for (const f of ['index.html', 'style.css']) cpSync(`trailer/${f}`, `${OUT}/trailer/${f}`);
+cpSync('lost/fonts', `${OUT}/trailer/fonts`, { recursive: true });
+
 // the mechanic demos' menu (T1826): <OUT>/play/demos.html, from the registry, in the pilot's palette and type
 const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const items = DEMOS.filter((d) => !d.hidden).map((d) => `  <li id="${d.id}">
