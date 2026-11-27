@@ -9,7 +9,7 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const q = new URLSearchParams(location.search);
 const manual = q.has('manual'), film = q.has('film');
 const num = (k: string, d: number): number => (q.has(k) ? Number(q.get(k)) : d);
-const renderer = new TrailerRenderer($<HTMLCanvasElement>('view'), film ? FILM : LIVE, num('ss', film ? 2 : 1), num('scale', film ? 1 : 0.6));
+const renderer = new TrailerRenderer($<HTMLCanvasElement>('view'), film ? FILM : LIVE, num('ss', film ? 1.5 : 1), num('scale', film ? 1 : 0.6));
 const sound = new Sound<State>($('mute'), $('volume'), manual, new TrailerScore());
 renderer.plain = q.has('plain');
 const card = $('card');

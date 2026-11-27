@@ -21,6 +21,8 @@ export interface Steps {
   o: V4;
   /** Axis it climbs along (0 x, 2 z, 3 w) and which way; its across and hidden axes. */
   al: number; sign: number; ac: number; hid: number;
+  /** Its own up: an axis and a sign (default y, +1); a flight on a wall or under a floor has another. */
+  up?: number; us?: number;
   n: number; run: number; rise: number; width: number; th: number;
   w0: number; dw: number; hw: number; dhw?: number; taper?: number;
   shear?: [number, number];
@@ -55,6 +57,31 @@ export const STATIC: Group[] = [
   { slabs: [slab(1, 3.6, 10.5, 11, -1.2, 1.4), slab(1.8, 2.8, 0, 10.5, -0.4, 0.6)], flights: [flight([3.6, 11, 0.1], 'x+', 4, 1.3, 0.85, 0.5), flight([2.3, 6.5, -6.2], 'z+', 9, 1.3, 0.55)] },
 ];
 
+/** Flights whose down is not the shaft's (Amendment 1): on the walls, their treads standing out into the void; under floors, hanging; some on a span of w only. */
+const SIDE = { hid: 3, run: 0.45, rise: 0.3, width: 1.5, th: 0.4, w0: 0, dw: 0, hw: 50 };
+export const OTHERWISE: Steps[] = [
+  // down is east: along the east wall, and one that climbs the shaft
+  { ...SIDE, o: [7, 35, -4.5, 0], up: 0, us: -1, al: 2, sign: 1, ac: 1, n: 16 },
+  { ...SIDE, o: [7, 12.5, -2, 0], up: 0, us: -1, al: 1, sign: 1, ac: 2, n: 14 },
+  // down is west
+  { ...SIDE, o: [-7, 36, 4.5, 0], up: 0, us: 1, al: 2, sign: -1, ac: 1, n: 16 },
+  { ...SIDE, o: [-7, 12, -3, 0], up: 0, us: 1, al: 2, sign: 1, ac: 1, n: 14, w0: -2.6, hw: 2.2, taper: 2.33 },
+  // down is north; down is south, climbing the shaft
+  { ...SIDE, o: [4.5, 9.5, 7, 0], up: 2, us: -1, al: 0, sign: -1, ac: 1, n: 14 },
+  { ...SIDE, o: [-4, 37, 7, 0], up: 2, us: -1, al: 0, sign: 1, ac: 1, n: 14, w0: 3.2, hw: 2.6, taper: 2.33 },
+  { ...SIDE, o: [-5.5, 29.5, 7, 0], up: 2, us: -1, al: 0, sign: 1, ac: 1, n: 14 },
+  { ...SIDE, o: [3, 32, -7, 0], up: 2, us: 1, al: 1, sign: 1, ac: 0, n: 14 },
+  // down is up: under the high landing, under the middle landing
+  { ...SIDE, o: [2.2, 30.5, 2.3, 0], up: 1, us: -1, al: 0, sign: -1, ac: 2, n: 14 },
+  { ...SIDE, o: [-2.4, 21.4, -1.1, 0], up: 1, us: -1, al: 0, sign: 1, ac: 2, n: 16 },
+];
+/** Where a walker stands k treads along a flight (k may lie between two). */
+export const tread = (s: Steps, k: number): [number, number, number] => {
+  const p = [s.o[0], s.o[1], s.o[2]] as [number, number, number], up = s.up ?? 1;
+  p[s.al] += s.sign * s.run * (k + 0.5); p[up] += (s.us ?? 1) * s.rise * (Math.round(k) + 1);
+  return p;
+};
+
 /** The stair that grows (shot 2) and ends (shot 4): from the middle landing up to the balcony; its lower half goes first, its upper half from the top down. */
 const GROW = { o: [-2.4, 22, -1.1, 0] as V4, al: 0, sign: 1, ac: 2, hid: 3, run: 0.5, rise: 0.4, width: 1.4, th: 0.3, taper: 2.33 };
 export const TWIST: Steps[] = [
@@ -66,6 +93,7 @@ export const TWIST: Steps[] = [
   // stairs that climb along w: in his slice one slab at a time, whole only when the slice turns (shot 6)
   { o: [2.6, 13, 3.6, -7.5], al: 3, sign: 1, ac: 2, hid: 0, n: 16, run: 0.9, rise: 0.55, width: 1.4, th: 0.4, w0: 0.5, dw: 0, hw: 2.4 },
   { o: [-1.6, 34, -4.6, 7.5], al: 3, sign: -1, ac: 2, hid: 0, n: 16, run: 0.9, rise: 0.5, width: 1.4, th: 0.4, w0: 0.5, dw: 0, hw: 2.4 },
+  ...OTHERWISE,
 ];
 
 const box4 = (q: number[], c: number[], h: number[]): number => {
@@ -86,7 +114,8 @@ export const whole = (s: Steps, i: number, h: number): number => {
 export function sdSteps(s: Steps, p: V4): number {
   const sh = s.shear ?? [0, 0], k = Math.hypot(1, sh[0], sh[1]);
   const pp = [p[0] - sh[0] * p[3], p[1], p[2] - sh[1] * p[3], p[3]];
-  const q = [s.sign * (pp[s.al] - s.o[s.al]), pp[1] - s.o[1], pp[s.ac] - s.o[s.ac], pp[s.hid]];
+  const up = s.up ?? 1;
+  const q = [s.sign * (pp[s.al] - s.o[s.al]), (s.us ?? 1) * (pp[up] - s.o[up]), pp[s.ac] - s.o[s.ac], pp[s.hid]];
   const { n, run, rise, th, width } = s, hy = (th + rise) / 2, tp = s.taper ?? 0;
   const i = Math.max(1, Math.min(Math.max(n - 2, 1), Math.floor(q[0] / run)));
   let d = Infinity;
@@ -133,8 +162,8 @@ const g = (x: number): string => (Number.isInteger(x) ? `${x}.` : String(x));
 const AX = 'xyzw';
 const stepsSrc = (s: Steps): string => {
   const sh = s.shear, pp = sh ? `(p - vec4(${g(sh[0])}, 0., ${g(sh[1])}, 0.) * p.w)` : 'p';
-  const o = `vec4(${[s.o[s.al], s.o[1], s.o[s.ac], 0].map(g).join(', ')})`;
-  const call = `wSteps((q = ${pp}, vec4(${s.sign < 0 ? '-' : ''}q.${AX[s.al]}, q.y, q.${AX[s.ac]}, q.${AX[s.hid]}) - ${s.sign < 0 ? `vec4(${g(-s.o[s.al])}, ${g(s.o[1])}, ${g(s.o[s.ac])}, 0.)` : o}), ${[s.n, s.run, s.rise, s.width, s.th, s.w0, s.dw, s.hw, s.dhw ?? 0, s.taper ?? 0].map(g).join(', ')})`;
+  const up = s.up ?? 1, us = s.us ?? 1;
+  const call = `wSteps((q = ${pp}, vec4(${s.sign < 0 ? '-' : ''}q.${AX[s.al]}, ${us < 0 ? '-' : ''}q.${AX[up]}, q.${AX[s.ac]}, q.${AX[s.hid]}) - vec4(${[s.sign * s.o[s.al], us * s.o[up], s.o[s.ac], 0].map(g).join(', ')})), ${[s.n, s.run, s.rise, s.width, s.th, s.w0, s.dw, s.hw, s.dhw ?? 0, s.taper ?? 0].map(g).join(', ')})`;
   return sh ? `${call} * ${g(1 / Math.hypot(1, sh[0], sh[1]))}` : call;
 };
 const wallSrc = ([ax, sg]: [number, number], s: number): string => {

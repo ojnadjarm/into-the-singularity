@@ -9,11 +9,11 @@ export const FILM: Quality = { steps: 220, shade: 32 }, LIVE: Quality = { steps:
 
 /** A bearer is whole on his own w and a point this far from it. */
 export const FIG_W = 1.1;
-export const FIGS = 2;
+export const FIGS = 6;
 /** Surfaces for the stroke pass: the sky, an underside, a face across w, the bearers, tops by height from TOPS, walls by heading from WALLS, the stairs' own from STAIR. */
 export const SKY = 1, UNDER = 6, ACROSS = 7, FIG = 8, TOPS = 16, WALLS = 32, STAIR = 40;
 
-export const VIEW_UNIFORMS = ['uRes', 'uZoom', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uPosL', 'uAL', 'uFig', 'uFigP', 'uLamp', 'uLampK', 'uRing', 'uLag'];
+export const VIEW_UNIFORMS = ['uRes', 'uZoom', 'uPos', 'uR', 'uU', 'uF', 'uA', 'uPosL', 'uAL', 'uFig', 'uFigP', 'uLamp', 'uLampK', 'uRing', 'uLag', 'uFigM'];
 
 export const view = (q: Quality): string => `#version 300 es
 precision highp float;
@@ -23,6 +23,8 @@ uniform vec4 uPos, uR, uU, uF, uA, uPosL, uAL;
 // the bearers: feet in 4D; heading, gait, 1 when there
 uniform vec4 uFig[${FIGS}];
 uniform vec3 uFigP[${FIGS}];
+// each bearer's own across, up and along
+uniform mat3 uFigM[${FIGS}];
 uniform vec4 uLamp[${FIGS}];
 uniform float uLampK[${FIGS}];
 // the lantern the stroke pass rings
@@ -51,6 +53,7 @@ ${WELL_GLSL}
 float gLan;
 float figure(vec4 p, int i, bool lan){
   vec4 d = p - uFig[i];
+  d.xyz = uFigM[i] * d.xyz;
   float s = 1. - abs(d.w) / ${g(FIG_W)};
   gLan = 1e5;
   if (uFigP[i].z < .5 || s < .03) return length(vec3(max(length(d.xz) - .5, 0.), max(abs(d.y - .9) - 1., 0.), max(abs(d.w) - ${g(FIG_W)}, 0.))) + .03;
@@ -142,10 +145,10 @@ void main(){
     vec3 lamp = vec3(0.);
     for (int k = 0; k < ${FIGS}; k++) {
       vec4 l = uLamp[k] - p;
-      float d2 = dot(l, l), ld = sqrt(d2), lit = max(dot(n, l) / ld, 0.) * uLampK[k] * uFigP[k].z / (1. + .3 * d2 + .02 * d2 * d2);
+      float d2 = dot(l, l), ld = sqrt(d2), lit = max(dot(n, l) / ld, 0.) * uLampK[k] * uFigP[k].z / (1. + (k < 2 ? .3 : 1.2) * d2 + .02 * d2 * d2);
       if (what == 9.) lit = 0.;
       float tl = .06, sh = 1.;
-      for (int i = 0; i < ${Math.round(q.shade * 0.6)} && lit > .002 && tl < ld - .12; i++) {
+      for (int i = 0; i < ${Math.round(q.shade * 0.6)} && k < 2 && lit > .002 && tl < ld - .12; i++) {
         float e = map(p + n * .02 + l / ld * tl, false);
         sh = min(sh, 9. * e / tl);
         if (sh < .01) break;
@@ -175,8 +178,8 @@ void main(){
     col = mix(col, FOG * (.35 + .65 * sky(.5 * (p.y + ro.y))), fog);
     // its stroke: where on its 4D surface, which surface
     vec3 pp = p.xyz;
-    if (what >= 3. && what < 9.) { pp -= uFig[int(what) - 3].xyz; an = vec4(vec2(atan(pp.z, pp.x) * .3, pp.y) * 9., ${g(FIG)} + what - 3., 1.); }
-    else if (what == 9.) an = vec4(pp.xy * 9., ${g(FIG + 2)}, 1.);
+    if (what >= 3. && what < 9.) { pp = uFigM[int(what) - 3] * (pp - uFig[int(what) - 3].xyz); an = vec4(vec2(atan(pp.z, pp.x) * .3, pp.y) * 9., ${g(FIG)}, 1.); }
+    else if (what == 9.) an = vec4(pp.xy * 9., ${g(FIG + 1)}, 1.);
     else if (l3 < .05) an = vec4((p.x + p.z) * 2., p.y * 2.8, ${g(ACROSS)}, 1.);
     else if (ny > .6) an = vec4(rot2(p.xz, what == 0. ? .5 : .12) * (what == 0. ? 2.6 : 4.), ${g(TOPS)} + mod(floor(p.y * 5. + .5), 16.), 1.);
     else if (ny < -.6) an = vec4(p.zx * 3., ${g(UNDER)}, 1.);
@@ -192,7 +195,7 @@ void main(){
   float gl = 0., ring = 0.;
   for (int k = 0; k < ${FIGS}; k++) {
     float on = uLampK[k] * uFigP[k].z;
-    gl += on * halo(ro, rd, t, uLamp[k], 5.);
+    gl += (k < 2 ? 1. : .35) * on * halo(ro, rd, t, uLamp[k], 5.);
     if (k == uRing) ring = on * 5. * halo(ro, rd, t, uLamp[k], 300.);
   }
   col += WARM * .16 * gl;

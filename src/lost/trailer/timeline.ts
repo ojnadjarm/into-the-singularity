@@ -1,7 +1,7 @@
 /** The trailer's timeline (T2010): every frame a pure function of its time; no input, no clock, no state. */
 import { type V4, sub, norm, rotatePlane, orthonormalize } from '../../math4.ts';
 import { SETTLE } from '../paint.ts';
-import { TWIST, whole } from './well.ts';
+import { TWIST, OTHERWISE, whole, tread, type Steps } from './well.ts';
 
 export const FPS = 30;
 export const TITLE = 'The Well', TAGLINE = 'There is another way down.';
@@ -11,7 +11,7 @@ type V3 = [number, number, number];
 /** A camera: where it stands, what it looks at, the way up on the picture, its lens (1.3 the engine's). */
 interface Cam { eye: V3; at: V3; up: V3; zoom: number }
 /** A bearer of a lantern: feet, w, heading, how far he has walked (his gait). */
-interface Fig { feet: V3; w: number; face: number; gait: number }
+interface Fig { feet: V3; w: number; face: number; gait: number; up?: [number, number]; all?: boolean; k?: number }
 /** A shot: its seconds, fades in and out, and at u seconds into it the camera, his w, the slice's turn of x into w, the bearers. */
 export interface Shot {
   id: string; t0: number; t1: number; in: number; out: number;
@@ -38,6 +38,16 @@ const still = (x: number, z: number, face: number): Fig => ({ feet: [x, 22, z], 
 /** The other one: on the north-east landing, on a w of his own. */
 export const OTHER: Fig = { feet: [5.5, 16.5, 5.4], w: -3, face: -2.3, gait: 0 };
 
+/** A bearer's own frame for an up (axis, sign): rows across, up, along. */
+export const frameOf = ([a, s]: [number, number] = [1, 1]): V3[] => (a === 0 ? [[0, 1, 0], [s, 0, 0], [0, 0, 1]] : a === 2 ? [[1, 0, 0], [0, 0, s], [0, 1, 0]] : [[1, 0, 0], [0, s, 0], [0, 0, 1]]);
+/** One who walks flight s by its own down, k treads along, on every w, his lantern lower. */
+const walker = (s: Steps, k: number, dir: number): Fig => {
+  const up: [number, number] = [s.up ?? 1, s.us ?? 1], m = frameOf(up), d = dir * s.sign;
+  return { feet: tread(s, k), w: 0, face: Math.atan2(m[2][s.al] * d, m[0][s.al] * d), gait: k * 2, up, all: true, k: 0.6 };
+};
+/** The others, each upright to his own gravity. */
+const others = (u: number): Fig[] => [walker(OTHERWISE[0], 3 + 0.5 * u, 1), walker(OTHERWISE[8], 10 - 0.45 * u, -1), walker(OTHERWISE[7], 3 + 0.4 * u, 1), walker(OTHERWISE[4], 9 - 0.4 * u, -1)];
+
 export const SHOTS: Shot[] = [
   { id: 'vertigo', t0: 0, t1: 13, in: 3, out: 0.6,
     cam: (u) => ({ eye: [3.4, mix(43.5, 40.5, ease(0, 14, u)), 3.6], at: [-2.6, 18, -1.2], up: [Math.sin(0.5 - 0.25 * ease(0, 13, u)), 1, Math.cos(0.5 - 0.25 * ease(0, 13, u))], zoom: 1.15 }),
@@ -57,7 +67,7 @@ export const SHOTS: Shot[] = [
     figs: (u) => { const k = mix(4, 9, ease(0, 6.4, u)); return [{ feet: onStair(k), w: 0, face: 0, gait: k * 2 }, OTHER]; } },
   { id: 'card2', t0: 48, t1: 51, in: 0.7, out: 0.7, card: ['You are only ever in a slice of it.'] },
   { id: 'other', t0: 51, t1: 62, in: 0.8, out: 0.5,
-    cam: (u) => ({ eye: mix3([0.6, 18.6, 1.2], [1.3, 18.3, 1.8], ease(0, 11, u)), at: [5.3, 17.5, 5.3], up: [0, 1, 0], zoom: 1.5 }),
+    cam: (u) => ({ eye: mix3([0.6, 18.6, 1.2], [1.3, 18.3, 1.8], ease(0, 11, u)), at: [5.3, 17.5, 5.3], up: [0.42, 1, -0.1], zoom: 1.5 }),
     w: (u) => -3 * ease(1.2, 9, u),
     figs: () => [still(-3.6, -1.1, 0.9), OTHER] },
   { id: 'turn', t0: 62, t1: 73, in: 0.6, out: 0.08,
@@ -80,8 +90,8 @@ export interface State {
   /** The slice SETTLE ago (a point of it, its hidden axis), and how far it has moved since. */
   posL: V4; aL: V4; lag: number;
   turn: number;
-  /** The bearers' feet, heading and gait; their lanterns and how bright. */
-  figs: V4[]; face: number[]; gait: number[];
+  /** The bearers' feet, heading and gait, their own frames (rows, 9 numbers); their lanterns and how bright. */
+  figs: V4[]; face: number[]; gait: number[]; fm: number[][];
   lamps: V4[]; lampK: number[];
   /** 1 black. */
   fade: number;
@@ -100,7 +110,10 @@ function slice(s: Shot, u: number): { pos: V4; r: V4; up: V4; f: V4; a: V4; zoom
 }
 
 /** A lantern's flame beside its bearer, and how bright it burns at t (a slow flutter). */
-const lantern = (g: Fig, w: number): V4 => [g.feet[0] - 0.3 * Math.sin(g.face) + 0.22 * Math.cos(g.face), g.feet[1] + 1.02, g.feet[2] + 0.3 * Math.cos(g.face) + 0.22 * Math.sin(g.face), w];
+const lantern = (g: Fig, w: number): V4 => {
+  const m = frameOf(g.up), l = [-0.3 * Math.sin(g.face) + 0.22 * Math.cos(g.face), 1.02, 0.3 * Math.cos(g.face) + 0.22 * Math.sin(g.face)];
+  return [0, 1, 2].map((i) => g.feet[i] + m[0][i] * l[0] + m[1][i] * l[1] + m[2][i] * l[2]).concat(w) as V4;
+};
 const flutter = (t: number, k: number): number => 1 + 0.05 * Math.sin(t * 7.3 + k) + 0.04 * Math.sin(t * 12.7 + 2 * k) + 0.03 * Math.sin(t * 23.1 + 3 * k);
 
 export const shotAt = (t: number): number => Math.max(0, SHOTS.findIndex((s) => t < s.t1));
@@ -111,15 +124,16 @@ export function at(t: number): State {
   const fade = 1 - Math.min(ease(0, s.in, u), 1 - ease(s.t1 - s.t0 - s.out, s.t1 - s.t0, u));
   if (!s.cam) {
     return { t, shot: i, pos: [0, 40, 0, 0], r: X, u: [0, 0, 1, 0], f: [0, -1, 0, 0], a: W, zoom: 1.3, posL: [0, 40, 0, 0], aL: W, lag: 0, turn: 0,
-      figs: [], face: [], gait: [], lamps: [], lampK: [], fade, card: s.card ?? [] };
+      figs: [], face: [], gait: [], fm: [], lamps: [], lampK: [], fade, card: s.card ?? [] };
   }
-  const now = slice(s, u), was = slice(s, Math.max(u - SETTLE, 0)), fs = s.figs?.(u) ?? [];
-  const ws = fs.map((g, k) => (k ? g.w : now.pos[3]));
+  const now = slice(s, u), was = slice(s, Math.max(u - SETTLE, 0)), fs = [...(s.figs?.(u) ?? []), ...others(u)];
+  const ws = fs.map((g, k) => (k && !g.all ? g.w : now.pos[3]));
   return {
     t, shot: i, pos: now.pos, r: now.r, u: now.up, f: now.f, a: now.a, zoom: now.zoom, turn: now.turn,
     posL: was.pos, aL: was.a, lag: Math.abs(now.pos[3] - was.pos[3]) + 5 * Math.abs(now.turn - was.turn),
     figs: fs.map((g, k) => [...g.feet, ws[k]] as V4), face: fs.map((g) => g.face), gait: fs.map((g) => g.gait),
-    lamps: fs.map((g, k) => lantern(g, ws[k])), lampK: fs.map((_, k) => flutter(t, k * 1.7)),
+    fm: fs.map((g) => frameOf(g.up).flat()),
+    lamps: fs.map((g, k) => lantern(g, ws[k])), lampK: fs.map((g, k) => (g.k ?? 1) * flutter(t, k * 1.7)),
     fade, card: [],
   };
 }

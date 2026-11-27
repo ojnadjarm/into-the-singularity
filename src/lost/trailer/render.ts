@@ -121,6 +121,8 @@ export class TrailerRenderer {
       // the lantern nearest his eye in 4D is the one the strokes ring
       const ring = st.lamps.map((l, i) => [len(sub(l, st.pos)), i]).sort((a, b) => a[0] - b[0])[0][1];
       gl.uniform1i(loc.uRing, ring);
+      // rows in, columns out
+      gl.uniformMatrix3fv(loc.uFigM, true, pad(st.fm.slice(0, n).flat(), 9));
       gl.uniform1f(loc.uLag, st.lag);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       [...this.gtex, this.none, ...this.ttex, this.stex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });

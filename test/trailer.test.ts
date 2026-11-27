@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { dot } from '../src/math4.ts';
 import { P, NP, Synth } from '../src/synth.ts';
-import { TWIST, STATIC, whole, well, sdSteps } from '../src/lost/trailer/well.ts';
+import { TWIST, STATIC, OTHERWISE, whole, well, sdSteps } from '../src/lost/trailer/well.ts';
 import { sdGroups } from '../src/lost/stair.ts';
-import { SHOTS, CREDITS, TITLE, DURATION, FRAMES, FPS, CUES, at, frame, onStair } from '../src/lost/trailer/timeline.ts';
+import { SHOTS, CREDITS, TITLE, DURATION, FRAMES, FPS, CUES, at, frame, onStair, frameOf } from '../src/lost/trailer/timeline.ts';
 import { score, ROOT, CHORD, EVENTS } from '../src/lost/trailer/score.ts';
 import { view, POST, FILM } from '../src/lost/trailer/shader.ts';
 
@@ -107,4 +107,24 @@ test('trailer: the entry builds, its shaders are whole', async () => {
     assert.equal(src.split('{').length, src.split('}').length);
     assert.ok(!src.includes('undefined') && !src.includes('NaN'));
   }
+});
+
+test('trailer: no one down: flights by five gravities, each walker upright on stone by his own', () => {
+  const ups = new Set(OTHERWISE.map((s) => `${s.up ?? 1}${s.us ?? 1}`));
+  assert.ok(ups.size >= 5, [...ups].join(' '));
+  assert.ok(OTHERWISE.some((s) => s.hw < 50));
+  for (const t of [5, 20, 30, 45, 55, 70]) {
+    const st = at(t), seen = new Set<string>();
+    assert.ok(st.figs.length >= 5);
+    st.figs.forEach((f, i) => {
+      const up = st.fm[i].slice(3, 6);
+      seen.add(up.join());
+      if (i === 1) return;
+      const p = (h: number): [number, number, number, number] => [f[0] + up[0] * h, f[1] + up[1] * h, f[2] + up[2] * h, f[3]];
+      assert.ok(well(p(-0.1)) < 0.05, `walker ${i} on nothing at ${t}: ${well(p(-0.1))}`);
+      assert.ok(well(p(0.9)) > 0.1, `walker ${i} in stone at ${t}`);
+    });
+    assert.ok(seen.size >= 4);
+  }
+  assert.deepEqual(frameOf([1, 1]), [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
 });
