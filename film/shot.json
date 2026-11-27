@@ -1,0 +1,9 @@
+{
+ "name": "the-well",
+ "scene": "well",
+ "fps": 24,
+ "size": [1920, 1080],
+ "target": "~/agent-work/evidence/T2010/target-B2.png",
+ "work": "~/agent-work/motion/the-well",
+ "ref": {"samples": 24, "scale": 1.0, "vol_samples": 64}
+}
