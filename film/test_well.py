@@ -46,6 +46,16 @@ class Well(unittest.TestCase):
         iron = sum(len(m.F) for m in self.s.meshes(1.0) if m.material == "iron")
         self.assertLess(iron, 20000)  # T2015's iron with its chains: 119628 triangles
 
+    def test_seeds(self):
+        """Seeds for the view: unique ids; the hall's keep their places from frame to frame."""
+        a, b = (self.s.seeds(t, self.s.camera(t), 12.0) for t in (1.0, 1.0 + 1 / 24))
+        self.assertGreater(len(a.id), 1000)
+        self.assertEqual(len(np.unique(a.id)), len(a.id))
+        common, ia, ib = np.intersect1d(a.id, b.id, return_indices=True)
+        hall = (a.ident[ia] & 0xFFFFF) < well.RES_BASE
+        self.assertGreater(hall.sum(), 0.5 * len(a.id))
+        np.testing.assert_array_equal(a.P[ia][hall], b.P[ib][hall])
+
     def test_lights_steady(self):
         a, b = self.s.lights(1.0), self.s.lights(1.3)
         self.assertEqual([l.watts for l in a], [l.watts for l in b])

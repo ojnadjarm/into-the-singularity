@@ -3,6 +3,8 @@
 Chains, falls and dust wait for B2 (marks); the slide waits for B1 (Scene4D). Idents: one per part the set adds,
 emitters with the engine's emitter rule, the presence with its own rule.
 """
+import zlib
+
 import numpy as np
 
 import figure
@@ -10,6 +12,7 @@ import geo as G
 import shot
 import slicer as S
 import world
+from atelier.anchor import SeedBank, concat
 from atelier.scene import RULE_EMITTER, Camera, Light, Mesh, ident_of
 
 RULE_PRESENCE = 2
@@ -17,6 +20,8 @@ SIZE = (1920, 1080)
 WARM = (1.0, 0.56, 0.2)
 LAMP = 3.0
 RES_BASE = 1 << 19  # residents' idents start here; the hall's are below
+RHO0, OCTAVES = 0.25, 9  # seeds a m2 in the coarsest octave; octaves (density x4 each)
+DIRECTION = {"cloth": "down", "flesh": "down"}  # stroke direction rule per material; the rest "course"
 
 MATERIALS = {  # T2015's colours, flattened: the mean of its textures
     "stone": {"color": (0.103, 0.112, 0.131)},
@@ -146,7 +151,13 @@ class Well:
         return Camera.aim(pos, aim, roll, lens, SIZE)
 
     def seeds(self, t, cam, px_per_stroke):
-        raise NotImplementedError("seeds come with A4")
+        """Seeds of every mesh at t: the hall's banks on its fixed cut, the residents' on their moving vertices."""
+        if not hasattr(self, "_banks"):
+            mats = sorted(MATERIALS)
+            self._banks = {m.name: SeedBank(m.V, m.F, mats.index(m.material), m.attrs["ident"],
+                                            DIRECTION.get(m.material, "course"), RHO0, zlib.crc32(m.name.encode()), OCTAVES)
+                           for m in self.meshes(0.0) if len(m.F)}
+        return concat([self._banks[m.name].place(m.V, cam, px_per_stroke) for m in self.meshes(t) if m.name in self._banks])
 
     def events(self):
         return shot.events()
