@@ -2,27 +2,27 @@
  "name": "hall-air",
  "version": 2,
  "medium": "oil",
- "px_per_stroke": 4.0,
+ "px_per_stroke": 4.5,
  "max_px": 160.0,
  "size": 1.15,
  "aspect": 2.0,
  "colour_levels": 0,
  "edge_spill_px": 3,
  "block": 1.8,
- "hug": 0.3,
+ "hug": 0.4,
  "face": [
   0.5,
   0.8
  ],
  "overhang_px": 1,
- "hard": 1.6,
+ "hard": 2.2,
  "form": {
   "light": [
    0.3,
-   -0.05,
-   1.0
+   -0.4,
+   0.87
   ],
-  "gain": 0.2
+  "gain": 0.5
  },
  "mark": {
   "width": 2.6,
@@ -54,12 +54,12 @@
   "local": 0.0,
   "local_sigma": 24.0,
   "pool": [
+   6.0,
    12.0,
-   10.0,
-   24.0
+   14.0
   ]
  },
- "broken": 0.6,
+ "broken": 1.2,
  "tints": 0.55,
  "shadow_tint": [
   0.3,
@@ -73,17 +73,18 @@
  ],
  "brush": {
   "seed": 7,
-  "hs": 0.7,
+  "hs": 0.9,
   "level": 0.8,
-  "thick_px": 10.0
+  "thick_px": 14.0,
+  "light": 0.6
  },
  "canvas": {
   "seed": 3,
   "period": 4.6,
   "ground": [
-   0.1,
-   0.1,
-   0.115
+   0.17,
+   0.135,
+   0.1
   ],
   "light": [
    -0.55,
@@ -104,5 +105,6 @@
   "preset": "av1-10",
   "crf": 16,
   "grain": 0
- }
+ },
+ "face_min_px": 2.0
 }

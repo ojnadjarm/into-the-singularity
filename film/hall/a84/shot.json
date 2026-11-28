@@ -3,6 +3,6 @@
  "scene": "scene",
  "fps": 24,
  "size": [1920, 1080],
- "work": "~/agent-work/motion/T2055/a84",
+ "work": "~/agent-work/motion/T2056/a84",
  "ref": {"samples": 24, "scale": 1.0, "vol_samples": 64}
 }

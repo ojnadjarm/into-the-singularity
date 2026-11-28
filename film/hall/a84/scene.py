@@ -13,6 +13,9 @@ import stage  # noqa: E402  (first: it puts the film on the path)
 import geo as G  # noqa: E402
 import a as A  # noqa: E402
 import life as L  # noqa: E402
+import roots  # noqa: E402
+import world  # noqa: E402
+from kit import H, W, ashlar, at  # noqa: E402
 import shot  # noqa: E402
 import well  # noqa: E402
 from atelier.scene import Light  # noqa: E402
@@ -20,19 +23,25 @@ from atelier.scene import Light  # noqa: E402
 E = lambda k, v: float(os.environ.get(k, v))  # noqa: E731  (look-dev knobs)
 BEAM = np.array([E("BX", -0.25), E("BY", 0.15), -1.0])  # the way the breach's light travels
 BREACH, BEAM_UP = np.array([2.0, 5.0, 21.0]), E("BEAM_UP", 80.0)  # the ceiling's hole; how far above it the light is
-BEAM_COL, BEAM_W, BEAM_AIR = (1.0, 0.64, 0.3), E("BEAM", 1.5e6), E("BEAM_AIR", 20.0)
+BEAM_COL, BEAM_W, BEAM_AIR = (1.0, 0.64, 0.3), E("BEAM", 3e6), E("BEAM_AIR", 10.0)
 COOL = (0.34, 0.5, 1.0)
 LAMP_AIR = E("LAMP_AIR", 0.25)
 LAMP_W, LAMP_REACH, LAMP_OUT = E("LAMP", 4.0), 45.0, 0.3  # lamp gain over its listed watts; lamps past this from the camera cast no shadow
-MARK_NEAR, MARK_FAR, MARK_FLOOR = 6.0, 14.0, 0.0  # m: a drawn line fades between these distances, down to the floor
+MARK_NEAR, MARK_FAR, MARK_FLOOR = 6.0, 16.0, 0.18  # m: a drawn line fades between these distances, down to the floor
 TRUNKS = tuple((3.6, -3.0, r) if (x, y) == (0.5, -1.5) else (x, y, r) for x, y, r in A.TRUNKS)  # the near one off the middle
 SMALL_REACH, MIN_LEN_PX = 8.0, 60.0  # small parts are drawn only this near; an edge shorter than this on the picture is not drawn
 
 
-A_LIFE, L_ROOT = A.life, L.root
+A_LIFE, L_ROOT = A.life, roots.root
+CAM = shot.camera(3.5)[0]
+HAIR_REACH = 17.0  # hair roots are grown only this near the camera
+roots.near = lambda p: np.linalg.norm(np.asarray(p) - CAM) < HAIR_REACH  # noqa: E731
+FLOOR = np.array([[1.0, 0, 0], [0, 0, 1.0], [0, -1.0, 0]])  # a frame whose wall face is a floor: x, y down, z = the world's y
 WS = (-60.0, 0.0, 1.6, 3.2, 4.8, 6.5, 60.0)  # the roots' keys along w; at w <= 0 they are design A's own
 SLICE_W = os.environ.get("W")  # look-dev: this frame's view cut at another w
 BORN = 60  # limbs that are not there at w 0 and grow in further along
+AWAY, THICK, CAP, DRIFT = E("AWAY", 1.6), 1.0, 0.3, 0.6  # how far a root's line strays along w; its half thickness there, the last of it its rounded end; its shift per unit of the cut's w
+GHOST, MIST = 0.8, E("MIST_R", 2.6)  # the girth of what lies beside the cut: its shadow's caster, the haze round it
 
 
 class Limbs:
@@ -51,8 +60,15 @@ class Limbs:
 
     def added(self, V):
         """A root tube was added (world points: rings of n, then its two ends): keep its line and who bears it."""
-        n = next(n for n in (4, 5, 6, 7, 8) if (len(V) - 2) % n == 0 and np.allclose(V[:n].mean(0), V[-2], atol=1e-6))
+        n = next(n for n in (3, 4, 5, 6, 7, 8, 9, 16) if (len(V) - 2) % n == 0 and np.allclose(V[:n].mean(0), V[-2], atol=1e-6))
         rec = dict(c=V[:-2].reshape(-1, n, 3).mean(1), n=n, parent=None, limb=bool(self.stack), born=self.born, at=0.0)
+        rng = np.random.default_rng(5000 + len(self.recs))
+        m = len(rec["c"])
+        rec["w"] = None  # its line's own w along it: where that leaves the cut the root is not in the picture
+        if n >= 7 and (m > 100 or rng.random() < E("STRAY", 0.45)):
+            d = np.append(0.0, np.cumsum(np.linalg.norm(np.diff(rec["c"], axis=0), axis=1)))
+            k = int(d[-1] / 5.0) + 4
+            rec["w"] = AWAY * np.interp(d / 5.0 + rng.random(), np.arange(k), rng.uniform(-1, 1, k))
         if self.stack:
             up = [r for r in self.stack[:-1] if r is not None]
             if up:
@@ -80,8 +96,8 @@ class Limbs:
             girth[-1], reach[-1] = girth[-2], reach[-2]
             r["reach"], r["girth"] = reach, girth
 
-    def key(self, V, w):
-        """The roots' points at key w."""
+    def key(self, V, w, beside=0.0):
+        """The roots' points at key w; with `beside`, what lies beside the cut there at that girth (only the straying roots)."""
         k, out, o = WS.index(w), V.copy(), 0
         for r in self.recs:
             c, n = r["c"], r["n"]
@@ -93,14 +109,20 @@ class Limbs:
             r["_move"] = 0.0 if p is None else p["_move"] + at(p["c"], np.array([min(r["at"], p["_reach"])]))[0] - at(p["c"], np.array([r["at"]]))[0]
             s = np.arange(m) / (m - 1)
             line = at(c, np.minimum(s, reach)) + r["_move"]
+            cut = 1.0 if r["w"] is None else np.sqrt(1.0 - np.clip((np.abs(r["w"] - DRIFT * np.clip(w, 0.0, WS[-2])) - THICK + CAP) / CAP, 0.0, 1.0) ** 2)
+            if beside:
+                if r["w"] is None:
+                    continue
+                cut = beside * (cut < 0.5)
             rings = V[o:o + m * n].reshape(m, n, 3) - c[:, None]
-            out[o:o + m * n] = (line[:, None] + rings * (r["girth"][k] * (s <= reach))[:, None, None]).reshape(-1, 3)
+            out[o:o + m * n] = (line[:, None] + rings * (r["girth"][k] * (s <= reach) * cut)[:, None, None]).reshape(-1, 3)
             out[o + m * n], out[o + m * n + 1] = line[0], line[-1]
             o += m * n + 2
         return out
 
 
 LIMBS = Limbs()
+BESIDE = dict(ghost=GHOST, **({"mist": MIST} if E("MIST", 0.5) else {}))  # light and air see a thick cut: a root beside ours shades and hazes it
 
 
 def life(g, rng, flights):
@@ -111,12 +133,103 @@ def life(g, rng, flights):
     path = np.column_stack([-1.0 + 3.0 * t + (3.2 - 1.5 * t) * np.cos(a), 5.5 + (3.2 - 1.5 * t) * np.sin(a), -3.0 + 23.0 * t])
     L.swarm(g, np.random.default_rng(5), path, 30, 0.6, 1.1)
     rng, LIMBS.born = np.random.default_rng(7), True
-    trunks = [r for r in LIMBS.recs if not r["limb"] and len(r["c"]) == 60]
+    trunks = [r for r in LIMBS.recs if not r["limb"] and len(r["c"]) > 100]
     for _ in range(BORN):  # limbs of further along w: out of the trunks, toward the walls and down
         c = trunks[rng.integers(len(trunks))]["c"]
-        i = rng.integers(8, 50)
+        i = rng.integers(16, 100)
         L.root(g, G.Fr(), rng, c[i], [*rng.normal(0, 1, 2), -0.3], rng.uniform(5, 12), rng.uniform(0.12, 0.26), kids=2, wild=0.35, grip=0.1)
     LIMBS.born = False
+    rng = np.random.default_rng(21)
+    for i in flights:  # hair under the flights' cheeks
+        st = world.STAIRS[i]
+        if np.linalg.norm(st.fr([st.width / 2, st.run / 2, st.rise / 2]) - CAM) < HAIR_REACH + 4:
+            for x in (-0.45, st.width + 0.45):
+                for y0 in np.arange(0.0, st.run - 1.0, 2.2):
+                    y = y0 + rng.uniform(0, 1.2)
+                    f = G.Fr(st.fr.R @ G.rotz(np.pi / 2), st.fr([x, y, y * st.rise / st.run - 0.55]))
+                    roots.curtain(g, f, rng, 0.0, rng.uniform(0.6, 1.8), 0.0, 0.0, rng.uniform(0.8, 2.6), pull=f.R.T @ np.array([0, 0, -1.0]))
+
+
+def grown(g, fr, rng):
+    """What the tree did to a bay: roots down its face from where they broke in, out of its arch, hair, a roost, fallen stone."""
+    rng = np.random.default_rng(rng.integers(1 << 62))
+    close = roots.near(fr([W / 2, 0, H / 2]))
+    for _ in range(rng.integers(1, 4)):  # down the face from the cornice
+        x = rng.uniform(0.3, W - 0.3)
+        L.root(g, fr, rng, [x, -0.6, H - 0.05], [rng.normal(0, 0.3), 0, -1], rng.uniform(3, 9), rng.uniform(0.07, 0.2), face=-0.02, wild=0.55)
+    for _ in range(rng.integers(0, 3)):  # out of a joint of the wall: the stones about it shoved out, the root fanning over the face
+        x, z = rng.uniform(0.4, W - 0.4), rng.uniform(3.4, 5.6)
+        roots.pry(g, fr, rng, x, z, 0.0, rng.integers(3, 7))
+        for _ in range(rng.integers(2, 5)):
+            L.root(g, fr, rng, [x + rng.normal(0, 0.2), -0.1, z], [rng.normal(0, 0.8), 0, -0.6], rng.uniform(1.5, 4.5), rng.uniform(0.04, 0.11), face=-0.02, wild=0.5,
+                   grip=0.12)
+    if rng.random() < 0.5:  # out of the aisle, over the sill, down into the void
+        x = rng.uniform(1.4, W - 1.4)
+        L.root(g, fr, rng, [x, A.BACK - 0.1, rng.uniform(0.6, 3.0)], [0, -1, -0.1], rng.uniform(5, 9), rng.uniform(0.12, 0.26), wild=0.4, grip=0.16)
+    if rng.random() < 0.3:  # round the pier
+        t = np.linspace(0, 1, 26)
+        a = 2.5 * np.pi * t + rng.uniform(0, 6)
+        g.add("root", *G.tube3(np.column_stack([0.74 * np.cos(a), 0.45 + 0.74 * np.sin(a), 5.6 - 5.2 * t]), 0.13 * (1 - 0.5 * t), 6), fr=fr, flat=False,
+              tone=rng.uniform(1.3, 2.2))
+    if close:
+        roots.curtain(g, fr, rng, 0.2, W - 0.2, -0.58, H - 0.12, 3.2)
+        if rng.random() < 0.6:
+            roots.curtain(g, fr, rng, 1.6, W - 1.6, 0.1, 4.9, 2.2)
+    else:
+        L.veil(g, fr, rng, 0.2, W - 0.2, -0.58, H - 0.12, rng.integers(3, 12), 3.2)
+    if rng.random() < 0.4:
+        L.roost(g, at(fr, [A.CX + rng.normal(0, 0.4), 0.45, 5.0]), rng, rng.integers(6, 22), 0.6)
+    if rng.random() < 0.35:
+        L.rubble(g, fr, rng, [rng.uniform(1.5, W - 1.5), rng.uniform(0.2, 2.4), 0.05], rng.integers(3, 9))
+    if rng.random() < 0.3:
+        L.rats(g, fr, rng, 0.4, W - 0.4, -0.44, 1.02, rng.integers(1, 4))
+
+
+A_LANDING = A.landing
+
+
+def wind(g, rng, c, r0, z0, z1, turns, r):
+    """A root winding up round a post at c from z0 to z1, with shoots that clasp it."""
+    t = np.linspace(0, 1, 48)
+    a = 2 * np.pi * turns * t + rng.uniform(0, 6)
+    k = r0 + 0.5 * r + 0.25 * np.clip(0.25 - t, 0, 1)  # out of the void wide of the post, then tight on it
+    path = np.column_stack([c[0] + k * np.cos(a), c[1] + k * np.sin(a), z0 + (z1 - z0) * t])
+    rad = r * (1 - 0.5 * t) * np.clip((1 - t) / 0.12, 0, 1) ** 0.8 + 0.004
+    roots.add(g, G.Fr(), rng, path, rad, (9, 22, 34))
+    for i in rng.choice(np.arange(8, 44), 7, replace=False):
+        d = np.array([-np.sin(a[i]), np.cos(a[i]), rng.normal(0, 0.5)]) * rng.choice([-1, 1])
+        L.root(g, G.Fr(), rng, path[i], d, rng.uniform(0.5, 1.4), 0.45 * rad[i], pull=np.array([c[0] - path[i][0], c[1] - path[i][1], -0.3]) / r0, kids=1,
+               wild=0.3, grip=0.5)
+
+
+def landing(g, rng):
+    """The bearer's landing, paved, and what the tree did to it: roots over the flags, up the posts, the flags lifted."""
+    A_LANDING(g, rng)
+    rng = np.random.default_rng(31)
+    f = G.Fr(FLOOR, [0, 0, 0])
+    A.ashlar(g, f, -8.98, -0.42, -12.48, -3.42, 0.02, 0.3, rng, ch=0.95, bl=1.5, proud=0.02, gone=0.0, tone=(0.6, 1.4), mat="step")
+    for x, z, d, Lm, r in ((-0.9, -3.5, (-0.5, 0, -1), 6.0, 0.15), (-4.6, -3.5, (0.6, 0, -1), 4.5, 0.11), (-0.5, -5.6, (-1, 0, -0.2), 4.0, 0.09),
+                           (-6.5, -3.5, (0.2, 0, -1), 5.0, 0.12), (-2.2, -3.5, (0.1, 0, -1), 3.0, 0.08)):
+        roots.pry(g, f, rng, x, z, 0.02, 3, 0.4, (1.3, 0.14, 0.9))  # flags lifted
+        L.root(g, f, rng, [x, 0, z], d, Lm, r, pull=np.zeros(3), kids=2, face=-0.01, wild=0.55, grip=0.0)
+    wind(g, rng, (-0.55, -3.55), 0.2, -1.6, 1.15, 1.6, 0.075)
+    wind(g, rng, (-8.85, -3.55), 0.2, -1.6, 1.0, 1.3, 0.06)
+    wind(g, rng, (-0.3, -7.02), 0.2, -1.4, 1.1, 1.4, 0.1)
+
+
+STONE = [  # what time left on the stone: an ochre drift, stains run down, damp with moss in it, lime, a mottle
+    {"color": (0.17, 0.135, 0.09), "scale": 0.13, "lo": 0.42, "hi": 0.62, "amount": 0.6},
+    {"color": (0.016, 0.018, 0.024), "scale": (1.7, 1.7, 0.13), "lo": 0.44, "hi": 0.6, "amount": 0.85, "detail": 4.0},
+    {"color": (0.025, 0.05, 0.03), "scale": 0.45, "lo": 0.52, "hi": 0.66, "amount": 0.8, "detail": 5.0, "rough": 0.3},
+    {"color": (0.36, 0.35, 0.3), "scale": (2.6, 2.6, 0.22), "lo": 0.6, "hi": 0.72, "amount": 0.55},
+    {"color": (0.24, 0.24, 0.25), "scale": 7.0, "lo": 0.45, "hi": 0.75, "amount": 0.35, "detail": 2.0},
+    {"color": (0.2, 0.22, 0.19), "scale": 1.6, "lo": 0.55, "hi": 0.62, "amount": 0.6, "detail": 6.0, "grain": 0.7},  # lichen
+]
+BARK = [  # pale dry bark, wet dark, moss where it lies level
+    {"color": (0.13, 0.095, 0.06), "scale": (2.5, 2.5, 0.7), "lo": 0.5, "hi": 0.7, "amount": 0.7},
+    {"color": (0.012, 0.009, 0.008), "scale": 1.3, "lo": 0.55, "hi": 0.72, "amount": 0.8, "rough": 0.35},
+    {"color": (0.03, 0.045, 0.02), "scale": 2.0, "lo": 0.45, "hi": 0.65, "amount": 0.6, "up": (0.2, 0.8)},
+]
 
 
 class Air(stage.Show):
@@ -124,14 +237,21 @@ class Air(stage.Show):
     world = {"color": (0.035, 0.065, 0.14), "strength": E("AMB", 1.1), "haze": E("HAZE", 0.022), "anisotropy": E("ANISO", 0.55),
              "haze_color": (0.9, 0.92, 0.95), "air": (0.62, 0.45, 0.24), "air_strength": E("AIR", 0.0)}
 
-    materials = dict(well.MATERIALS, root={"color": (0.042, 0.03, 0.021)})
+    materials = dict(well.MATERIALS, ghost={"color": (0, 0, 0), "unseen": True}, mist={"color": (0.9, 0.92, 0.95), "haze": E("MIST", 0.5), "anisotropy": 0.3}, root={"color": (0.042, 0.03, 0.021), "layers": BARK},
+                     stone=dict(well.MATERIALS["stone"], layers=STONE), step=dict(well.MATERIALS["step"], layers=STONE))
 
     def lights(self, t):
         cam = self.camera(t).pos
         src = BREACH - BEAM / np.linalg.norm(BEAM) * BEAM_UP  # a lamp far above the breach: a sun dies in the world's haze
         beam = Light("point", tuple(src), color=BEAM_COL, watts=BEAM_W, radius=0.15, shadow=True, haze=BEAM_AIR)
-        fill = Light("area", (6.0, -13.0, 9.0), (np.radians(58), 0.0, np.radians(16)), COOL, E("FILL", 330.0), 14.0, shadow=False, haze=0.0)
-        out = [beam, fill]
+        fill = Light("area", (6.0, -13.0, 9.0), (np.radians(58), 0.0, np.radians(16)), COOL, E("FILL", 700.0), 14.0, shadow=False, haze=0.0)
+        # the darks' own light, none of it in the air: the sky's cool down the shaft, the same from the left onto the near
+        # arcade, and the lit wall's warm thrown back at the roots
+        sky = Light("area", (1.0, 2.0, 20.0), (0.0, 0.0, 0.0), COOL, E("SKY", 3000.0), 18.0, shadow=True, haze=0.0)
+        side = Light("spot", (4.0, -9.0, 7.5), (np.radians(72), 0.0, np.radians(80)), COOL, E("SIDE", 2000.0), 0.5, shadow=True, haze=0.0,
+                     cone=np.radians(95), blend=0.8)
+        back = Light("area", (1.0, 11.5, 4.0), (np.radians(-90), 0.0, 0.0), BEAM_COL, E("BACK", 800.0), 16.0, shadow=True, haze=0.0)
+        out = [beam, fill] + [x for x in (sky, side, back) if x.watts]
         for p, up, wt, _ in self.ex["lamps"]:
             p = np.asarray(p, float)
             if np.linalg.norm(p - cam) < LAMP_REACH:  # under its cage (inside it the flame's own shape would shade it), and a little from the flame itself
@@ -140,7 +260,7 @@ class Air(stage.Show):
             out.append(Light("point", tuple(p), color=well.WARM, watts=wt * LAMP_W, radius=0.07, shadow=False, haze=LAMP_AIR))
         own = self.residents(t)[1]
         fwd = shot.hero(t)["fwd"]  # the bearer's lamp: beside its flame, so the flame does not shade it
-        return out + [replace(own[0], pos=tuple(np.asarray(own[0].pos) + 0.1 * fwd), watts=E("OWN", 130.0), radius=0.02, haze=0.5)] + own[1:]
+        return out + [replace(own[0], pos=tuple(np.asarray(own[0].pos) + 0.1 * fwd), watts=E("OWN", 420.0), radius=0.02, haze=0.5)] + own[1:]
 
 
 class Frame(stage.Hall):
@@ -149,6 +269,8 @@ class Frame(stage.Hall):
 
         def tagged(fn, into):
             def f(g, *a, **k):
+                if into is course:
+                    k.setdefault("tone", (0.6, 1.4))  # stone by stone
                 n0 = well.Tagged.count
                 fn(g, *a, **k)
                 into.append((n0 + 1, well.Tagged.count + 1))
@@ -159,23 +281,32 @@ class Frame(stage.Hall):
         add, body = well.Tagged.add, well.Tagged.body
 
         def add_root(g, mat, *a, **k):
+            if mat == "root" and not roots.own:  # a plain tube: made again as a root's
+                V = np.asarray(a[0], float)
+                n = next(n for n in (4, 5, 6, 7, 8) if (len(V) - 2) % n == 0 and np.allclose(V[:n].mean(0), V[-2], atol=1e-6))
+                a = roots.regrow(V, n, np.random.default_rng(len(LIMBS.recs))) + a[2:]
             add(g, mat, *a, **k)
             if mat == "root":
                 LIMBS.added(g.parts[mat][-1][0])
+                if LIMBS.recs[-1]["w"] is not None:
+                    for other in BESIDE:
+                        add(g, other, *a, **dict(k, tone=1.0))
 
         def body_4d(g, mat, ws=(-60.0, 60.0), key=None):
+            if mat in BESIDE:
+                return body(g, mat, WS, lambda V, w: LIMBS.key(V, w, BESIDE[mat]))
             if mat != "root":
                 return body(g, mat, ws, key)
             LIMBS.plan()
             return body(g, mat, WS, LIMBS.key)
         well.Tagged.add, well.Tagged.body, L.root = add_root, body_4d, LIMBS.root
-        keep = A.ashlar, A.stones, A.parapet, A.girder, A.TRUNKS, A.life
-        A.TRUNKS, A.life = TRUNKS, life
+        keep = A.ashlar, A.stones, A.parapet, A.girder, A.TRUNKS, A.life, A.grown, A.landing
+        A.TRUNKS, A.life, A.grown, A.landing = TRUNKS, life, grown, landing
         A.ashlar, A.stones, A.parapet, A.girder = tagged(A.ashlar, course), tagged(A.stones, course), tagged(A.parapet, small), tagged(A.girder, small)
         try:
             super().__init__("a")
         finally:
-            A.ashlar, A.stones, A.parapet, A.girder, A.TRUNKS, A.life = keep
+            A.ashlar, A.stones, A.parapet, A.girder, A.TRUNKS, A.life, A.grown, A.landing = keep
             well.Tagged.add, well.Tagged.body, L.root = add, body, L_ROOT
         if SLICE_W:
             self.slice_at = lambda t: well.S.Slice(float(SLICE_W))
@@ -196,7 +327,8 @@ class Frame(stage.Hall):
         f = cam.lens_mm / cam.sensor_mm * cam.size[0]
         long = f * s.length_m / z > MIN_LEN_PX * cam.size[0] / 1920.0
         fade = np.clip((MARK_FAR - z) / (MARK_FAR - MARK_NEAR), MARK_FLOOR, 1.0)
-        op = np.where(mark, fade * long * (kind < 2) * ((kind == 0) | (z < SMALL_REACH)), 1.0)
+        root = s.material == sorted(self.materials).index("root")  # a root is round: no drawn edge, its hair is paint
+        op = np.where(mark, fade * long * (kind < 2) * ((kind == 0) | (z < SMALL_REACH)) * ~root, 1.0)
         s.opacity = (s.opacity * op).astype(np.float32)
         return s
 
