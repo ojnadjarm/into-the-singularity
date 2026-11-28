@@ -1,0 +1,108 @@
+{
+ "name": "hall-air",
+ "version": 2,
+ "medium": "oil",
+ "px_per_stroke": 4.0,
+ "max_px": 160.0,
+ "size": 1.15,
+ "aspect": 2.0,
+ "colour_levels": 0,
+ "edge_spill_px": 3,
+ "block": 1.8,
+ "hug": 0.3,
+ "face": [
+  0.5,
+  0.8
+ ],
+ "overhang_px": 1,
+ "hard": 1.6,
+ "form": {
+  "light": [
+   0.3,
+   -0.05,
+   1.0
+  ],
+  "gain": 0.2
+ },
+ "mark": {
+  "width": 2.6,
+  "aspect": 3.0,
+  "reach": 3.0,
+  "light": 0.5,
+  "dark": 0.8,
+  "fade": [
+   0.15,
+   0.6
+  ],
+  "power": 4.0,
+  "weight": 0.5
+ },
+ "grade": {
+  "l0": -3.0,
+  "lk": 1.22,
+  "flame_lo": 82.0,
+  "flame_hi": 96.0,
+  "a_k": 1.15,
+  "a_off": 0.0,
+  "b_k": 1.2,
+  "b_off": 0.0,
+  "flame_chroma": 1.3,
+  "flame_a": 6.0,
+  "flame_b": 16.0,
+  "glow": 1.0,
+  "glow_sigma": 30.0,
+  "local": 0.0,
+  "local_sigma": 24.0,
+  "pool": [
+   12.0,
+   10.0,
+   24.0
+  ]
+ },
+ "broken": 0.6,
+ "tints": 0.55,
+ "shadow_tint": [
+  0.3,
+  0.34,
+  0.5
+ ],
+ "light_tint": [
+  1.0,
+  0.86,
+  0.6
+ ],
+ "brush": {
+  "seed": 7,
+  "hs": 0.7,
+  "level": 0.8,
+  "thick_px": 10.0
+ },
+ "canvas": {
+  "seed": 3,
+  "period": 4.6,
+  "ground": [
+   0.1,
+   0.1,
+   0.115
+  ],
+  "light": [
+   -0.55,
+   -0.62,
+   0.56
+  ],
+  "relief": 0.5,
+  "gloss": 0.06,
+  "shine": 28.0,
+  "exposure": 1.0,
+  "vignette": 0.3
+ },
+ "boil": {
+  "amount": 0.5,
+  "period": 3.0
+ },
+ "encode": {
+  "preset": "av1-10",
+  "crf": 16,
+  "grain": 0
+ }
+}

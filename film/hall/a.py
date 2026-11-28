@@ -14,6 +14,7 @@ ORDERS = ((0.8, -0.05, 0.26, 0.26, 9), (1.0, 0.27, 0.58, 0.24, 8), (1.2, 0.59, 0
 BACK = 3.4  # the aisle's back wall
 PIN = 0.57  # projecting courses start this far along the wall: two walls' never overlap in a corner
 CX = W / 2
+TRUNKS = ((-4.5, 4.0, 0.55), (4.0, 6.5, 0.45), (7.5, -3.0, 0.4), (-8.5, -4.5, 0.35), (0.5, -1.5, 0.3), (-9.5, 9.5, 0.5), (10.0, 10.0, 0.4))  # x, y, radius
 
 
 def pier(g, fr, rng):
@@ -174,7 +175,7 @@ def landing(g, rng):
 
 def life(g, rng, flights):
     """The tree's trunks down the shaft, their arms out to the walls and round the flights; the bats in the air."""
-    for x, y, r in ((-4.5, 4.0, 0.55), (4.0, 6.5, 0.45), (7.5, -3.0, 0.4), (-8.5, -4.5, 0.35), (0.5, -1.5, 0.3), (-9.5, 9.5, 0.5), (10.0, 10.0, 0.4)):
+    for x, y, r in TRUNKS:
         t = np.linspace(0, 1, 60)
         ph = rng.uniform(0, 6, 2)
         path = np.column_stack([x + 0.9 * np.sin(5 * t + ph[0]) + 0.3 * np.sin(17 * t), y + 0.9 * np.sin(4 * t + ph[1]) + 0.3 * np.cos(13 * t), 20.5 - 37 * t])
