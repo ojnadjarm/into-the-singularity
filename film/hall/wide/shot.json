@@ -1,0 +1,8 @@
+{
+ "name": "hall-wide",
+ "scene": "scene",
+ "fps": 24,
+ "size": [1920, 1080],
+ "work": "~/agent-work/motion/T2062/wide",
+ "ref": {"samples": 24, "scale": 1.0, "vol_samples": 64}
+}
