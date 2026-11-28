@@ -25,7 +25,9 @@ from atelier.scene import Light  # noqa: E402
 E = lambda k, v: float(os.environ.get(k, v))  # noqa: E731  (look-dev knobs)
 BEAM = np.array([E("BX", -0.02), E("BY", -0.4), -1.0])  # the way the breach's light travels
 BREACH, BEAM_UP = np.array([2.0, 5.0, 21.0]), E("BEAM_UP", 80.0)  # the ceiling's hole; how far above it the light is
-BEAM_COL, BEAM_W, BEAM_AIR = (1.0, 0.7, 0.42), E("BEAM", 3e6), E("BEAM_AIR", 5.0)
+BEAM_COL, BEAM_W, BEAM_AIR = (1.0, 0.7, 0.42), E("BEAM", 1.5e6), E("BEAM_AIR", 0.0)
+SHAFT_AT, SHAFT_R = np.array([E("TX", -1.65), E("TY", -2.6), E("TZ", 3.5)]), E("SHAFT_R", 3.0)  # the shaft of air the beam lights: down the breach onto trunk and bearer, m wide there
+SHAFT_W, SHAFT_AIR, BEAM_R = E("SHAFT", 3e6), E("SHAFT_AIR", 5.0), E("BEAM_R", 3.5)
 COOL = (0.34, 0.5, 1.0)
 LAMP_AIR = E("LAMP_AIR", 0.25)
 LAMP_W, LAMP_REACH, LAMP_OUT = E("LAMP", 4.0), 45.0, 0.3  # lamp gain over its listed watts; lamps past this from the camera cast no shadow
@@ -44,8 +46,8 @@ WS = (-60.0, 0.0, 1.6, 3.2, 4.8, 6.5, 60.0)  # the roots' keys along w; at w <= 
 SLICE_W = os.environ.get("W")  # look-dev: this frame's view cut at another w
 GAPS, SLIDE = ((15.9, 17.3), (18.4, 19.5)), 0.5  # m down the great trunk: where it is out of the cut at w 0; m they move per unit of w
 CUT = np.array([E("CX", -0.15), E("CY", 0.5), 0.85])  # the cut tips this way: its under faces look at the eye and at his lamp
-HEART = 8.0  # bare wood's tone over the bark's
-GHOST, MIST, SHY = 0.95, E("MIST_R", 1.25), E("SHY", 0.4)  # the girth of what lies beside the cut: its shadow's caster, the dust in its shape; m the caster stops short of a cut face
+HEART, DOME = 8.0, E("DOME", 0.28)  # bare wood's tone over the bark's; m a cut end rounds out into its gap
+GHOST, MIST, SHY = 0.95, E("MIST_R", 1.05), E("SHY", 0.3)  # the girth of what lies beside the cut: its shadow's caster, the dust in its shape; m the caster stops short of a cut face
 
 
 def gone(P, c, gaps):
@@ -60,12 +62,15 @@ def gone(P, c, gaps):
 
 
 def cut(P, c, gaps, beside=False, shy=0.0):
-    """A tube's rings cut clean at `gaps`: what is in the gaps closes onto the cut faces (`beside`: all but the gaps does)."""
+    """A tube's rings cut at `gaps`: what is in the gaps closes onto the cut ends (`beside`: all but the gaps does, flat).
+    The trunk's own ends are no saw's: each rounds off into the gap as a lumpy, pinched cap, the body thinning out of
+    the slice the way a ball leaves a plane."""
     ends = np.array([e + d for g in gaps for e, d in zip(g, (shy, -shy))])
     out_of, a, t, s = gone(P, c, ends.reshape(-1, 2))
     if beside:
         out_of = ~out_of
     C = np.column_stack([np.interp(ends, s, c[:, j]) for j in range(3)])
+    step = s[-1] / (len(s) - 1)  # m between rings
     out, idx = P.copy(), np.arange(len(c))
     for j in range(P.shape[1]):
         here = idx[~out_of[:, j]]
@@ -77,8 +82,17 @@ def cut(P, c, gaps, beside=False, shy=0.0):
         e = np.abs(ends[None] - a[k, j][:, None]).argmin(1)
         rim = P[:, j] + t * (ends[e] - a[:, j])[:, None]
         far = np.abs(k - idx)
-        f = np.where(far > 2, 0.0, np.where(far == 2, 0.93, 1.0))[:, None]  # the face's edge, a ring just inside it, its middle
-        out[:, j] = np.where(out_of[:, j][:, None], C[e] + f * (rim - C[e]), P[:, j])
+        if beside:
+            f = np.where(far > 2, 0.0, np.where(far == 2, 0.93, 1.0))[:, None]  # the face's edge, a ring just inside it, its middle
+            out[:, j] = np.where(out_of[:, j][:, None], C[e] + f * (rim - C[e]), P[:, j])
+            continue
+        ang = 2 * np.pi * j / P.shape[1]
+        D = DOME * (1.0 + 0.22 * np.sin(3 * ang + 1.7 * e) + 0.1 * np.sin(5 * ang - e))  # the cap's depth, lumpy round it
+        u = np.clip((far - 1) * step / D, 0.0, 1.0)
+        z = D * (1.0 - (1.0 - u) ** 2)  # out into the gap, a pinch at the rim, then round to its tip
+        f = (np.sqrt(np.clip(1.0 - u ** 2, 0.0, 1.0)) * (1.0 - 0.12 * np.exp(-((u - 0.25) / 0.12) ** 2)))[:, None]
+        way = np.sign(a[:, j] - ends[e])[:, None]
+        out[:, j] = np.where(out_of[:, j][:, None], C[e] + t * (way * z[:, None]) + f * (rim - C[e]), P[:, j])
     return out
 
 class Limbs:
@@ -151,7 +165,7 @@ class Limbs:
 
 
 LIMBS = Limbs()
-BESIDE = dict(ghost=GHOST, **({"mist": MIST} if E("MIST", 16.0) else {}))  # light and air see a thick cut: a root beside ours shades and hazes it
+BESIDE = dict(ghost=GHOST, **({"mist": MIST} if E("MIST", 4.0) else {}))  # light and air see a thick cut: a root beside ours shades and hazes it
 
 
 def life(g, rng, flights):
@@ -276,6 +290,9 @@ BARK = [  # pale dry bark, wet dark, moss where it lies level
 ]
 
 
+THROW_AT = np.array([E("WX", -1.65), E("WY", -2.6), E("WZ", 3.9)])  # the wall light aims here, between the cuts
+WALL_FROM = np.array([E("LX", 3.85), E("LY", -7.05), E("LZ", 4.0)])  # the far stone's light: from the near right, level with the cuts
+RIM_FROM, RIM_AT = np.array([E("RX", -1.0), E("RY", 0.5), E("RZ", 6.0)]), np.array([-2.2, -4.7, 1.3])
 UP_FROM, UP_AT = np.array([-0.5, -8.5, 0.5]), np.array([-2.0, -2.6, 3.4])  # the lit landing's light thrown up at the cut's under faces
 
 
@@ -293,22 +310,27 @@ class Air(stage.Show):
     world = {"color": (0.035, 0.065, 0.14), "strength": E("AMB", 2.4), "haze": E("HAZE", 0.03), "anisotropy": E("ANISO", 0.55),
              "haze_color": (0.9, 0.92, 0.95), "air": (0.62, 0.45, 0.24), "air_strength": E("AIR", 0.0)}
 
-    materials = dict(well.MATERIALS, ghost={"color": (0, 0, 0), "unseen": True}, mist={"color": (0.9, 0.92, 0.95), "haze": E("MIST", 16.0), "anisotropy": 0.3}, root={"color": (0.042, 0.03, 0.021), "layers": BARK},
+    materials = dict(well.MATERIALS, ghost={"color": (0, 0, 0), "unseen": True}, mist={"color": (0.95, 0.84, 0.66), "haze": E("MIST", 4.0), "anisotropy": 0.3, "emission": E("DUST", 1.0)}, root={"color": (0.042, 0.03, 0.021), "layers": BARK},
                      stone=dict(well.MATERIALS["stone"], layers=STONE), step=dict(well.MATERIALS["step"], layers=STONE))
 
     def lights(self, t):
         cam = self.camera(t).pos
         src = BREACH - BEAM / np.linalg.norm(BEAM) * BEAM_UP  # a lamp far above the breach: a sun dies in the world's haze
-        beam = Light("point", tuple(src), color=BEAM_COL, watts=BEAM_W, radius=0.15, shadow=True, haze=BEAM_AIR)
+        beam = Light("spot", tuple(src), aim(src, SHAFT_AT), BEAM_COL, BEAM_W, 0.15, shadow=True, haze=BEAM_AIR,  # the middle of the hall, not the near stair
+                     cone=2 * np.arctan(BEAM_R / np.linalg.norm(SHAFT_AT - src)), blend=0.7)
+        way = (SHAFT_AT - BREACH) / np.linalg.norm(SHAFT_AT - BREACH)
+        top = BREACH - way * BEAM_UP  # the air glows only in the shaft, not all over the hall
+        shaft = Light("spot", tuple(top), aim(top, SHAFT_AT), BEAM_COL, SHAFT_W, 0.15, shadow=bool(E("SHAFT_SHADOW", 1)), haze=SHAFT_AIR,
+                      cone=2 * np.arctan(SHAFT_R / np.linalg.norm(SHAFT_AT - top)), blend=E("SHAFT_BLEND", 0.6))
         fill = Light("area", (6.0, -13.0, 9.0), (np.radians(58), 0.0, np.radians(16)), COOL, E("FILL", 180.0), 14.0, shadow=False, haze=0.0)
         # the darks' own light, none of it in the air: the sky's cool down the shaft, the same from the left onto the near
         # arcade, and the lit wall's warm thrown back at the roots
         sky = Light("area", (1.0, 2.0, 20.0), (0.0, 0.0, 0.0), COOL, E("SKY", 1500.0), 18.0, shadow=True, haze=0.0)
-        side = Light("spot", (4.0, -9.0, 7.5), (np.radians(72), 0.0, np.radians(80)), COOL, E("SIDE", 1200.0), 0.5, shadow=True, haze=0.0,
+        side = Light("spot", (4.0, -9.0, 7.5), (np.radians(72), 0.0, np.radians(80)), COOL, E("SIDE", 600.0), 0.5, shadow=True, haze=0.0,
                      cone=np.radians(95), blend=0.8)
         back = Light("area", (1.0, 11.5, 4.0), (np.radians(-90), 0.0, 0.0), BEAM_COL, E("BACK", 300.0), 16.0, shadow=True, haze=0.0)
-        floor = Light("spot", UP_FROM, aim(UP_FROM, UP_AT), BEAM_COL, E("FLOOR", 6000.0), 0.3, shadow=True, haze=0.0, cone=np.radians(30), blend=0.5)
-        out = [beam, fill] + [x for x in (sky, side, back, floor) if x.watts]
+        floor = Light("spot", UP_FROM, aim(UP_FROM, UP_AT), BEAM_COL, E("FLOOR", 7000.0), 0.3, shadow=True, haze=E("FLOOR_AIR", 0.0), cone=np.radians(30), blend=0.5)
+        out = [beam, fill] + [x for x in (shaft, sky, side, back, floor) if x.watts]
         for p, up, wt, _ in self.ex["lamps"]:
             p = np.asarray(p, float)
             if np.linalg.norm(p - cam) < LAMP_REACH:  # under its cage (inside it the flame's own shape would shade it), and a little from the flame itself
@@ -317,7 +339,12 @@ class Air(stage.Show):
             out.append(Light("point", tuple(p), color=well.WARM, watts=wt * LAMP_W, radius=0.07, shadow=False, haze=LAMP_AIR))
         own = self.residents(t)[1]
         fwd = shot.hero(t)["fwd"]  # the bearer's lamp: beside its flame, so the flame does not shade it
-        return out + [replace(own[0], pos=tuple(np.asarray(own[0].pos) + 0.1 * fwd), watts=E("OWN", 500.0), radius=0.02, haze=0.5)] + own[1:]
+        lamp = np.asarray(own[0].pos) + 0.1 * fwd
+        wall = Light("spot", tuple(WALL_FROM), aim(WALL_FROM, THROW_AT), BEAM_COL, E("WALL", 35000.0), E("WALL_R", 0.15), shadow=True, haze=0.0,
+                     cone=np.radians(E("WALL_CONE", 40.0)), blend=0.8, only=("stone",))  # the trunk's whole shadow on the left wall, the cut parts' too
+        rim = Light("spot", tuple(RIM_FROM), aim(RIM_FROM, RIM_AT), BEAM_COL, E("RIM", 25000.0), 0.1, shadow=False, haze=0.0,
+                    cone=np.radians(20.0), blend=0.5, only=("cloak",))  # the bearer's edge, the beam's light behind him
+        return out + [x for x in (wall, rim) if x.watts] + [replace(own[0], pos=tuple(lamp), watts=E("OWN", 500.0), radius=0.02, haze=0.5)] + own[1:]
 
 
 class Frame(stage.Hall):
