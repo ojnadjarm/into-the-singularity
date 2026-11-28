@@ -13,6 +13,51 @@ from atelier.scene import RULE_EMITTER, Camera, rule_of  # noqa: E402
 import well  # noqa: E402
 
 REF = os.path.expanduser("~/agent-work/motion/T2031/ref/f_0024")  # A3's reference of frame 24 (t 1 s, w 0)
+GAP = 0.005  # m: faces nearer than this in depth fight in the reference
+_IN = np.array([[1, 1], [2, 1], [1, 2], [4, 1], [1, 4], [2, 2], [3, 3], [5, 2], [2, 5], [6, 1], [1, 6]]) / 8.0
+
+
+def shared_planes(meshes, gap=GAP):
+    """{(ident a, ident b): m2} where faces of two parts lie in one plane within gap, facing the same way."""
+    from collections import defaultdict
+    T = np.concatenate([np.asarray(m.V, float)[m.F] for m in meshes if len(m.F)])
+    I = np.concatenate([np.asarray(m.attrs["ident"])[m.F[:, 0]] for m in meshes if len(m.F)])
+    n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    area = np.linalg.norm(n, axis=1) / 2
+    k = area > 1e-6
+    T, I, n, area = T[k], I[k], n[k] / (2 * area[k, None]), area[k]
+    d = (n * T[:, 0]).sum(1)
+    buckets = defaultdict(list)
+    for i, key in enumerate(zip(*np.rint(n * 100).astype(np.int64).T, np.floor(d / gap).astype(np.int64))):
+        buckets[key].append(i)
+    out = defaultdict(float)
+    for (a, b, c, kd), idx in buckets.items():
+        cand = np.array(idx + buckets.get((a, b, c, kd + 1), []) + buckets.get((a, b, c, kd - 1), []))
+        if len(np.unique(I[cand])) < 2:
+            continue
+        u = np.cross(n[idx[0]], [1.0, 0, 0] if abs(n[idx[0], 0]) < 0.9 else [0, 1.0, 0])
+        u /= np.linalg.norm(u)
+        v = np.cross(n[idx[0]], u)
+        P = np.stack([T[cand] @ u, T[cand] @ v], -1)
+        lo, hi = P.min(1), P.max(1)
+        for r in range(len(idx)):
+            i = idx[r]
+            o = (I[cand] != I[i]) & (np.abs(d[cand] - d[i]) < gap) & (n[cand] @ n[i] > 0.9999)
+            o &= (lo[:, 0] < hi[r, 0]) & (hi[:, 0] > lo[r, 0]) & (lo[:, 1] < hi[r, 1]) & (hi[:, 1] > lo[r, 1])
+            if not o.any():
+                continue
+            S = _IN[:, :1] * P[r, 0] + _IN[:, 1:] * P[r, 1] + (1 - _IN.sum(1, keepdims=True)) * P[r, 2]
+            B = P[o]
+            e1, e2 = B[:, 1] - B[:, 0], B[:, 2] - B[:, 0]
+            sg = np.sign(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0])
+            inside = np.ones((len(S), len(B)), bool)
+            for p, q in ((0, 1), (1, 2), (2, 0)):
+                e = B[:, q] - B[:, p]
+                inside &= (e[:, 0] * (S[:, None, 1] - B[:, p, 1]) - e[:, 1] * (S[:, None, 0] - B[:, p, 0])) * sg > 1e-7
+            for j in np.nonzero(inside.any(0))[0]:
+                pair = tuple(sorted((int(I[i]), int(I[cand][o][j]))))
+                out[pair] += area[i] * inside[:, j].mean() / 2
+    return dict(out)
 
 
 class Well(unittest.TestCase):
@@ -57,6 +102,15 @@ class Well(unittest.TestCase):
         hall = (a.ident[ia] & 0xFFFFF) < well.RES_BASE
         self.assertGreater(hall.sum(), 0.5 * len(a.id))
         np.testing.assert_array_equal(a.P[ia][hall], b.P[ib][hall])
+
+    def test_no_two_parts_share_a_plane(self):
+        """No two parts of the hall lie in one plane facing the same way where they overlap (they z-fight in the
+        reference's ident and lit): on the walk-in (w 0) and as the slide starts. Later in the slide the tiers turn
+        through one another and faces cross for a frame (T2044 ZFIGHT.md)."""
+        for t in (1.0, 1.5, 2.0, 6.25):
+            pairs = shared_planes([m for m in self.s.meshes(t) if not m.name.startswith("res_")])
+            self.assertLess(sum(pairs.values()), 1e-3, "t %.2f: %d part pairs, e.g. %s" % (
+                t, len(pairs), sorted(pairs.items(), key=lambda kv: -kv[1])[:5]))
 
     def test_lights_steady(self):
         a, b = self.s.lights(1.0), self.s.lights(1.3)

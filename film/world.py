@@ -47,22 +47,24 @@ def bay(g, fr, rng, tier):
     c = G.arch_curve(x0 - 0.18, x1 + 0.18, spring, 9, pointed)
     g.add("stone", *G.band(np.vstack([[x0 - 0.18, 0], c, [x1 + 0.18, 0]]), 0.36, 0.22), fr=fr, tone=1.15)
     c2 = G.arch_curve(x0 + 0.2, x1 - 0.2, spring, 9, pointed)
-    g.add("stone", *G.band(c2, 0.14, 0.08, 0.45), fr=fr, tone=0.8)
+    g.add("stone", *G.band(c2, 0.14, 0.11, 0.45), fr=fr, tone=0.8)
     col = [(0, 0), (0.46, 0), (0.46, 0.35), (0.36, 0.45), (0.3, 0.6), (0.3, H - 1.5), (0.36, H - 1.4), (0.3, H - 1.3),
            (0.44, H - 0.95), (0.5, H - 0.6), (0, H - 0.6)]
     g.add("stone", *G.lathe(col, 10), fr=fr.at([0, -0.25, 0]), flat=False, tone=1.1)
-    g.add("stone", *G.box([-0.1, -0.5, H - 0.5], [W + 0.1, T, H]), fr=fr, tone=1.05)
+    # cornice and floor are pinwheels along the wall (no two bays or walls overlap); the cornice tops out 2 cm under
+    # the next tier's floor (z0 + TIER): no two faces in one plane
+    g.add("stone", *G.box([0.5, -0.5, H - 0.5], [W + 0.5, T, H - 0.02]), fr=fr, tone=1.05)
     for j in range(9):
-        g.add("stone", *G.box([0.45 + j * 0.7, -0.34, H - 0.85], [0.45 + j * 0.7 + 0.3, 0, H - 0.5]), fr=fr, tone=0.85)
-    g.add("dark", *G.box([-0.1, T, 0], [W + 0.1, T + 3.5, H - 0.5]), fr=fr)
-    g.add("step", *G.box([0, -0.4, -0.45], [W, T + 0.2, 0]), fr=fr, tone=0.9)
+        g.add("stone", *G.box([0.45 + j * 0.7, -0.34, H - 0.85], [0.45 + j * 0.7 + 0.3, 0.02, H - 0.48]), fr=fr, tone=0.85)
+    g.add("dark", *G.box([0.02, T + 0.02, 0], [W - 0.02, T + 3.5, H - 0.52]), fr=fr)
+    g.add("step", *G.box([0.4, -0.4, -0.45], [W + 0.4, T + 0.2, 0]), fr=fr, tone=0.9)
     what = rng.random()
     mid = (x0 + x1) / 2
     if what < 0.3:
         g.add("stone", *G.cbox([mid, 0.55, 0.3], [1.0, 1.0, 0.6]), fr=fr, tone=1.1)
         g.add("statue", *statue(2.0 + 0.5 * rng.random()), fr=fr.at([mid, 0.55, 0.6]).turn(G.rotz(np.pi + 0.5 * (rng.random() - 0.5))), flat=False)
     elif what < 0.55:  # tracery: mullion, two lights, an oculus
-        g.add("stone", *G.cbox([mid, 0.45, spring / 2 + 0.4], [0.16, 0.16, spring + 0.8]), fr=fr, tone=1.1)
+        g.add("stone", *G.cbox([mid, 0.45, spring / 2 + 0.39], [0.16, 0.2, spring + 0.82]), fr=fr, tone=1.1)
         for a, b in ((x0, mid), (mid, x1)):
             g.add("stone", *G.band(G.arch_curve(a + 0.08, b - 0.08, spring - 0.2, 6, 0.8), 0.13, 0.14, 0.52), fr=fr, tone=1.1)
         g.add("stone", *G.band(G.circle([mid, spring + 1.75], 0.5, 14), 0.13, 0.14, 0.52, closed=True), fr=fr, tone=1.1)
@@ -89,16 +91,19 @@ def ring(tier, rng):
         R = G.rotz(k * np.pi / 2)
         for b in range(4):
             bay(g, G.Fr(R, R @ np.array([-HALF + b * 6.5, HALF, z0])), rng, tier)
-        g.add("stone", *G.box([-19, HALF + 4.8, z0 - 0.5], [19, 19, z0 + TIER]), fr=G.Fr(R), tone=0.5)
-        g.add("stone", *G.box([-19, HALF - 0.6, z0 - 0.55], [19, 19, z0 - 0.1]), fr=G.Fr(R), tone=1.0)
-        g.add("stone", *G.cbox([HALF + 0.65, HALF + 0.65, z0 + TIER / 2], [1.9, 1.9, TIER]), fr=G.Fr(R), tone=0.95)
+        # shell and course as a pinwheel, the course inside the shell, odd shells 2 cm higher and 4 cm lower: no two faces
+        # in one plane where the tiers turn
+        g.add("stone", *G.box([-HALF - 4.8, HALF + 4.8, z0 - 0.5 + 0.02 * (k % 2)], [19, 19, z0 + TIER - 0.04 * (k % 2)]), fr=G.Fr(R),
+              tone=0.5)
+        g.add("stone", *G.box([-HALF + 0.6, HALF - 0.6, z0 - 0.55], [HALF + 4.8, HALF + 4.8, z0 - 0.1]), fr=G.Fr(R), tone=1.0)
+        g.add("stone", *G.cbox([HALF + 0.65, HALF + 0.65, z0 + TIER / 2 - 0.3], [1.9, 1.9, TIER]), fr=G.Fr(R), tone=0.95)
     return g
 
 
 def ceiling(rng):
     """The vault over the hall, broken open: the warm light comes through the breach."""
     g = G.Geo()
-    z0, n = 3 * TIER, 28
+    z0, n = 3 * TIER + 0.02, 28  # 2 cm over the top tier's walls
     th = np.linspace(0, 2 * np.pi, n, endpoint=False)
     r = 5.0 + 2.2 * rng.random(n)
     c = np.array([2.0, 5.0])
@@ -112,7 +117,7 @@ def ceiling(rng):
         g.add("stone", V, F, tone=0.9 + 0.2 * rng.random())
         if i % 3 == 0:  # pendants round the breach
             g.add("stone", *G.lathe([(0, -2.2), (0.18, -1.9), (0.42, -1.2), (0.3, -0.8), (0.5, -0.2), (0.6, 0), (0, 0)], 8),
-                  fr=G.Fr(t=[*(a * 1.12 - c * 0.12), z0]), flat=False, tone=1.1)
+                  fr=G.Fr(t=[*(a * 1.12 - c * 0.12), z0 + 0.02]), flat=False, tone=1.1)
     return g
 
 
@@ -135,7 +140,7 @@ class Stair:
               tone=0.95 + 0.15 * rng.random())
         w = self.width
         g.add("step", *G.box([-0.5, -3.0, -0.6], [w + 0.5, 0.02, 0]), fr=self.fr, tone=1.0)
-        g.add("step", *G.box([-0.5, self.run, self.rise - 0.6], [w + 0.5, self.run + 3.0, self.rise]), fr=self.fr, tone=1.0)
+        g.add("step", *G.box([-0.5, self.run + 0.03, self.rise - 0.6], [w + 0.5, self.run + 3.0, self.rise]), fr=self.fr, tone=1.0)
         g.add("stone", *G.box([-0.7, -3.2, -0.85], [w + 0.7, 0.0, -0.6]), fr=self.fr, tone=0.8)
         g.add("stone", *G.box([-0.7, self.run, self.rise - 0.85], [w + 0.7, self.run + 3.2, self.rise - 0.6]), fr=self.fr, tone=0.8)
 
@@ -153,21 +158,22 @@ class Stair:
         return G.Fr(self.R, self.fr([self.width * x, y, 0]))
 
 
+WALL = HALF - 0.62  # wall flights' low landing: 2 cm proud of the floor course (HALF - 0.6)
 STAIRS = [  # (low end, high end, up, tier): every way is up for someone
-    Stair([6.5, -8.5, -4.6], [-0.2, -8.5, 0.0], Z, 2.6),
+    Stair([6.5, -8.5, -4.6], [-0.2, -8.5, -0.02], Z, 2.6),  # its landing 2 cm under the hero's
     Stair([-10.5, 1.0, -5.5], [-2.0, 9.5, 3.4], Z, 2.4),
     Stair([10.0, -1.0, -9.0], [3.5, 8.5, -1.0], Z, 2.4),
-    Stair([-3.0, 11.0, -9.0], [7.5, 11.0, -3.0], Z, 2.2),
+    Stair([-3.0, 11.0, -9.0], [7.5, 11.0, -3.02], Z, 2.2),  # 2 cm off the landing of flight 13
     Stair([8.5, 2.0, 14.0], [0.5, 9.0, 6.5], -Z, 2.4),
     Stair([-9.5, -2.0, 12.5], [-3.5, 6.5, 6.0], -Z, 2.2),
     Stair([2.5, -4.5, 16.0], [9.5, -9.0, 10.5], -Z, 2.4),
-    Stair([-12.4, 4.5, 1.5], [-5.5, 4.5, 8.5], X, 2.2, 0),
-    Stair([-12.4, -3.5, 11.5], [-6.5, -3.5, 16.5], X, 2.2, 1),
-    Stair([12.4, -4.5, 6.5], [5.5, -4.5, 0.5], -X, 2.4, 0),
-    Stair([12.4, 5.0, -2.0], [7.0, 5.0, -7.5], -X, 2.2, -1),
-    Stair([4.0, 12.4, 1.5], [4.0, 6.5, 6.5], -Y, 2.4, 0),
-    Stair([-7.5, 12.4, 9.5], [-1.5, 7.5, 9.5], -Y, 2.2, 1),
-    Stair([8.0, 12.4, -6.0], [8.0, 8.0, -11.5], -Y, 2.2, -1),
+    Stair([-WALL, 4.5, 1.5], [-5.5, 4.5, 8.5], X, 2.2, 0),
+    Stair([-WALL, -3.5, 11.5], [-6.5, -3.5, 16.5], X, 2.2, 1),
+    Stair([WALL, -4.5, 6.48], [5.5, -4.5, 0.5], -X, 2.4, 0),  # 2 cm off the cornice's underside
+    Stair([WALL, 5.0, -2.0], [7.0, 5.0, -7.5], -X, 2.2, -1),
+    Stair([4.0, WALL, 1.5], [4.0, 6.5, 6.5], -Y, 2.4, 0),
+    Stair([-7.5, WALL, 9.5], [-1.5, 7.5, 9.5], -Y, 2.2, 1),
+    Stair([8.0, WALL, -6.0], [8.0, 8.0, -11.5], -Y, 2.2, -1),
 ]
 HERO = dict(start=np.array([-2.9, -7.6, 0.0]), fwd=np.array([0.18, 1.0, 0.0]))
 WALKERS = [  # (stair, s at t 0, speed in s per second, lamp watts)
@@ -196,8 +202,8 @@ def middle(rng):
     """What stands in the void and does not turn: the hero's landing, the flights, lamps, chains, roots, rubble."""
     g = G.Geo()
     g.lamps, g.falls, g.banners = [], [], []
-    g.add("step", *G.box([-9.0, -13.0, -0.6], [-0.4, -3.4, 0.0]), tone=1.05)
-    g.add("stone", *G.box([-9.2, -13.0, -1.0], [-0.2, -3.2, -0.6]), tone=0.85)
+    g.add("step", *G.box([-9.0, -12.6, -0.6], [-0.4, -3.4, 0.0]), tone=1.05)  # ends at the floor of tier 0
+    g.add("stone", *G.box([-9.2, -13.0, -1.0], [-0.22, -3.2, -0.58]), tone=0.85)  # 2 cm into the landing
     g.add("stone", *G.box([-8.6, -12.8, -9.0], [-6.8, -6.5, -1.0]), tone=0.7)
     for x in (-8.7, -4.6, -0.8):  # parapet posts by the edge
         g.add("stone", *G.lathe([(0, 0), (0.3, 0), (0.3, 0.2), (0.2, 0.3), (0.2, 1.0), (0.3, 1.1), (0.3, 1.25), (0.12, 1.5), (0, 1.5)], 8),
@@ -238,12 +244,12 @@ def dress(g, st, i, rng):
         g.add("stone", *G.cbox([0, 0, 0.25], [0.9, 0.9, 0.5]), fr=top.at([0.9, 0.6, 0]), tone=1.1)
         g.add("statue", *statue(1.9), fr=top.at([0.9, 0.6, 0.5]).turn(G.rotz(np.pi)), flat=False)
     else:  # a portal standing on the landing
-        V, F = G.arch_wall(3.0, 3.6, 0.5, 0.6, 2.4, 1.7, 6, 0.72)
+        V, F = G.arch_wall(3.0, 3.56, 0.5, 0.6, 2.4, 1.7, 6, 0.72)  # 2 cm under the cornice above
         g.add("stone", V, F, fr=top.at([-1.5, 1.0, 0]), tone=1.1)
         g.add("stone", *G.band(np.vstack([[0.45, 0], G.arch_curve(0.45, 2.55, 1.7, 8), [2.55, 0]]), 0.26, 0.14), fr=top.at([-1.5, 1.0, 0]), tone=1.2)
     post = low.at([-0.9, 0.9, 0])
     g.add("iron", *G.lathe([(0, 0), (0.12, 0), (0.05, 0.15), (0.04, 2.2), (0, 2.2)], 6), fr=post)
-    g.add("iron", *G.box([-0.02, 0, 2.15], [0.02, 0.45, 2.2]), fr=post)
+    g.add("iron", *G.box([-0.02, 0, 2.15], [0.02, 0.45, 2.18]), fr=post)
     g.lamps.append((lantern(g, post.at([0, 0.42, 2.15])), st.up, 26, st.tier))
     if i % 3 == 0:
         g.falls.append((top([1.2, 1.25, -0.2]), -st.up, st.R[:, 0], 9.0 + 6 * rng.random(), st.tier, "water"))
@@ -289,7 +295,7 @@ def tower(g, c, z0, levels, rng, side=4.6):
             f2 = G.Fr(R, np.array([c[0], c[1], z]) + R @ np.array([-side / 2, -side / 2, 0]))
             g.add("stone", *G.arch_wall(side, 5.5, 0.3, 1.0, side - 1.0, 2.5, 6, 0.72, back=False), fr=f2, tone=1.0 + 0.2 * rng.random())
             g.add("stone", *G.band(np.vstack([[0.85, 0], G.arch_curve(0.85, side - 0.85, 2.5, 8), [side - 0.85, 0]]), 0.3, 0.16), fr=f2, tone=1.25)
-            g.add("dark", *G.box([1.0, 0.02, 0], [side - 1.0, 0.28, 4.3]), fr=f2)
+            g.add("dark", *G.box([1.0, 0.02, -0.02], [side - 1.0, 0.28, 4.3]), fr=f2)
             g.add("stone", *G.box([-0.25, -0.35, 5.5], [side + 0.25, 0.3, 6.0]), fr=f2, tone=1.05)
             g.add("stone", *G.lathe([(0, 0), (0.34, 0), (0.24, 0.4), (0.22, 5.0), (0.34, 5.5), (0, 5.5)], 8), fr=f2.at([0, 0, 0]), flat=False, tone=1.15)
             if rng.random() < 0.5:
