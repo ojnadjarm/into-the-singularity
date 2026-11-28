@@ -3,11 +3,11 @@
  "version": 2,
  "medium": "oil",
  "px_per_stroke": 3.0,
- "max_px": 160.0,
+ "max_px": 90,
  "size": 1.15,
  "aspect": 2.0,
  "colour_levels": 0,
- "edge_spill_px": 3,
+ "edge_spill_px": 1,
  "block": 1.8,
  "hug": 0.4,
  "face": [
@@ -26,10 +26,10 @@
  },
  "mark": {
   "width": 2.6,
-  "aspect": 3.0,
+  "aspect": 2.0,
   "reach": 3.0,
-  "light": 0.5,
-  "dark": 0.8,
+  "light": 0.25,
+  "dark": 0.6,
   "fade": [
    0.15,
    0.6
@@ -59,8 +59,8 @@
    10.0
   ]
  },
- "broken": 1.2,
- "tints": 0.55,
+ "broken": 0.5,
+ "tints": 0.35,
  "shadow_tint": [
   0.3,
   0.34,
@@ -109,11 +109,12 @@
  "face_min_px": 2.0,
  "air": {
   "z": [
-   30.0,
-   50.0
+   12.0,
+   25.0
   ],
   "broken": 0.6,
-  "body": 0.6,
+  "body": 0.3,
   "face": 0.0
- }
+ },
+ "glaze": 1
 }
