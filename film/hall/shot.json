@@ -1,0 +1,7 @@
+{
+ "name": "hall-designs",
+ "scene": "stage",
+ "fps": 24,
+ "size": [1920, 1080],
+ "ref": {"samples": 24, "scale": 1.0, "vol_samples": 64}
+}
