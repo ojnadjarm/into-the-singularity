@@ -5,5 +5,10 @@
  "size": [1920, 1080],
  "target": "~/agent-work/evidence/T2010/target-B2.png",
  "work": "~/agent-work/motion/the-well",
- "ref": {"samples": 24, "scale": 1.0, "vol_samples": 64}
+ "ref": {"samples": 24, "scale": 1.0, "vol_samples": 64},
+ "qa": {"golden": [84, 180, 208, 300],
+        "loupes": {"tower_edge": {"frame": 180, "window": [965, 430, 480, 270]},
+                   "lamp_chain": {"frame": 84, "window": [1340, 90, 480, 270]},
+                   "bearer": {"frame": 180, "window": [315, 680, 480, 270]},
+                   "slide_wall": {"frame": 208, "window": [1400, 400, 480, 270]}}}
 }
