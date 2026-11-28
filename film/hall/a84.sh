@@ -8,8 +8,8 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=$E
 PY=$HOME/.local/opt/inkwash/bin/python
 LOOK=looks/${LOOK:-hall-air}.json
 case "$1" in
-  ref) rm -f "$HOME/agent-work/motion/T2056/a84/draft/ref/f_0084.json"; exec "$PY" -m atelier.cli ref a84 --frames 84 --scale ${SCALE:-0.5} --out "$HOME/agent-work/motion/T2056/a84/draft/ref" ;;
-  crop) exec heavy run --ticket T2056 -- "$PY" -m atelier.cli qa crop a84 --frame 84 --window "$2" --look "$LOOK" -j 1 "${@:3}" ;;
-  strip) for w in 1.6 3.2 4.8; do W=$w heavy run --ticket T2056 -- "$PY" -m atelier.cli paint a84 --frames 84 --draft --look "$LOOK" -j 1 --work "$HOME/agent-work/motion/T2056/w$w"; done ;;
-  paint) exec heavy run --ticket T2056 -- "$PY" -m atelier.cli paint a84 --frames 84 --look "$LOOK" -j 1 ;;
+  ref) rm -f "$HOME/agent-work/motion/T2058/a84/draft/ref/f_0084.json"; exec "$PY" -m atelier.cli ref a84 --frames 84 --scale ${SCALE:-0.5} --out "$HOME/agent-work/motion/T2058/a84/draft/ref" ;;
+  crop) exec heavy run --ticket T2058 -- "$PY" -m atelier.cli qa crop a84 --frame 84 --window "$2" --look "$LOOK" -j 1 "${@:3}" ;;
+  strip) for w in 1.6 3.2 4.8; do W=$w heavy run --ticket T2058 -- "$PY" -m atelier.cli paint a84 --frames 84 --draft --look "$LOOK" -j 1 --work "$HOME/agent-work/motion/T2058/w$w"; done ;;
+  paint) exec heavy run --ticket T2058 -- "$PY" -m atelier.cli paint a84 --frames 84 --look "$LOOK" -j 1 ;;
 esac

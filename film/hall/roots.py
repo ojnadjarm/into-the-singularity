@@ -20,27 +20,30 @@ def noise(rng, n, span):
     return np.interp(np.arange(n) / span + rng.random(), np.arange(k), rng.uniform(-1, 1, k))
 
 
-def tube(path, rad, n, rng, flute=0.14, knots=()):
-    """A root's tube: its section has lobes that turn along it, it swells and pinches, and swells at `knots` (indices)."""
+def tube(path, rad, n, rng, flute=0.14, knots=(), fine=1.0):
+    """A root's tube: its section has lobes that turn along it, it swells and pinches, and swells at `knots` (indices);
+    `fine`: its rings are this many times closer than a root's own."""
     P = np.asarray(path, float)
     m = len(P)
     r = np.broadcast_to(np.asarray(rad, float), (m,)).copy()
-    r *= 1.0 + 0.16 * noise(rng, m, 3.0)
+    r *= 1.0 + 0.16 * noise(rng, m, 3.0 * fine)
     for k in knots:
-        r = np.maximum(r, r[k] * (1.0 + 0.3 * np.exp(-0.5 * ((np.arange(m) - k) / 1.2) ** 2)) * (np.abs(np.arange(m) - k) < 4))
+        r = np.maximum(r, r[k] * (1.0 + 0.3 * np.exp(-0.5 * ((np.arange(m) - k) / (1.2 * fine)) ** 2)) * (np.abs(np.arange(m) - k) < 4 * fine))
     t = np.gradient(P, axis=0)
     t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-12
     u = np.cross(t[0], [0.3, 0.5, 0.81])
     u /= np.linalg.norm(u)
     ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
     lobes = 2 if n < 9 else int(rng.integers(3, 5))
-    turn = np.cumsum(rng.uniform(0.15, 0.5) * (2.0 / lobes) ** 2 * (1 + 0.5 * noise(rng, m, 5.0))) + rng.uniform(0, 6)
+    turn = np.cumsum(rng.uniform(0.15, 0.5) * (2.0 / lobes) ** 2 * (1 + 0.5 * noise(rng, m, 5.0 * fine)) / fine) + rng.uniform(0, 6)
     V = []
     for i in range(m):
         u = u - t[i] * (u @ t[i])
         u /= np.linalg.norm(u)
         v = np.cross(t[i], u)
         f = 1.0 + flute * np.cos(lobes * ang + turn[i]) + 0.5 * flute * np.cos((lobes + 1) * ang - 0.7 * turn[i])
+        if n >= 24:  # a great trunk: uneven ribs
+            f = 1.0 + flute * (0.5 * np.cos(3 * ang + turn[i]) + 0.35 * np.cos(5 * ang - 0.7 * turn[i] + 1.0) + 0.22 * np.cos(8 * ang + 1.3 * turn[i]))
         V.append(P[i] + (r[i] * f)[:, None] * (np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * v))
     V = np.vstack(V + [V[0].mean(0)[None], V[-1].mean(0)[None]])
     F = []
@@ -55,14 +58,14 @@ def tube(path, rad, n, rng, flute=0.14, knots=()):
 
 
 def sides(r):
-    return 3 if r < HAIR else 5 if r < 0.035 else 7 if r < 0.12 else 9 if r < 0.2 else 16
+    return 3 if r < HAIR else 5 if r < 0.035 else 7 if r < 0.12 else 9 if r < 0.2 else 16 if r < 0.3 else 24
 
 
-def add(g, fr, rng, path, rad, knots=(), tone=None, flute=0.14):
+def add(g, fr, rng, path, rad, knots=(), tone=None, flute=0.14, n=None, fine=1.0):
     global own
     own = True
     try:
-        g.add("root", *tube(path, rad, sides(rad[0]), rng, (flute if rad[0] >= 0.12 else 0.6 * flute) if rad[0] >= HAIR else 0.0, knots), fr=fr, flat=False,
+        g.add("root", *tube(path, rad, n or sides(rad[0]), rng, (flute if rad[0] >= 0.12 else 0.6 * flute) if rad[0] >= HAIR else 0.0, knots, fine), fr=fr, flat=False,
               tone=rng.uniform(1.1, 2.3) if tone is None else tone)
     finally:
         own = False
@@ -72,12 +75,12 @@ def regrow(V, n, rng):
     """A plain tube (rings of n, two ends) made again as a root's: more rings, more sides, fluted."""
     c = V[:-2].reshape(-1, n, 3)
     r, c = np.linalg.norm(c - c.mean(1, keepdims=True), axis=2).mean(1), c.mean(1)
-    m = 2 * len(c) - 1
+    m = (4 if r[0] >= 0.3 else 2) * (len(c) - 1) + 1  # the big ones in short rings: no long facet
     s = np.linspace(0, len(c) - 1, m)
     P = np.column_stack([np.interp(s, np.arange(len(c)), c[:, j]) for j in range(3)])
     P[1:-1] = 0.25 * P[:-2] + 0.5 * P[1:-1] + 0.25 * P[2:]
     rad = np.interp(s, np.arange(len(c)), r)
-    return tube(P, rad, sides(rad[0]), rng, 0.2, rng.choice(m, max(m // 20, 1), replace=False))
+    return tube(P, rad, sides(rad[0]), rng, 0.2, rng.choice(m, max(len(c) // 10, 1), replace=False), (m - 1) / (2.0 * (len(c) - 1)))
 
 
 def root(g, fr, rng, p, d, Lm, r, pull=DOWN, kids=2, face=None, wild=0.5, grip=0.22):
