@@ -42,3 +42,17 @@ func test_the_hall_pack_loads_in_under_5_s() -> void:
 		if lo.drawn:
 			drawn += lo.tris.size() / 3
 	assert_between(drawn, 1, 700000)
+
+func test_the_hall_stone_comes_in_chunks_within_an_8_m_cell() -> void:
+	var p := Pack4.read("res://pack/hall.glb")
+	var n := 0
+	for lo in p.lofts:
+		if lo.name != "stone":
+			continue
+		n += 1
+		var V := lo.keys[0]
+		var box := AABB((V[lo.tris[0]] + V[lo.tris[1]] + V[lo.tris[2]]) / 3.0, Vector3.ZERO)
+		for f in range(0, lo.tris.size(), 3):
+			box = box.expand((V[lo.tris[f]] + V[lo.tris[f + 1]] + V[lo.tris[f + 2]]) / 3.0)
+		assert_lt(box.size[box.get_longest_axis_index()], 8.001, "a stone chunk's face centres")
+	assert_gt(n, 100)

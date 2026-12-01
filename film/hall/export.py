@@ -18,6 +18,7 @@ BUDGET = 700_000  # triangles in a cut of the whole hall
 BESIDE = ("ghost", "mist")  # what lies beside the cut: it shades and hazes, it is not drawn
 BAY = (np.array([-7.0, -14.5, -6.5]), np.array([9.0, -1.0, 8.0]))  # the chamber's box: the bearer's bay and the flight he climbed
 TESSERACT = (np.array([1.5, -6.0, 1.0, 0.4]), 0.5)  # its centre (w last) and half size
+CELL, CHUNKED = 8.0, 20_000  # m; static lofts over this many triangles go to the hall in chunks of a CELL grid (T2124)
 
 
 def hall():
@@ -49,6 +50,13 @@ def subset(lo, faces):
                     lo.uv[used], lo.tone[used], lo.part[used])
     out.pairs, out.tris = pack.split(out.keys, out.F)
     return out
+
+
+def chunks(lo, cell=CELL):
+    """The loft as one loft a grid cell its faces' centres fall in: Godot culls each by its own box."""
+    c = np.floor(lo.keys[0][lo.F].mean(1) / cell).astype(np.int64)
+    which = np.unique(c, axis=0, return_inverse=True)[1].ravel()
+    return [subset(lo, which == i) for i in range(which.max() + 1)]
 
 
 def tubes(lo):
@@ -128,12 +136,14 @@ def main():
     pack.write(os.path.join(OUT, "chamber.glb"), chamber, [tesseract()])
     rest = sum(len(lo.tris) for lo in lofts if lo.drawn and lo.name != "root")
     whole = [thin(lo, BUDGET - rest) if lo.name == "root" else lo for lo in lofts]
+    whole = [c for lo in whole for c in (chunks(lo) if lo.drawn and len(lo.ws) == 1 and len(lo.tris) > CHUNKED else [lo])]
     pack.write(os.path.join(OUT, "hall.glb"), whole)
     for name, ls in (("chamber", chamber), ("hall", whole)):
         p = os.path.join(OUT, name + ".glb")
         print("%s: %.1f MB, %d triangles a cut (%d drawn), %s" % (
             name, os.path.getsize(p) / 1e6, sum(len(lo.tris) for lo in ls), sum(len(lo.tris) for lo in ls if lo.drawn),
-            ", ".join("%s %d" % (lo.name, len(lo.tris)) for lo in ls)))
+            ", ".join("%s %d%s" % (n, sum(len(lo.tris) for lo in ls if lo.name == n), " in %d" % c if c > 1 else "")
+                      for n, c in zip(*np.unique([lo.name for lo in ls], return_counts=True)))))
     print("export %.1f s" % (time.time() - t0))
 
 

@@ -1,16 +1,17 @@
 extends Node3D
-## The whole hall cut on the GPU, unlit, from the approved camera: frame ms at rest and sliding (BENCH lines), or
-## STILL_DIR: one picture a w of STILL_WS, then quit.
+## The whole hall cut on the GPU, unlit, from BENCH_VIEW (default the approved camera): frame ms at rest and sliding
+## (BENCH lines), or STILL_DIR: one picture a w of STILL_WS, then quit.
 
-const EYE := Vector3(9.0, -12.3, 0.5)
-const AT := Vector3(-3.0, -2.0, 2.6)
-## The approved 13 mm lens on a 36 mm sensor, as a horizontal field of view.
-const FOV := 108.29
+## eye, at (pack coordinates), horizontal field of view, rest w. approved: the 13 mm lens on a 36 mm sensor; foot,
+## top: a player's eye at the start and the top of the climbed flight (path/rules.py S0, S1).
+const VIEWS := {"approved": [Vector3(9.0, -12.3, 0.5), Vector3(-3.0, -2.0, 2.6), 108.29, 3.2],
+	"foot": [Vector3(3.24, -8.5, -0.67), Vector3(-1.0, -8.5, 0.0), 90.0, 0.01],
+	"top": [Vector3(0.02, -8.5, 1.53), Vector3(-4.0, -2.0, 3.0), 90.0, 0.78]}
 const WARM := 2.0
-const REST_W := 3.2
 
 var seconds := float(OS.get_environment("BENCH_SECONDS")) if OS.has_environment("BENCH_SECONDS") else 10.0
 var still_dir := OS.get_environment("STILL_DIR")
+var view: Array = VIEWS[OS.get_environment("BENCH_VIEW") if OS.has_environment("BENCH_VIEW") else "approved"]
 var t := 0.0
 var rest := PackedFloat32Array()
 var slide := PackedFloat32Array()
@@ -36,12 +37,12 @@ func _ready() -> void:
 	add_child(env)
 	var cam := Camera3D.new()
 	cam.keep_aspect = Camera3D.KEEP_WIDTH
-	cam.fov = FOV
+	cam.fov = view[2]
 	cam.far = 1000.0
 	add_child(cam)
-	cam.look_at_from_position(Pack4.TO_GODOT * EYE, Pack4.TO_GODOT * AT, Vector3.UP)
+	cam.look_at_from_position(Pack4.TO_GODOT * view[0], Pack4.TO_GODOT * view[1], Vector3.UP)
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
-	Loft4.slice_at(REST_W)
+	Loft4.slice_at(view[3])
 	print("BENCH hall %d triangles a cut, built in %d ms, %s, %s" % [tris, Time.get_ticks_msec() - t0, get_viewport().size, RenderingServer.get_video_adapter_name()])
 	if still_dir:
 		_stills()
