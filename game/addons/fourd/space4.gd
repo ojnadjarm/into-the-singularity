@@ -176,6 +176,9 @@ class Ramp:
 		return PackedVector3Array([Vector3(foot.dot(up) + rise / length * q.x, c - hw, c + hw)])
 
 var shapes: Array = []
+## The slice's w over a point while he walks a bent slice (Twist4), else none: his body is then asked place by place at
+## the w there, with no thickness along w.
+var field := Callable()
 var air: Array[Box] = []
 var _grid := {}
 var _air_grid := {}
@@ -223,6 +226,8 @@ func solid(p: Vector4) -> bool:
 
 ## His body stands at feet (his own up an axis) without touching a solid; with air, his middle at feet + up is all air.
 func is_free(feet: Vector4, up: Vector3) -> bool:
+	if field.is_valid():
+		return _free_bent(feet, up)
 	var box := _body(feet, up)
 	for sh in _near(box[0], box[1]):
 		for s in sh.blocks(box[0], box[1]):
@@ -240,14 +245,39 @@ func is_free(feet: Vector4, up: Vector3) -> bool:
 			return false
 	return _in_air(c)
 
+## His body on a bent slice: a 5 x 5 grid of columns over his feet BODY / 2 apart, each from STEP + LIFT to HEAD along
+## up at the field's w there (the pilot's bend.ts stands); with air, each column's middle is air.
+func _free_bent(feet: Vector4, up: Vector3) -> bool:
+	var ax := up.abs().max_axis_index()
+	var box := _body(feet, up)
+	var near := _near(box[0], box[1])
+	for i in 5:
+		for j in 5:
+			var a := Vector3(feet.x, feet.y, feet.z)
+			a[(ax + 1) % 3] += (i - 2) * BODY / 2.0
+			a[(ax + 2) % 3] += (j - 2) * BODY / 2.0
+			var w: float = field.call(a)
+			var b := a
+			a[ax] = box[0][ax]
+			b[ax] = box[1][ax]
+			for sh in near:
+				for s in sh.blocks(a, b):
+					if s.x <= w and s.y >= w:
+						return false
+			var m := (a + b) / 2.0
+			if not air.is_empty() and not _in_air(Vector4(m.x, m.y, m.z, w)):
+				return false
+	return true
+
 ## The top he stands on at feet: the highest not above feet + STEP along up; -INF where there is none.
 func ground(feet: Vector4, up: Vector3) -> float:
 	var p := Vector3(feet.x, feet.y, feet.z)
 	var top := p.dot(up) + STEP + 1e-6
 	var best := -INF
+	var w: float = field.call(p) if field.is_valid() else feet.w
 	for sh in _column(p, up):
 		for t in sh.tops(p, up):
-			if feet.w >= t.y and feet.w <= t.z and t.x <= top and t.x > best:
+			if w >= t.y and w <= t.z and t.x <= top and t.x > best:
 				best = t.x
 	return best
 

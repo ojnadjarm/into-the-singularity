@@ -46,6 +46,8 @@ func step() -> void:
 	i.pitch = _look.y + pad.y
 	_look = Vector2.ZERO
 	i.use = Input.is_action_pressed("blink")
+	i.turn = Input.is_action_pressed("bend")
+	i.alt = Input.is_action_pressed("stake")
 	# a wheel notch turns a held blink's dial by one notch this tick
 	if i.use:
 		i.slide += _wheel * Blink4.NOTCH / (Blink4.DIAL * Walker4.DT)
