@@ -4,6 +4,7 @@ afloat), and a flight beside the cut whose shadow lies in the lit air and on his
 import copy
 import importlib.util
 import os
+import sys
 
 import numpy as np
 
@@ -17,7 +18,12 @@ _spec = importlib.util.spec_from_file_location("a84_scene", os.path.join(os.path
 S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
 
+from atelier import marks  # noqa: E402
+from atelier.anchor import concat, mix, unit  # noqa: E402
 from atelier.scene import Camera, Light  # noqa: E402
+
+sys.path.insert(0, HERE)
+import drawn  # noqa: E402
 
 A, G, E, world = S.A, S.G, S.E, S.world
 V3 = lambda k, v: np.array([float(x) for x in os.environ.get(k, v).split(",")])  # noqa: E731
@@ -32,6 +38,8 @@ MOON_FROM, MOON_AT = V3("MOON_FROM", "0,12,19"), V3("MOON_AT", "-13,-4,6")  # th
 RAKE_FROM, RAKE_AT = V3("RAKE_FROM", "-4,-8.5,10"), V3("RAKE_AT", "3,-8.5,-2.5")  # down the flight he climbed: treads lit, risers dark
 PALE = (0.62, 0.72, 0.95)
 A_FLIGHT, A84_LIFE, ROOTS_ADD = A.flight, S.life, S.roots.add
+JOINT_TONE, JOINT_OP, JOINT_PATCH, JOINT_PX = E("JOINT_TONE", 0.55), E("JOINT", 0.85), 1.7, 8.0  # course joints: their dark, how strong, m a patch of them, px the shortest drawn
+DUST_R, RIM = E("DUST_R", 3.4), S.BREACH + [0.6, -1.2, 0.0]  # m: the lit dust about the shaft's axis; where the rim lets dust go
 TRUNK_FINE, TRUNK_KNOTS = E("TRUNK_FINE", 7.0), int(E("TRUNK_KNOTS", 4))  # the great trunk's swells: rings a swell, how many knots
 
 
@@ -94,13 +102,49 @@ class Air(S.Air):
 
 class Frame(S.Frame):
     def __init__(self):
-        A.flight, S.life = flight, life
+        lantern, self.lamps, drawn_parts = world.lantern, [], []
+
+        def hung(g, fr, s=1.0, tone=1.0):
+            """A lamp and the rod added just before it: kept for the light, drawn as lines (drawn.py)."""
+            V, n0 = g.parts["iron"][-1][0], S.well.Tagged.count
+            p = lantern(g, fr, s, tone)
+            top = V.mean(0)
+            top[2] = V[:, 2].max()
+            self.lamps.append((fr, s, (top, fr.t), p, fr.R[:, 2]))
+            drawn_parts.append((n0, S.well.Tagged.count + 1))
+            return p
+        A.flight, S.life, world.lantern = flight, life, hung
         try:
             super().__init__()
         finally:
-            A.flight, S.life = A_FLIGHT, A84_LIFE
+            A.flight, S.life, world.lantern = A_FLIGHT, A84_LIFE, lantern
+        self.drawn = np.zeros(len(self.kind), bool)
+        for i, j in drawn_parts:
+            self.drawn[i:j] = True
+        self.bays = [G.Fr(R, R @ np.array([-world.HALF + b * 6.5, world.HALF, tier * world.TIER]))
+                     for tier in S.stage.TIERS for R in (G.rotz(k * np.pi / 2) for k in range(4)) for b in range(4)]
         self.residents = Air(self.residents.ex)
         self.materials = dict(self.materials, sky={"color": (1.0, 0.86, 0.64), "emission": E("SKY_GLOW", 0.6)})
+
+    def seeds(self, t, cam, px_per_stroke):
+        """a84's rule for the drawn edges; the course joints back as dark lines on the stone, in patches; chains and
+        lamps not filled; and what is only drawn (drawn.py)."""
+        s = super(S.Frame, self).seeds(t, cam, px_per_stroke)
+        mark = s.kind > 0
+        part = np.minimum(s.ident & 0xFFFFF, len(self.kind) - 1)
+        kind = self.kind[part]
+        z = np.maximum(np.linalg.norm(s.P - cam.pos, axis=1), 0.1)
+        px = cam.lens_mm / cam.sensor_mm * 1920.0 * s.length_m / z  # the edge's length on the full picture
+        fade = np.clip((S.MARK_FAR - z) / max(S.MARK_FAR - S.MARK_NEAR, 1e-9), S.MARK_FLOOR, 1.0)
+        root = s.material == sorted(self.materials).index("root")  # a root is round: no drawn edge
+        edge = fade * (px > S.MIN_LEN_PX) * (kind < 2) * ((kind == 0) | (z < S.SMALL_REACH)) * ~root
+        joint = mark & (kind == 2)
+        patch = unit(mix(*(np.floor(s.P[:, i] / JOINT_PATCH).astype(np.int64) for i in range(3)), 0x70))
+        some = JOINT_OP * np.clip((patch - 0.3) / 0.2, 0.0, 1.0) * (px > JOINT_PX)
+        s.opacity = (s.opacity * np.where(joint, some, np.where(mark, edge, 1.0)) * ~self.drawn[part]).astype(np.float32)
+        s.kind[joint], s.tone[joint], s.width_m[joint] = marks.ON, JOINT_TONE, 0.02
+        lines = drawn.lines(self.bays, self.lamps, (S.BREACH, S.SHAFT_AT, DUST_R), RIM, t)
+        return concat([s, marks.place(lines, cam, px_per_stroke, seed=2100)])
 
 
 def scene():

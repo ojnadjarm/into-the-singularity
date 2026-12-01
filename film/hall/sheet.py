@@ -1,5 +1,5 @@
 """sheet.py WORK OUT: the designs' sheet (target, then A, B, C: plain, painted, close-up) and each design alone at
-1920 wide, from WORK/<a|b|c>/{ref,oil-tight}/f_0084.*; the plain picture is a head-lit clay of the reference passes."""
+1920 wide, from WORK/<a|b|c>/{ref,oil-tight}/f_0084.*; the plain picture is a head-lit clay of the reference's normal and depth."""
 import importlib
 import json
 import os
@@ -21,16 +21,15 @@ FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
 
 
 def clay(prefix):
-    """A head-lit clay picture (H, W, 3) uint8 from a reference frame's normal, depth and albedo."""
-    N, D, A = (refio.read_exr("%s.%s.exr" % (prefix, k)) for k in ("normal", "depth", "albedo"))
+    """A head-lit clay picture (H, W, 3) uint8 from a reference frame's normal and depth."""
+    N, D = (refio.read_exr("%s.%s.exr" % (prefix, k)) for k in ("normal", "depth"))
     n = np.stack([N[k] for k in "XYZ"], -1)
     with open(prefix + ".json") as fh:
         R = np.array(json.load(fh)["camera"]["R"])
     L = R @ np.array([-0.45, 0.55, 0.7])
     sh = np.clip(n @ (L / np.linalg.norm(L)), 0, 1) * 0.8 + 0.2 + 0.15 * n[..., 2]
-    lum = np.clip(np.stack([A[k] for k in "RGB"], -1).mean(-1) / 0.13, 0.05, 1.6) ** 0.5
     fog = np.exp(-np.clip(D["V"], 0, 80) / 60.0)
-    g = (np.clip(sh * lum * fog + (1 - fog) * 0.75, 0, 1.3) / 1.3) ** 0.8
+    g = (np.clip(sh * fog + (1 - fog) * 0.75, 0, 1.3) / 1.3) ** 0.8
     return (255 * np.repeat(g[..., None], 3, -1)).astype(np.uint8)
 
 
