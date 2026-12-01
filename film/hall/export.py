@@ -19,7 +19,7 @@ import route  # noqa: E402
 import slicer as S  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "..", "game", "pack")
-BUDGET = 700_000  # triangles in a cut of the whole hall
+BUDGET = 1_000_000  # triangles in a cut of the whole hall (T2153: 700 k kept 47 roots)
 BESIDE = ("ghost", "mist")  # what lies beside the cut: it shades and hazes, it is not drawn
 BAY = (np.array([-7.0, -14.5, -6.5]), np.array([9.0, -1.0, 8.0]))  # the chamber's box: the bearer's bay and the flight he climbed
 TESSERACT = (np.array([1.5, -6.0, 1.0, 0.4]), 0.5)  # its centre (w last) and half size
@@ -88,16 +88,18 @@ def tube_faces(m, s):
 
 
 def thin(lo, budget):
-    """The roots, thinned: hair goes; every other ring and half the sides (the great trunk whole); then the thickest
-    first while their cut fits the budget."""
+    """The roots, thinned: hair goes; every other ring and half the sides (the great trunk whole), the thin ones
+    (under 9 sides) three sides and open ends, the thinnest every third ring; then the thickest first while their cut
+    fits the budget."""
     pieces = []
     for i, s, m, r in tubes(lo):
         if s == 3:
             continue
-        rings = np.arange(m) if s == 48 else np.unique(np.append(np.arange(0, m, 2), m - 1))
-        sides = np.arange(s) if s == 48 else np.unique(np.round(np.linspace(0, s, -(-s // 2), endpoint=False)).astype(int))
+        rings = np.arange(m) if s == 48 else np.unique(np.append(np.arange(0, m, 3 if s == 5 else 2), m - 1))
+        sides = np.arange(s) if s == 48 else np.unique(np.round(np.linspace(0, s, 3 if s < 9 else -(-s // 2), endpoint=False)).astype(int))
         keep = np.append((i + rings[:, None] * s + sides[None]).ravel(), [i + m * s, i + m * s + 1])
-        pieces.append((r, keep, tube_faces(len(rings), len(sides))))
+        f = tube_faces(len(rings), len(sides))
+        pieces.append((r, keep, f[:-2 * len(sides)] if s < 9 else f))
     pieces.sort(key=lambda p: -p[0])
     V, F, off, used = [], [], 0, 0
     for r, keep, f in pieces:
@@ -109,7 +111,7 @@ def thin(lo, budget):
     keep = np.concatenate(V)
     out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, lo.keys[:, keep], np.vstack(F), lo.uv[keep], lo.tone[keep], lo.part[keep])
     out.pairs, out.tris = pack.split(out.keys, out.F)
-    print("roots thinned: %d of %d tubes, %d triangles a cut" % (len(V), len(pieces), len(out.tris)))
+    print("roots thinned: %d of %d tubes, %d triangles a cut, the thinnest %.3f m" % (len(V), len(pieces), len(out.tris), pieces[len(V) - 1][0]))
     return out
 
 
@@ -167,14 +169,15 @@ def main():
         if faces.any():
             chamber.append(subset(lo, faces))
     chamber = [subset(lo, route.keep(lo)) for lo in chamber] + route.pieces()  # L0: the chamber's 4D route (T2144)
-    pack.write(os.path.join(OUT, "chamber.glb"), chamber, [tesseract()])
-    with open(os.path.join(OUT, "chamber.json"), "w") as f:
-        json.dump(colliders(chamber, [tesseract()]), f)
+    if "--hall" not in sys.argv:  # the chamber pack as it is
+        pack.write(os.path.join(OUT, "chamber.glb"), chamber, [tesseract()])
+        with open(os.path.join(OUT, "chamber.json"), "w") as f:
+            json.dump(colliders(chamber, [tesseract()]), f)
     if "--chamber" in sys.argv:  # the hall pack as it is
         return
     rest = sum(len(lo.tris) for lo in lofts if lo.drawn and lo.name != "root")
     whole = [thin(lo, BUDGET - rest) if lo.name == "root" else lo for lo in lofts]
-    whole = [c for lo in whole for c in (chunks(lo) if lo.drawn and len(lo.ws) == 1 and len(lo.tris) > CHUNKED else [lo])]
+    whole = [c for lo in whole for c in (chunks(lo) if lo.drawn and (len(lo.ws) == 1 or lo.name == "root") and len(lo.tris) > CHUNKED else [lo])]
     pack.write(os.path.join(OUT, "hall.glb"), whole)
     for name, ls in (("chamber", chamber), ("hall", whole)):
         p = os.path.join(OUT, name + ".glb")

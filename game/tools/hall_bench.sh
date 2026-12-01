@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hall_bench.sh [--still DIR W,W,W]: the whole hall cut unlit at 1920x1080 on the GPU, X11 on headless weston's Xwayland (BENCH lines)
+# hall_bench.sh [--still DIR W,W,W]: the whole hall cut unlit (BENCH_LOOK=1: with the look) at 1920x1080 on the GPU, X11 on headless weston's Xwayland (BENCH lines)
 set -euo pipefail
 game=$(cd "$(dirname "$0")/.." && pwd)
 env=()

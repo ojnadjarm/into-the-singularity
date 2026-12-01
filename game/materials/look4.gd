@@ -1,0 +1,114 @@
+class_name Look4
+extends RefCounted
+## The approved hall's look as game data: the film's materials (film/well.py, hall/a84/scene.py), the dark, the
+## grade (film/hall/looks/hall-wide.json), his lamp (hall/wide/scene.py).
+
+const LIT := preload("res://materials/loft_lit.gdshader")
+## A layer: colour, scale, lo, hi, amount (half the film's: here nothing else breaks a patch up).
+const WET := [Color(0.016, 0.018, 0.024), Vector3(1.7, 1.7, 0.13), 0.44, 0.6, 0.42]
+const PALE := [Color(0.36, 0.35, 0.3), Vector3(2.6, 2.6, 0.22), 0.6, 0.72, 0.28]
+const MATERIALS := {
+	"stone": {"color": Color(0.103, 0.112, 0.131), "layers": [WET, PALE]},
+	"step": {"color": Color(0.154, 0.158, 0.169), "layers": [WET, PALE]},
+	"root": {"color": Color(0.042, 0.03, 0.021), "layers": [[Color(0.13, 0.095, 0.06), Vector3(2.5, 2.5, 0.7), 0.5, 0.7, 0.35],
+		[Color(0.012, 0.009, 0.008), Vector3(1.3, 1.3, 1.3), 0.55, 0.72, 0.4]]},
+	"dark": {"color": Color(0.004, 0.005, 0.007), "rough": 1.0},
+	"wood": {"color": Color(0.07, 0.04, 0.022), "rough": 0.7},
+	"iron": {"color": Color(0.03, 0.03, 0.034), "rough": 0.45, "metal": 0.8},
+	"cloak": {"color": Color(0.022, 0.024, 0.032), "rough": 0.75},
+	"sky": {"color": Color(1.0, 0.86, 0.64), "emission": 0.6},
+}
+## The look's grade in Lab (atelier oil.grade): value into the dark half, chroma up, flames (L past flame) kept.
+const GRADE := {"l0": -7.0, "lk": 1.25, "a_k": 1.15, "b_k": 1.2, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
+## Steps a side of the grade's colour table.
+const LUT := 32
+const WHITE := Vector3(0.95047, 1.0, 1.08883)
+const WARM := Color(1.0, 0.56, 0.2)
+const LAMP_WATTS := 250.0
+## m past which his lamp lights nothing.
+const LAMP_RANGE := 10.0
+
+## The body drawn lit, as the film's material of that name.
+static func dress(body: Loft4, material: String) -> void:
+	var m: Dictionary = MATERIALS.get(material, MATERIALS.stone)
+	var mat: ShaderMaterial = body.mesh.surface_get_material(0)
+	mat.shader = LIT
+	mat.set_shader_parameter("albedo", m.color)
+	mat.set_shader_parameter("rough", m.get("rough", 0.8))
+	mat.set_shader_parameter("metal", m.get("metal", 0.0))
+	mat.set_shader_parameter("emission", m.get("emission", 0.0))
+	var layers: Array = m.get("layers", [])
+	for i in layers.size():
+		var l: Array = layers[i]
+		var s := "ab"[i]
+		mat.set_shader_parameter("layer_" + s, l[0])
+		mat.set_shader_parameter("scale_" + s, l[1])
+		mat.set_shader_parameter("band_" + s, Vector3(l[2], l[3], l[4]))
+
+## Black sky, no ambient, the film's display curve (clip, then gamma), the grade.
+static func dark() -> WorldEnvironment:
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color.BLACK
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color.BLACK
+	env.environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.environment.adjustment_enabled = true
+	env.environment.adjustment_color_correction = table()
+	return env
+
+## A display colour graded.
+static func grade(c: Color) -> Color:
+	var g := GRADE
+	var t := Vector3(0.4124564 * _lin(c.r) + 0.3575761 * _lin(c.g) + 0.1804375 * _lin(c.b), 0.2126729 * _lin(c.r) + 0.7151522 * _lin(c.g) + 0.072175 * _lin(c.b),
+		0.0193339 * _lin(c.r) + 0.119192 * _lin(c.g) + 0.9503041 * _lin(c.b)) / WHITE
+	var f := Vector3(_f(t.x), _f(t.y), _f(t.z))
+	var lab := Vector3(116.0 * f.y - 16.0, 500.0 * (f.x - f.y), 200.0 * (f.y - f.z))
+	var fl := smoothstep(g.flame_lo, g.flame_hi, lab.x)
+	lab = Vector3(maxf(lerpf(g.l0 + g.lk * lab.x, lab.x, fl), 0.0), lerpf(lab.y * g.a_k, lab.y * g.flame_chroma + g.flame_a, fl),
+		lerpf(lab.z * g.b_k, lab.z * g.flame_chroma + g.flame_b, fl))
+	f.y = (lab.x + 16.0) / 116.0
+	var xyz := Vector3(_inv(f.y + lab.y / 500.0), _inv(f.y), _inv(f.y - lab.z / 200.0)) * WHITE
+	return Color(_srgb(3.2404542 * xyz.x - 1.5371385 * xyz.y - 0.4985314 * xyz.z), _srgb(-0.969266 * xyz.x + 1.8760108 * xyz.y + 0.041556 * xyz.z),
+		_srgb(0.0556434 * xyz.x - 0.2040259 * xyz.y + 1.0572252 * xyz.z))
+
+## The grade as the environment's colour table, made once.
+static func table() -> ImageTexture3D:
+	if _table == null:
+		var slices: Array[Image] = []
+		for b in LUT:
+			var img := Image.create(LUT, LUT, false, Image.FORMAT_RGB8)
+			for g in LUT:
+				for r in LUT:
+					img.set_pixel(r, g, grade(Color(r + 0.5, g + 0.5, b + 0.5) / LUT))
+			slices.append(img)
+		_table = ImageTexture3D.new()
+		_table.create(Image.FORMAT_RGB8, LUT, LUT, LUT, false, slices)
+	return _table
+
+static var _table: ImageTexture3D
+
+static func _lin(v: float) -> float:
+	return v / 12.92 if v < 0.04045 else pow((v + 0.055) / 1.055, 2.4)
+
+static func _srgb(v: float) -> float:
+	v = clampf(v, 0.0, 1.0)
+	return v * 12.92 if v < 0.0031308 else 1.055 * pow(v, 1.0 / 2.4) - 0.055
+
+static func _f(t: float) -> float:
+	return pow(t, 1.0 / 3.0) if t > 0.008856 else 7.787 * t + 16.0 / 116.0
+
+static func _inv(f: float) -> float:
+	return f * f * f if f > 0.206893 else (f - 16.0 / 116.0) / 7.787
+
+## His lamp at w: warm, with a shadow.
+static func lamp(w := 0.0) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = WARM
+	l.omni_range = LAMP_RANGE
+	l.omni_attenuation = 2.0
+	l.shadow_enabled = true
+	l.add_child(Light4.new(w, Light4.energy_of(LAMP_WATTS)))
+	return l

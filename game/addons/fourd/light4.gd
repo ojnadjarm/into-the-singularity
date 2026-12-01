@@ -1,0 +1,44 @@
+class_name Light4
+extends Node
+## A light's place along w: under a Light3D, it dims that light as the slice leaves its w and has its shadow drawn
+## again when the slice moves (the bodies in it change with w, their transforms do not).
+
+## Godot energy a watt of the film's point and spot lights (Blender: W / 4 pi^2 per steradian, lambert's pi).
+const PER_WATT := 1.0 / (4.0 * PI * PI * PI)
+
+var w := 0.0
+## How far along w its light carries.
+var reach := 0.3
+## Its energy seen from its own w.
+var energy := 1.0
+var _seen := NAN
+
+func _init(w_ := 0.0, energy_ := 1.0, reach_ := 0.3) -> void:
+	w = w_
+	energy = energy_
+	reach = reach_
+
+static func energy_of(watts: float) -> float:
+	return watts * PER_WATT
+
+## The share of its light that reaches a slice dw away: whole at its own w, none past the reach.
+static func gain(dw: float, reach_: float) -> float:
+	var x := dw / reach_
+	return maxf(1.0 - x * x, 0.0)
+
+func _ready() -> void:
+	show_at(Loft4.w)
+
+func _process(_delta: float) -> void:
+	if Loft4.w != _seen:
+		show_at(Loft4.w)
+
+## The light as the slice at slice_w sees it.
+func show_at(slice_w: float) -> void:
+	_seen = slice_w
+	var light: Light3D = get_parent()
+	light.light_energy = energy * gain(w - slice_w, reach)
+	if light.shadow_enabled:
+		# off and on: Godot draws a shadow again only when a body's transform changes, and a cut changes without one
+		light.shadow_enabled = false
+		light.shadow_enabled = true

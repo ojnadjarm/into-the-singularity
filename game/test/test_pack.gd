@@ -41,7 +41,7 @@ func test_the_hall_pack_loads_in_under_5_s() -> void:
 	for lo in p.lofts:
 		if lo.drawn:
 			drawn += lo.tris.size() / 3
-	assert_between(drawn, 1, 700000)
+	assert_between(drawn, 1, 1000000)
 
 func test_the_hall_stone_comes_in_chunks_within_an_8_m_cell() -> void:
 	var p := Pack4.read("res://pack/hall.glb")
