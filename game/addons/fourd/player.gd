@@ -1,0 +1,48 @@
+class_name Player4
+extends Node3D
+## The player in the scene: keys, mouse and pad through the input map drive his Walker4 at 60 Hz; the camera at his eye, the slice at his w.
+
+## Radians a pixel of mouse motion.
+const MOUSE := 0.003
+## Radians a second at full stick.
+const PAD := 2.5
+
+var walker: Walker4
+var camera := Camera3D.new()
+var _look := Vector2.ZERO
+
+func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
+	walker = Walker4.new(space, feet, up)
+
+func _ready() -> void:
+	add_child(camera)
+	_place()
+
+func _input(e: InputEvent) -> void:
+	# mouse right and down turn right and look down; his R is the camera's left
+	if e is InputEventMouseMotion:
+		_look -= e.relative * MOUSE
+
+func _physics_process(_delta: float) -> void:
+	step()
+
+## One tick: the intent from the input map, the walker, then the slice and the camera.
+func step() -> void:
+	var i := Intent.new()
+	i.fwd = Input.get_axis("move_down", "move_up")
+	i.strafe = Input.get_axis("move_right", "move_left")
+	i.slide = Input.get_axis("slide_kata", "slide_ana")
+	var pad := Input.get_vector("look_right", "look_left", "look_down", "look_up") * PAD * Walker4.DT
+	i.yaw = _look.x + pad.x
+	i.pitch = _look.y + pad.y
+	_look = Vector2.ZERO
+	walker.tick(i)
+	_place()
+
+func _place() -> void:
+	Loft4.slice_at(walker.feet.w)
+	var b := walker.basis()
+	var eye := walker.eye()
+	var fwd := Pack4.TO_GODOT * Vector3(b[2].x, b[2].y, b[2].z)
+	var up := Pack4.TO_GODOT * Vector3(b[1].x, b[1].y, b[1].z)
+	camera.global_transform = Transform3D(Basis.looking_at(fwd, up), Pack4.TO_GODOT * Vector3(eye.x, eye.y, eye.z))

@@ -9,9 +9,13 @@ const TINT := {"stone": Color(0.58, 0.6, 0.64), "step": Color(0.7, 0.64, 0.52), 
 	"root": Color(0.55, 0.38, 0.22), "cloak": Color(0.42, 0.36, 0.5), "wood": Color(0.55, 0.38, 0.2),
 	"dark": Color(0.1, 0.1, 0.12), "sky": Color(0.9, 0.8, 0.6)}
 
+## The w every loft is cut at.
+static var w := 0.0
+
 ## Every loft is cut at w from now on.
-static func slice_at(w: float) -> void:
-	RenderingServer.global_shader_parameter_set("slice_w", w)
+static func slice_at(w_: float) -> void:
+	w = w_
+	RenderingServer.global_shader_parameter_set("slice_w", w_)
 
 ## The ws the cut walks and the key at each (-1, -2: the first, last key's centroid): held out to the span, tapered past it.
 static func stack(lo: Pack4.Loft) -> Dictionary:
