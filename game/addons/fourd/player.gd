@@ -19,6 +19,7 @@ func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
 	walker = Walker4.new(space, feet, up)
 	_hood = _of(Growth4)
 	_hood.hold = _of(Hold4)
+	_of(Moth4).hood = _hood
 
 func _ready() -> void:
 	add_child(camera)

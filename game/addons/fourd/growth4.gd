@@ -2,7 +2,8 @@ class_name Growth4
 extends Mechanic4
 ## Hood (M7): roots cannot stay where his lamp shines. Lit at home within 4 m, a root steps aside along w into the room
 ## beside over 1.2 s; hooded, it comes home. It waits while he or a body stands in its way; a held one stays. A place
-## in a shadow (M8: anything but roots between the light and it, within the light's reach along w) is dark.
+## in a shadow (M8: anything but roots between the light and it, within the light's reach along w) is dark. A swarm of
+## moths near it (M10) shines on it as his lamp would.
 
 ## m from his lamp within which a root at home is lit.
 const RANGE := 4.0
@@ -73,6 +74,13 @@ static func keep(space: Space4, at: Vector4, reach: float) -> void:
 			r.flames.append([at, reach])
 			r.kept = not dark(r, at, reach, space, skip)
 
+## A root at home lit by a swarm of moths (M10): its middle within Moth4.RANGE and its w within the swarm's reach.
+static func swarmed(r: Root, space: Space4) -> bool:
+	for s in space.swarms:
+		if _dist(r.home, Vector3(s.mid.x, s.mid.y, s.mid.z)) <= Moth4.RANGE and Lamp4.dust(r.span, s.mid.w, Moth4.REACH) > 0.0:
+			return true
+	return false
+
 ## Every root's shapes: roots throw no shadow on roots.
 static func _roots(space: Space4) -> Dictionary:
 	var out := {}
@@ -107,7 +115,7 @@ func step(w: Walker4, _i: Intent) -> void:
 		var shone: bool = lit and lights(r, eye)
 		if shone and not _dark.has(r):
 			_dark[r] = dark(r, eye, REACH, w.space, skip)
-		var target: float = r.aside if r.kept or (shone and not _dark[r]) else 0.0
+		var target: float = r.aside if r.kept or (shone and not _dark[r]) or swarmed(r, w.space) else 0.0
 		var most: float = absf(r.aside) / GO * Walker4.DT
 		var dw := clampf(target - r.shift, -most, most)
 		if dw != 0.0 and r.can_move(w.space, dw, w):

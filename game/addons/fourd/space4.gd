@@ -186,6 +186,8 @@ var bodies: Array = []
 var seals: Array = []
 ## Soil beds a seed is planted in (Sow4.Bed, M9).
 var beds: Array = []
+## Moth swarms (Moth4.Swarm, M10).
+var swarms: Array = []
 ## The slice's w over a point while he walks a bent slice (Twist4), else none: his body is then asked place by place at
 ## the w there, with no thickness along w.
 var field := Callable()
