@@ -157,7 +157,9 @@ def main():
     print("hall built %.1f s" % (time.time() - t0))
     lofts = [weld(lo) for name, b in sorted(bodies.items()) for lo in pack.lofts_of(b, name, name, name not in BESIDE)]
     os.makedirs(OUT, exist_ok=True)
-    open(os.path.join(OUT, ".gdignore"), "w").close()  # Godot reads packs raw, never imports them
+    for f in ("chamber.glb", "hall.glb"):  # Godot reads packs raw, never imports them, and ships them as they are
+        with open(os.path.join(OUT, f + ".import"), "w") as fh:
+            fh.write('[remap]\n\nimporter="keep"\n')
     chamber = []
     for lo in lofts:
         if lo.name == "root" or lo.name in BESIDE:
