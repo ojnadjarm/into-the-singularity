@@ -38,7 +38,7 @@ for id in "${rooms[@]}"; do
 	fi
 	echo "$id $p50" >> "$tmp/ms"
 done
-python3 - "$game" "$tmp" "$out" <<'PY' || rc=1
+PYTHONDONTWRITEBYTECODE=1 python3 - "$game" "$tmp" "$out" <<'PY' || rc=1
 import json, os, sys
 from PIL import Image, ImageDraw, ImageFont
 game, tmp, out = sys.argv[1:]
