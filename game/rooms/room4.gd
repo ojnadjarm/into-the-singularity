@@ -58,3 +58,23 @@ func mech() -> Mechanic4:
 	if _mech == null and mechanic != "":
 		_mech = Mechanic4.find(mechanic)
 	return _mech
+
+## A 4D box (pack coordinates) as a loft to draw: one key, square ends at its span.
+static func box_loft(name: String, material: String, lo: Vector4, hi: Vector4) -> Pack4.Loft:
+	var l := Pack4.Loft.new()
+	l.name = name
+	l.material = material
+	l.drawn = true
+	l.span = Vector2(lo.w, hi.w)
+	l.ws = PackedFloat32Array([(lo.w + hi.w) / 2.0])
+	var v := PackedVector3Array()
+	for k in 8:
+		v.append(Vector3(hi.x if k & 4 else lo.x, hi.y if k & 2 else lo.y, hi.z if k & 1 else lo.z))
+	l.keys.append(v)
+	l.uv.resize(8)
+	l.uv2.resize(8)
+	l.uv2.fill(Vector2(0, 1))
+	l.part.resize(8)
+	for q in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]:
+		l.tris.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
+	return l

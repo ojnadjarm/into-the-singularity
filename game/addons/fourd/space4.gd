@@ -176,6 +176,8 @@ class Ramp:
 		return PackedVector3Array([Vector3(foot.dot(up) + rise / length * q.x, c - hw, c + hw)])
 
 var shapes: Array = []
+## Loose bodies (Body4) whose shapes are among `shapes`.
+var bodies: Array = []
 ## The slice's w over a point while he walks a bent slice (Twist4), else none: his body is then asked place by place at
 ## the w there, with no thickness along w.
 var field := Callable()

@@ -3,8 +3,8 @@ extends RefCounted
 ## One mechanic (the pilot's demos pattern): its id, the Intent verbs it reads, a step after each of his ticks, what it shows.
 
 ## The registry, in order.
-const LIST := ["res://addons/fourd/slide4.gd", "res://addons/fourd/up4.gd", "res://addons/fourd/blink4.gd",
-	"res://addons/fourd/twist4.gd"]
+const LIST := ["res://addons/fourd/slide4.gd", "res://addons/fourd/up4.gd", "res://addons/fourd/hold4.gd",
+	"res://addons/fourd/blink4.gd", "res://addons/fourd/twist4.gd"]
 
 var id := ""
 var name := ""

@@ -3,6 +3,8 @@
 #include "res://addons/fourd/twist4.gdshaderinc"
 
 global uniform float slice_w;
+// A loose body's own shift along w (Body4): it is cut where the slice lies that far back.
+instance uniform float shift = 0.0;
 // Absolute key positions, texel k * n_verts + i, rows of 4096.
 uniform sampler2D keys : filter_nearest;
 uniform bool keyed;
@@ -31,15 +33,15 @@ vec3 loft_bent(vec3 own, vec2 src, out float gone) {
 	for (int i = 0; i < n_stack - 1; i++) {
 		vec3 a = key_at(key_of[i], int(src.x), own);
 		vec3 b = key_at(key_of[i + 1], int(src.y), own);
-		float ga = twist_w(a) - ws[i];
-		float gb = twist_w(b) - ws[i + 1];
+		float ga = twist_w(a) - shift - ws[i];
+		float gb = twist_w(b) - shift - ws[i + 1];
 		if (ga * gb <= 0.0) {
 			// regula falsi on twist_w(mix(a, b, t)) - mix(ws[i], ws[i + 1], t): exact in one step on a level slice
 			float t0 = 0.0;
 			float t1 = 1.0;
 			float t = ga == gb ? 0.0 : ga / (ga - gb);
 			for (int j = 0; j < 4; j++) {
-				float g = twist_w(mix(a, b, t)) - mix(ws[i], ws[i + 1], t);
+				float g = twist_w(mix(a, b, t)) - shift - mix(ws[i], ws[i + 1], t);
 				if (g * ga > 0.0) {
 					t0 = t;
 					ga = g;
@@ -68,7 +70,7 @@ vec3 loft_bent(vec3 own, vec2 src, out float gone) {
 // between gone vertices.
 bool loft_gone(vec3 place, float gone) {
 	if (twist_kind == 0) return false;
-	float w = twist_w(place);
+	float w = twist_w(place) - shift;
 	bool moves = keyed || key_of[0] < 0 || key_of[n_stack - 1] < 0;
 	return w < ws[0] || w > ws[n_stack - 1] || (moves && gone > 0.5);
 }
@@ -78,7 +80,7 @@ vec3 loft_cut(vec3 own, vec2 src) {
 		float gone;
 		return loft_bent(own, src, gone);
 	}
-	float w = slice_w;
+	float w = slice_w - shift;
 	if (w < ws[0] || w > ws[n_stack - 1]) return vec3(0.0);
 	int k = 0;
 	for (int i = 1; i < n_stack - 1; i++) {
