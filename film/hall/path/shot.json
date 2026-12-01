@@ -1,0 +1,12 @@
+{
+ "name": "hall-path",
+ "scene": "scene",
+ "fps": 24,
+ "size": [1920, 1080],
+ "work": "~/agent-work/motion/T2074/path",
+ "ref": {"samples": 24, "scale": 1.0, "vol_samples": 64, "air": true},
+ "qa": {"golden": [60],
+        "loupes": {"join": {"frame": 48, "window": [540, 700, 480, 270]},
+                   "wall": {"frame": 48, "window": [300, 380, 480, 270]},
+                   "bearer": {"frame": 48, "window": [560, 600, 480, 270]}}}
+}
