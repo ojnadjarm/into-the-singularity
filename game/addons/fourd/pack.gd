@@ -4,6 +4,8 @@ extends RefCounted
 
 const GLB := 0x46546C67
 const FLOAT := 5126
+## Pack coordinates are z up: (x, y, z) to Godot's (x, z, -y).
+const TO_GODOT := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
 
 ## A mesh with keys along w: a cut at w mixes keys k and k+1 about ws[k] <= w <= ws[k+1].
 class Loft:
