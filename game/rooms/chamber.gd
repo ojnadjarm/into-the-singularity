@@ -20,9 +20,15 @@ func space() -> Space4:
 func turns() -> Array:
 	return chamber_turns()
 
-## The lower half on its side: treads facing +y, climbing along -x.
+## The lower half on its side (treads facing +y, climbing along -x) and the upper half hung upside down from 2.4 m over
+## the top landing (treads facing -z, climbing along +x).
 static func chamber_turns() -> Array:
-	var spans := PackedVector2Array()
-	spans.resize(10)
-	spans.fill(Vector2(-60.0, 0.75))
-	return [Space4.Flight.new(Vector3(6.5, -9.6, -3.8), Vector3(-1, 0, 0), Vector3(0, 1, 0), 10, RUN, RISE, 2.6, 0.5, spans, 0.03)]
+	var side := PackedVector2Array()
+	side.resize(10)
+	side.fill(Vector2(-60.0, 0.75))
+	var hung := PackedVector2Array()
+	hung.resize(12)
+	hung.fill(Vector2(-60.0, 2.35))
+	return [Space4.Flight.new(Vector3(6.5, -9.6, -3.8), Vector3(-1, 0, 0), Vector3(0, 1, 0), 10, RUN, RISE, 2.6, 0.5, side, 0.03),
+		Space4.Flight.new(Vector3(6.5 - 23 * RUN, -8.5, -4.6 + 23 * RISE + 2.4), Vector3(1, 0, 0), Vector3(0, 0, -1), 12, RUN, RISE, 2.6, 0.5,
+			hung, 0.03)]
