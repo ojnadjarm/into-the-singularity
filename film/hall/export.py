@@ -1,11 +1,15 @@
 """Writes the game's packs from the approved hall (hall/wide, T2063): game/pack/chamber.glb (one bay, the climbed
-flight, the great trunk, a tesseract) and game/pack/hall.glb (the whole hall, its roots thinned to fit BUDGET)."""
+flight, the great trunk, a tesseract) and game/pack/hall.glb (the whole hall, its roots thinned to fit BUDGET);
+game/pack/chamber.json: the chamber's colliders for addons/fourd/space4.gd (T2134)."""
 import importlib.util
+import json
 import os
 import sys
 import time
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -19,6 +23,7 @@ BESIDE = ("ghost", "mist")  # what lies beside the cut: it shades and hazes, it 
 BAY = (np.array([-7.0, -14.5, -6.5]), np.array([9.0, -1.0, 8.0]))  # the chamber's box: the bearer's bay and the flight he climbed
 TESSERACT = (np.array([1.5, -6.0, 1.0, 0.4]), 0.5)  # its centre (w last) and half size
 CELL, CHUNKED = 8.0, 20_000  # m; static lofts over this many triangles go to the hall in chunks of a CELL grid (T2124)
+SOLID = ("step", "stone")  # materials one stands on or is stopped by
 
 
 def hall():
@@ -116,6 +121,33 @@ def tesseract():
     return pack.Tet("tesseract", "iron", True, P, b.T, b.N, np.zeros((n, 3)), np.ones(n), np.zeros(n))
 
 
+def colliders(lofts, tets):
+    """Boxes (x0 y0 z0 w0 x1 y1 z1 w1): each piece of a held solid loft that is an axis-aligned box, a step piece that is
+    not one (flagstones that touch) as its bounding box unless flat (a face the chamber's bounds cut off), each tet
+    body's 4D bounding box (the tesseract is one)."""
+    out = []
+    for lo in lofts:
+        if not lo.drawn or lo.material not in SOLID or not np.allclose(lo.keys, lo.keys[:1]):
+            continue
+        _, pid = np.unique(np.round(lo.keys[0], 6), axis=0, return_inverse=True)
+        pid = pid.ravel()
+        F, n = pid[lo.F], pid.max() + 1
+        P = np.zeros((n, 3))
+        P[pid] = lo.keys[0]
+        edges = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+        lab = connected_components(coo_matrix((np.ones(len(edges)), edges.T), (n, n)), directed=False)[1]
+        for c in np.unique(lab[F[:, 0]]):
+            E = edges[lab[edges[:, 0]] == c]
+            Q = P[np.unique(E)]
+            a, b = Q.min(0), Q.max(0)
+            box = len(Q) == 8 and np.all(np.isclose(Q, a) | np.isclose(Q, b))
+            if box or (lo.material == "step" and (b - a).min() > 0.01):
+                out.append([*a, lo.span[0], *b, lo.span[1]])
+    for t in tets:
+        out.append([*t.P.min(0), *t.P.max(0)])
+    return {"boxes": [[round(float(x), 6) for x in b] for b in out]}
+
+
 def main():
     t0 = time.time()
     bodies = hall()
@@ -134,6 +166,8 @@ def main():
         if faces.any():
             chamber.append(subset(lo, faces))
     pack.write(os.path.join(OUT, "chamber.glb"), chamber, [tesseract()])
+    with open(os.path.join(OUT, "chamber.json"), "w") as f:
+        json.dump(colliders(chamber, [tesseract()]), f)
     rest = sum(len(lo.tris) for lo in lofts if lo.drawn and lo.name != "root")
     whole = [thin(lo, BUDGET - rest) if lo.name == "root" else lo for lo in lofts]
     whole = [c for lo in whole for c in (chunks(lo) if lo.drawn and len(lo.ws) == 1 and len(lo.tris) > CHUNKED else [lo])]
