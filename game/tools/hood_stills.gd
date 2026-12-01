@@ -18,10 +18,8 @@ func _ready() -> void:
 	main.play(Hub.find("thicket"))
 	p = main.player
 	p.set_physics_process(false)
-	_lights()
-	# the lamp found and hooded; up to the thicket in the dark, all five roots within 4 m
+	# he comes in hooded (the room's lights hung by main); up to the thicket in the dark, all five roots within 4 m
 	_feed({}, 1)
-	_press()
 	_walk_to(THICKET.X0)
 	_feed({}, 30)
 	_feed({"pitch": -0.08}, 1)
@@ -78,42 +76,6 @@ func _chamber_gpu() -> Array:
 		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
 	print("STILL chamber roots %s" % [room.space().bodies.map(func(b: Body4) -> String: return "%.2f" % b.shift)])
 	return [rest, s / 72.0]
-
-## The room's lights: the moon down the shaft; the flames, a light and a small fire each, on their w.
-func _lights() -> void:
-	var m4: Array = THICKET.MOON
-	var moon := SpotLight3D.new()
-	moon.position = m4[0]
-	moon.light_color = Look4.shown(m4[3])
-	moon.spot_range = 12.0
-	moon.spot_angle = 40.0
-	moon.shadow_enabled = true
-	moon.add_child(Light4.new(m4[1], Light4.energy_of(m4[2]), 100.0))
-	main.get_child(0).add_child(moon)
-	for f in THICKET.FLAMES:
-		var o := OmniLight3D.new()
-		o.position = f[0]
-		o.light_color = Look4.shown(Look4.WARM)
-		o.omni_range = 12.0
-		o.omni_attenuation = 2.0
-		o.shadow_enabled = true
-		o.add_child(Light4.new(f[1], Light4.energy_of(f[2]), f[3]))
-		var fire := MeshInstance3D.new()
-		var m := SphereMesh.new()
-		m.radius = 0.035
-		m.height = 0.16
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color.BLACK
-		mat.emission_enabled = true
-		mat.emission = Look4.shown(Look4.WARM)
-		mat.emission_energy_multiplier = Rig4.FLAME
-		m.material = mat
-		fire.mesh = m
-		fire.position = f[0] + Vector3(0, 0, 0.1)
-		fire.basis = Basis(Vector3.RIGHT, PI / 2.0)
-		fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		main.get_child(0).add_child(o)
-		main.get_child(0).add_child(fire)
 
 ## Mean GPU ms of the 72 ticks the lit roots take to go aside, a frame a tick.
 func _moving_gpu() -> float:

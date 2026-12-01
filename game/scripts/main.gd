@@ -1,7 +1,8 @@
 extends Node3D
 ## Composition root: a room (the chamber by default, SMOKE_ROOM picks one) cut at the player's w with the look
-## (materials, the dark; in the chamber the rig and its air; his lamp and the dust it finds beside the cut), the player
-## at the room's start, a w readout, its key card; Esc opens the hub; SMOKE lines and quit when SMOKE_SECONDS is set.
+## (materials, the dark; in the chamber the rig and its air; the room's own lights; his lamp, lit or hooded as the room
+## says, and the dust it finds beside the cut), the player at the room's start, a w readout, its key card; Esc opens the
+## hub; SMOKE lines and quit when SMOKE_SECONDS is set (SMOKE_STILL: the last frame saved there as a png).
 
 const RING := 8192
 ## His lamp from his eye: in his right hand, so shadows show.
@@ -9,8 +10,6 @@ const HAND := Vector3(0.3, -0.35, -0.3)
 ## His lamp's watts in the hand: the film's 250 burn out all that is near an eye beside it.
 const HAND_WATTS := 60.0
 const CHAMBER := preload("res://rooms/chamber.gd")
-## A room off the chamber: a warm light over his start on every w, its watts.
-const FILL_WATTS := 40.0
 
 var smoke_seconds := float(OS.get_environment("SMOKE_SECONDS")) if OS.has_environment("SMOKE_SECONDS") else 0.0
 var elapsed := 0.0
@@ -82,20 +81,19 @@ func play(r: Room4) -> void:
 		var rig := Rig4.new()
 		_stage.add_child(rig)
 		rig.air(_env.environment)
-	else:
-		var fill := OmniLight3D.new()
-		fill.position = Vector3(r.start.x, r.start.y, r.start.z + 2.4)
-		fill.light_color = Look4.shown(Look4.WARM)
-		fill.omni_range = 16.0
-		fill.omni_attenuation = 2.0
-		fill.add_child(Light4.new(r.start.w, Light4.energy_of(FILL_WATTS), 100.0))
-		_stage.add_child(fill)
+	var ls := r.lights()
+	for i in ls.size():
+		_stage.add_child(_hang(ls[i], i))
 	add_child(_stage)
 	move_child(_stage, 0)
 	add_child(_env)
 	Twist4.flat(r.start.w).show()
 	player = Player4.new(space, r.start, r.up)
 	player.walker = r.walker()
+	for m in player.mechanics:
+		if m is Growth4:
+			m.lit = r.lamp_lit
+	lamp.on = r.lamp_lit
 	add_child(player)
 	his.position = HAND
 	# no glow in the air about his own eye
@@ -108,6 +106,44 @@ func play(r: Room4) -> void:
 	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_card.add_child(card)
 	_resume()
+
+## A room's light as hung on its stage: a fill or flame an omni (a flame with its small fire), a shaft a spot down.
+static func _hang(l: Room4.Lit, i: int) -> Light3D:
+	var out: Light3D
+	if l.kind == "shaft":
+		var s := SpotLight3D.new()
+		s.spot_range = 12.0
+		s.spot_angle = 40.0
+		s.shadow_enabled = true
+		out = s
+	else:
+		var o := OmniLight3D.new()
+		o.omni_range = 16.0 if l.kind == "fill" else 12.0
+		o.omni_attenuation = 2.0
+		o.shadow_enabled = l.kind == "flame"
+		out = o
+	out.add_child(Light4.new(l.w, Light4.energy_of(l.watts), l.reach))
+	if l.kind == "flame":
+		var fire := MeshInstance3D.new()
+		var m := SphereMesh.new()
+		m.radius = 0.035
+		m.height = 0.16
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color.BLACK
+		mat.emission_enabled = true
+		mat.emission = Look4.shown(Look4.WARM)
+		mat.emission_energy_multiplier = Rig4.FLAME
+		m.material = mat
+		fire.mesh = m
+		# the mesh stands along y: pack up is z
+		fire.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, 0, 0.1))
+		fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		out.add_child(fire)
+	out.name = "%s%d" % [l.kind, i]
+	out.position = l.at
+	out.light_color = Look4.shown(l.color)
+	out.add_to_group(Room4.LIGHTS)
+	return out
 
 func _process(delta: float) -> void:
 	readout.text = "w %.2f" % player.walker.feet.w
@@ -147,6 +183,8 @@ func _smoke(delta: float) -> void:
 		tick = 0.0
 	if elapsed >= smoke_seconds:
 		print("SMOKE done frames=%d avg_fps=%.1f %s" % [frames, frames / elapsed, _frame_stats()])
+		if OS.has_environment("SMOKE_STILL"):
+			get_viewport().get_texture().get_image().save_png(OS.get_environment("SMOKE_STILL"))
 		get_tree().quit()
 
 ## Frame-time p50/p95/p99 (ms, nearest rank) and 1 % low fps over the last RING frames.

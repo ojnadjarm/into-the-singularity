@@ -20,6 +20,10 @@ func space() -> Space4:
 func turns() -> Array:
 	return chamber_turns()
 
+## None of its own: the hall's rig lights it.
+func lights() -> Array[Room4.Lit]:
+	return []
+
 ## The lower half on its side (treads facing +y, climbing along -x) and the upper half hung upside down from 2.4 m over
 ## the top landing (treads facing -z, climbing along +x).
 static func chamber_turns() -> Array:

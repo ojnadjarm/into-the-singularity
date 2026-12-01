@@ -9,7 +9,30 @@ var up := Vector3(0, 0, 1)
 var heading := 0.0
 ## [{Intent field: value}, ticks] parts, at 60 Hz.
 var path: Array = []
+## His lamp as he comes in: lit, or hooded.
+var lamp_lit := true
 var _mech: Mechanic4
+
+## The group of the lights the hub hangs for a room.
+const LIGHTS := "room_lights"
+
+## A light the room hangs (pack coordinates): a flame (a small fire you see), a shaft (a spot shining down) or a fill
+## (warm, no fire); its w, watts, reach along w, colour.
+class Lit:
+	var kind: String
+	var at: Vector3
+	var w: float
+	var watts: float
+	var reach: float
+	var color: Color
+
+	func _init(kind_: String, at_: Vector3, w_: float, watts_: float, reach_ := 100.0, color_ := Look4.WARM) -> void:
+		kind = kind_
+		at = at_
+		w = w_
+		watts = watts_
+		reach = reach_
+		color = color_
 
 func space() -> Space4:
 	return null
@@ -17,6 +40,10 @@ func space() -> Space4:
 ## The flights whose up he turns to.
 func turns() -> Array:
 	return []
+
+## Its lights, hung on load and gone on leave: by default a 40 W fill over his start on every w.
+func lights() -> Array[Lit]:
+	return [Lit.new("fill", Vector3(start.x, start.y, start.z + 2.4), start.w, 40.0)]
 
 func out(_w: Walker4) -> bool:
 	return false

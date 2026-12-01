@@ -74,6 +74,37 @@ func test_a_card_shows_only_the_keys_its_room_uses() -> void:
 	assert_has(by.bar, "F")
 	assert_does_not_have(by.side, "E / Q")
 
+## T2167: the room's declared lights placed on load (kind, w, watts, reach), gone when he leaves for another room.
+func test_a_room_gets_the_lights_it_declares_on_load_and_loses_them_on_leave() -> void:
+	var thicket := Hub.find("thicket")
+	main.play(thicket)
+	var placed := get_tree().get_nodes_in_group(Room4.LIGHTS)
+	var kinds := placed.map(func(n: Node) -> String: return String(n.name).rstrip("0123456789"))
+	kinds.sort()
+	assert_eq(kinds, ["flame", "flame", "shaft"])
+	for i in placed.size():
+		var l: Room4.Lit = thicket.lights()[i]
+		var l4: Light4 = placed[i].get_child(0)
+		assert_eq([l4.w, l4.energy, l4.reach], [l.w, Light4.energy_of(l.watts), l.reach], placed[i].name)
+	assert_true(placed[2] is SpotLight3D, "the shaft shines down")
+	main.play(Hub.find("bowl"))
+	for n in placed:
+		assert_false(is_instance_valid(n), "the thicket's lights gone")
+	var bowl := get_tree().get_nodes_in_group(Room4.LIGHTS)
+	assert_eq(bowl.map(func(n: Node) -> String: return n.name), ["fill0"])
+
+## T2167: a room that declares the lamp hooded starts hooded (and stays so as he plays); the others start lit.
+func test_a_room_that_declares_the_lamp_hooded_starts_hooded() -> void:
+	main.play(Hub.find("thicket"))
+	assert_false(main.lamp.on, "hooded on load")
+	for t in 3:
+		main.player.step()
+	assert_false(main.lamp.on, "hooded as he plays")
+	main.play(Hub.find("bowl"))
+	for t in 3:
+		main.player.step()
+	assert_true(main.lamp.on, "the bowl starts lit")
+
 static func _esc() -> InputEventAction:
 	var e := InputEventAction.new()
 	e.action = "ui_cancel"

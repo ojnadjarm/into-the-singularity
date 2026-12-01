@@ -51,6 +51,7 @@ func _init() -> void:
 	mechanic = "hood"
 	start = Vector4(X0 - 2.5, 0, 0, 0)
 	heading = 0.0
+	lamp_lit = false
 	path = [[{"lamp": true}, 1], [{"fwd": 1.0}, 250], [{"lamp": true}, 1], [{}, 80], [{"fwd": 1.0}, 160]]
 
 func space() -> Space4:
@@ -64,6 +65,14 @@ func space() -> Space4:
 		for f in FLAMES:
 			Growth4.keep(_s, Vector4(f[0].x, f[0].y, f[0].z, f[1]), f[3])
 	return _s
+
+## The two flames, then the cold shaft over the pit; no fill: he comes in hooded, in the dark.
+func lights() -> Array[Room4.Lit]:
+	var out: Array[Room4.Lit] = []
+	for f in FLAMES:
+		out.append(Room4.Lit.new("flame", f[0], f[1], f[2], f[3]))
+	out.append(Room4.Lit.new("shaft", MOON[0], MOON[1], MOON[2], 100.0, MOON[3]))
+	return out
 
 ## Him at the start in the dark, every root at home.
 func walker() -> Walker4:
