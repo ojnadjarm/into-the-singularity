@@ -12,6 +12,7 @@ var camera := Camera3D.new()
 ## The registry's mechanics, stepped after his tick.
 var mechanics := Mechanic4.all()
 var _look := Vector2.ZERO
+var _wheel := 0
 
 func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
 	walker = Walker4.new(space, feet, up)
@@ -28,11 +29,13 @@ func _input(e: InputEvent) -> void:
 	# mouse right and down turn right and look down; his R is the camera's left
 	if e is InputEventMouseMotion:
 		_look -= e.relative * MOUSE
+	elif e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		_wheel += 1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1
 
 func _physics_process(_delta: float) -> void:
 	step()
 
-## One tick: the intent from the input map, the walker, then the slice and the camera.
+## One tick: the intent from the input map, the mechanics around the walker, then the slice and the camera.
 func step() -> void:
 	var i := Intent.new()
 	i.fwd = Input.get_axis("move_down", "move_up")
@@ -42,13 +45,23 @@ func step() -> void:
 	i.yaw = _look.x + pad.x
 	i.pitch = _look.y + pad.y
 	_look = Vector2.ZERO
+	i.use = Input.is_action_pressed("blink")
+	# a wheel notch turns a held blink's dial by one notch this tick
+	if i.use:
+		i.slide += _wheel * Blink4.NOTCH / (Blink4.DIAL * Walker4.DT)
+	_wheel = 0
+	for m in mechanics:
+		m.before(walker, i)
 	walker.tick(i)
 	for m in mechanics:
 		m.step(walker, i)
 	_place()
 
 func _place() -> void:
-	Loft4.slice_at(walker.feet.w)
+	var at := walker.feet.w
+	for m in mechanics:
+		at = m.slice_w(walker, at)
+	Loft4.slice_at(at)
 	var b := walker.basis()
 	var eye := walker.eye()
 	var fwd := Pack4.TO_GODOT * Vector3(b[2].x, b[2].y, b[2].z)
