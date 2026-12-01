@@ -63,8 +63,7 @@ func play(r: Room4) -> void:
 		if _chamber.is_empty():
 			_chamber = Pack4.read("res://pack/chamber.glb").lofts
 		lofts.append_array(_chamber)
-	if r.has_method("lofts"):
-		lofts.append_array(r.call("lofts"))
+	lofts.append_array(Dressed4.lofts(r))
 	for lo in lofts:
 		if lo.drawn or lo.material == "ghost":
 			var body := Loft4.new()
