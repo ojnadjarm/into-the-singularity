@@ -89,6 +89,9 @@ func play(r: Room4) -> void:
 			Look4.dress(n, lo.material)
 			_stage.add_child(n)
 			b.show(n)
+	for wh in space.wheels:
+		for n in Wheel4.draw(wh):
+			_stage.add_child(n)
 	_env = Look4.dark()
 	if r is CHAMBER:
 		var rig := Rig4.new()
@@ -162,6 +165,8 @@ static func _hang(l: Room4.Lit, i: int) -> Light3D:
 func _process(delta: float) -> void:
 	readout.text = "w %.2f" % player.walker.feet.w
 	lamp.w = Loft4.w
+	if Loft4.w != Tet4.slice.o.w:
+		Tet4.slice_at(CutRef.Slice.make(Loft4.w))
 	if smoke_seconds > 0.0:
 		_smoke(delta)
 

@@ -188,6 +188,8 @@ var seals: Array = []
 var beds: Array = []
 ## Moth swarms (Moth4.Swarm, M10).
 var swarms: Array = []
+## Wheels that turn a body through w (Wheel4.Wheel, M11).
+var wheels: Array = []
 ## The slice's w over a point while he walks a bent slice (Twist4), else none: his body is then asked place by place at
 ## the w there, with no thickness along w.
 var field := Callable()
