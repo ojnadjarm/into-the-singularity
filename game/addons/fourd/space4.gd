@@ -12,6 +12,10 @@ const HEAD := 1.6
 ## Grid cell (m) the shapes are found by.
 const CELL := 2.0
 const NONE := Vector2(INF, -INF)
+## A shadow's segment leaves out this much at each end (the light's fitting, the face it falls on); pieces a shape
+## other than a box is asked along it.
+const SHADE_END := 0.001
+const SHADE_STEP := 0.05
 
 ## A 4D box: on every w of [lo.w, hi.w].
 class Box:
@@ -178,6 +182,8 @@ class Ramp:
 var shapes: Array = []
 ## Loose bodies (Body4) whose shapes are among `shapes`.
 var bodies: Array = []
+## Seals in its floors (Seal4.Mark).
+var seals: Array = []
 ## The slice's w over a point while he walks a bent slice (Twist4), else none: his body is then asked place by place at
 ## the w there, with no thickness along w.
 var field := Callable()
@@ -225,6 +231,68 @@ func solid(p: Vector4) -> bool:
 		if sh.solid(p):
 			return true
 	return not air.is_empty() and not _in_air(p)
+
+## Any solid on the 3D segment from..to (its ends left out by 1 mm) at any w within reach of w, skip's shapes aside:
+## a thick light at `from` throws a far shadow on `to`.
+func shaded(from: Vector3, to: Vector3, w: float, reach: float, skip := {}) -> bool:
+	var d := to - from
+	var n := d.length()
+	if n < 2.0 * SHADE_END:
+		return false
+	var a := from + d / n * SHADE_END
+	var b := to - d / n * SHADE_END
+	var on := Vector2(w - reach, w + reach)
+	if not _built:
+		_build()
+	var ca := _cell(a.min(b))
+	var cb := _cell(a.max(b))
+	var seen := {}
+	for x in range(ca.x, cb.x + 1):
+		for y in range(ca.y, cb.y + 1):
+			for z in range(ca.z, cb.z + 1):
+				for sh in _grid.get(Vector3i(x, y, z), []):
+					if not seen.has(sh) and not skip.has(sh):
+						seen[sh] = true
+						if _meets(sh, a, b, on):
+							return true
+	return false
+
+## The segment a..b meets the shape on a w of on: a box (moved or not) exactly, any other shape by pieces of SHADE_STEP.
+static func _meets(sh: Object, a: Vector3, b: Vector3, on: Vector2) -> bool:
+	if sh is Box:
+		return sh.lo.w <= on.y and sh.hi.w >= on.x and _through(sh.lo, sh.hi, a, b)
+	if sh is Body4.Moved and sh.base is Box:
+		return sh.base.lo.w + sh.shift <= on.y and sh.base.hi.w + sh.shift >= on.x and _through(sh.base.lo, sh.base.hi, a, b)
+	var hit := func(p: Vector3, q: Vector3) -> bool:
+		for s in sh.blocks(p.min(q), p.max(q)):
+			if s.x <= on.y and s.y >= on.x:
+				return true
+		return false
+	if not hit.call(a, b):
+		return false
+	var k := ceili(a.distance_to(b) / SHADE_STEP)
+	for i in k:
+		if hit.call(a.lerp(b, float(i) / k), a.lerp(b, float(i + 1) / k)):
+			return true
+	return false
+
+## The segment a..b passes through the inside of the box lo..hi (slab clipping, a touch on its faces is no meeting).
+static func _through(lo: Vector4, hi: Vector4, a: Vector3, b: Vector3) -> bool:
+	var t0 := 0.0
+	var t1 := 1.0
+	for i in 3:
+		var d := b[i] - a[i]
+		if absf(d) < 1e-12:
+			if a[i] <= lo[i] or a[i] >= hi[i]:
+				return false
+			continue
+		var u := (lo[i] - a[i]) / d
+		var v := (hi[i] - a[i]) / d
+		t0 = maxf(t0, minf(u, v))
+		t1 = minf(t1, maxf(u, v))
+		if t0 >= t1:
+			return false
+	return true
 
 ## His body stands at feet (his own up an axis) without touching a solid; with air, his middle at feet + up is all air.
 func is_free(feet: Vector4, up: Vector3) -> bool:

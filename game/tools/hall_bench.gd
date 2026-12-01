@@ -1,7 +1,8 @@
 extends Node3D
 ## The whole hall cut on the GPU, unlit or with the look (BENCH_LOOK: materials, the dark, the grade, his lamp,
 ## the rig and its air; BENCH_NO_AIR, BENCH_NO_SHADOWS: without, for their cost), from
-## BENCH_VIEW (default the approved camera): frame ms at rest and sliding (BENCH lines), or STILL_DIR: one picture a w
+## BENCH_TWINS n: n stone blocks hung in the shaft beside the rest w, cast into it as far shadows (Shade4); BENCH_TWINS_OFF:
+## their twins cast nothing, for the twins' cost), from BENCH_VIEW (default the approved camera): frame ms at rest and sliding (BENCH lines), or STILL_DIR: one picture a w
 ## of STILL_WS, then quit.
 
 ## eye, at (pack coordinates), horizontal field of view, rest w. approved: the 13 mm lens on a 36 mm sensor; foot,
@@ -42,6 +43,16 @@ func _ready() -> void:
 				Look4.dress(body, lo.material)
 			stage.add_child(body)
 			tris += lo.tris.size() / 3
+	for i in int(OS.get_environment("BENCH_TWINS")) if OS.has_environment("BENCH_TWINS") else 0:
+		# on the shaft's axis from the breach toward where it lands, a block a step, beside the rest w
+		var at := Vector3(2.0, 5.0, 21.0).lerp(Vector3(-1.65, -2.6, 3.5), 0.45 + 0.06 * i) + Vector3(0.7 * (i % 2) - 0.35, 0, 0)
+		var lo := Room4.box_loft("bench_block_%d" % i, "stone", Vector4(at.x - 0.3, at.y - 0.3, at.z - 0.3, view[3] + 0.4),
+			Vector4(at.x + 0.3, at.y + 0.3, at.z + 0.3, view[3] + 0.7))
+		var body := Loft4.new()
+		body.build(lo)
+		if look:
+			Look4.dress(body, lo.material)
+		stage.add_child(body)
 	add_child(stage)
 	if look:
 		var env := Look4.dark()
@@ -88,12 +99,16 @@ func _process(delta: float) -> void:
 	t += delta
 	if t < WARM:
 		return
+	if OS.has_environment("BENCH_TWINS_OFF") and Shade4._one:
+		for tw in Shade4._one._twins:
+			tw[1].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sliding := t > WARM + seconds / 2.0
 	if sliding:
 		_slide(3.25 + 3.25 * sin((t - WARM) * 1.3))
 	(slide if sliding else rest).append(delta * 1000.0)
 	gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
 	if t > WARM + seconds:
+		print("BENCH twins=%d" % (Shade4._one._twins.size() if Shade4._one else 0))
 		print("BENCH frames=%d rest_p50_ms=%.2f slide_p50_ms=%.2f all_p50_ms=%.2f p95_ms=%.2f gpu_p50_ms=%.2f" % [rest.size() + slide.size(),
 			_p50(rest), _p50(slide), _p50(rest + slide), _q(rest + slide, 0.95), _p50(gpu)])
 		get_tree().quit()

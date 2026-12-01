@@ -35,6 +35,12 @@ static func gain(dw: float, reach_: float) -> float:
 
 func _ready() -> void:
 	show_at(Loft4.w)
+	var light := get_parent() as Light3D
+	if Shade4.thick(self):
+		Shade4.need(self)
+	elif light:
+		# the far shadows' twins are for thick lights only
+		light.shadow_caster_mask &= ~Shade4.LAYER
 
 func _process(_delta: float) -> void:
 	if (Loft4.w != _seen or stir != _stir) and Engine.get_frames_drawn() % every == turn:

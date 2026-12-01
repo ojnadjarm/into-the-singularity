@@ -11,6 +11,8 @@ const TINT := {"stone": Color(0.58, 0.6, 0.64), "step": Color(0.7, 0.64, 0.52), 
 
 ## The w every loft is cut at.
 static var w := 0.0
+## Its loft's span along w.
+var span := Vector2(-INF, INF)
 
 ## Every loft is cut at w from now on.
 static func slice_at(w_: float) -> void:
@@ -85,6 +87,7 @@ static func cut(lo: Pack4.Loft, w: float) -> PackedVector3Array:
 ## The mesh and material for lo.
 func build(lo: Pack4.Loft) -> void:
 	name = lo.name
+	span = lo.span
 	var s := stack(lo)
 	assert(s.ws.size() <= MAX_STACK, "Loft4: %s holds more than %d ws" % [lo.name, MAX_STACK])
 	var n := lo.keys[0].size()

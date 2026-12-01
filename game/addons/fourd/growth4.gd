@@ -1,7 +1,8 @@
 class_name Growth4
 extends Mechanic4
 ## Hood (M7): roots cannot stay where his lamp shines. Lit at home within 4 m, a root steps aside along w into the room
-## beside over 1.2 s; hooded, it comes home. It waits while he or a body stands in its way; a held one stays.
+## beside over 1.2 s; hooded, it comes home. It waits while he or a body stands in its way; a held one stays. A place
+## in a shadow (M8: anything but roots between the light and it, within the light's reach along w) is dark.
 
 ## m from his lamp within which a root at home is lit.
 const RANGE := 4.0
@@ -24,8 +25,10 @@ class Root extends Body4:
 	## Its drawn span and its boxes at home.
 	var span: Vector2
 	var home: AABB
-	## A rig flame holds it aside for good.
+	## A flame holds it aside while its light reaches it.
 	var kept := false
+	## The flames near it: [place, reach along w].
+	var flames: Array = []
 
 	func _init(lofts_: Array[Pack4.Loft], box: Space4.Box, side: float) -> void:
 		super(lofts_, [box])
@@ -42,6 +45,9 @@ var lit := true
 var lamp: Lamp4
 var hold: Hold4
 var _was := false
+## Shadows as last asked: his eye and every other body's shift, each root's home dark to his lamp.
+var _key := []
+var _dark := {}
 
 func _init() -> void:
 	id = "hood"
@@ -54,11 +60,27 @@ func _init() -> void:
 static func lights(r: Root, eye: Vector4) -> bool:
 	return _dist(r.home, Vector3(eye.x, eye.y, eye.z)) <= RANGE and Lamp4.dust(r.span, eye.w, REACH) > 0.0
 
-## Roots whose home a flame at `at` (reach along w) lights, as his lamp would, are held aside for good.
+## A root's home in a shadow from a light at `at` (reach along w): something but roots (skip) stands between.
+static func dark(r: Root, at: Vector4, reach: float, space: Space4, skip: Dictionary) -> bool:
+	var p := Vector3(at.x, at.y, at.z)
+	return space.shaded(p, p.clamp(r.home.position, r.home.end), at.w, reach, skip)
+
+## Roots near a flame at `at` (reach along w) are held aside while its light reaches their home, as his lamp would.
 static func keep(space: Space4, at: Vector4, reach: float) -> void:
+	var skip := _roots(space)
 	for r in space.bodies:
 		if r is Root and _dist(r.home, Vector3(at.x, at.y, at.z)) <= RANGE and Lamp4.dust(r.span, at.w, reach) > 0.0:
-			r.kept = true
+			r.flames.append([at, reach])
+			r.kept = not dark(r, at, reach, space, skip)
+
+## Every root's shapes: roots throw no shadow on roots.
+static func _roots(space: Space4) -> Dictionary:
+	var out := {}
+	for r in space.bodies:
+		if r is Root:
+			for m in r.parts:
+				out[m] = true
+	return out
 
 func before(_w: Walker4, i: Intent) -> void:
 	if i.lamp and not _was:
@@ -70,10 +92,22 @@ func step(w: Walker4, _i: Intent) -> void:
 		lamp.on = lit
 	var eye := w.eye()
 	var moved := false
+	var skip := _roots(w.space)
+	# shadows change only when his eye or a caster moves (roots cast none)
+	var key := [eye, w.space.bodies.filter(func(b: Body4) -> bool: return not b is Root).map(func(b: Body4) -> float: return b.shift)]
+	var fresh := key != _key
+	if fresh:
+		_key = key
+		_dark.clear()
 	for r in w.space.bodies:
 		if not r is Root or (hold and hold.held == r):
 			continue
-		var target: float = r.aside if r.kept or (lit and lights(r, eye)) else 0.0
+		if fresh and not r.flames.is_empty():
+			r.kept = r.flames.any(func(f: Array) -> bool: return not dark(r, f[0], f[1], w.space, skip))
+		var shone: bool = lit and lights(r, eye)
+		if shone and not _dark.has(r):
+			_dark[r] = dark(r, eye, REACH, w.space, skip)
+		var target: float = r.aside if r.kept or (shone and not _dark[r]) else 0.0
 		var most: float = absf(r.aside) / GO * Walker4.DT
 		var dw := clampf(target - r.shift, -most, most)
 		if dw != 0.0 and r.can_move(w.space, dw, w):
