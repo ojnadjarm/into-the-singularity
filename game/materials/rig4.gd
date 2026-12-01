@@ -6,13 +6,16 @@ extends Node3D
 const DUST := preload("res://materials/dust.gdshader")
 ## Lights of these names keep their shadow; the lamps' cages cast none here.
 const SHADOWED := ["beam", "shaft", "moon", "rake", "wall"]
+## Turns a slide's shadow redraws take, one a frame: one each SHADOWED light, the last his lamp's (share).
+const TURNS := 6
 ## An area light's watts as a spot's: it sends all its light one way.
 const AREA := PI
 ## Emission of a flame, the film's glow material.
 const FLAME := 60.0
 ## m past which a lamp of 1 W lights nothing, by the root of its watts (a spot: twice that); each m of it costs
-## frame time over all it covers (31 lamps: 9 ms at 0.9, 2 ms here).
-const REACH := 0.45
+## frame time over all it covers (31 lamps: 9 ms at 0.9, 2 ms at 0.45; 0.35 another 0.8 ms, the tail it cuts under the
+## grade's black but 0.1 % of the hall's pixels, T2169).
+const REACH := 0.35
 ## Not built: his own lamp is the player's (Look4.lamp); the two area lights stay under the grade's black; the rim
 ## lights only the bearer's cloak.
 const SKIPPED := ["own", "sky", "back", "rim"]
@@ -70,10 +73,15 @@ func light(l: Dictionary) -> Light3D:
 			out.light_cull_mask |= Look4.LAYER[m]
 	var l4 := Light4.new(0.0, energy, INF)
 	if out.shadow_enabled:
-		l4.every = SHADOWED.size()
+		l4.every = TURNS
 		l4.turn = SHADOWED.find(l.name)
 	out.add_child(l4)
 	return out
+
+## His lamp takes the last turn: a slide redraws one shadow a frame.
+static func share(lamp: Light4) -> void:
+	lamp.every = TURNS
+	lamp.turn = TURNS - 1
 
 ## The world's haze in env, lit only by the lights that light the air.
 func air(env: Environment) -> void:

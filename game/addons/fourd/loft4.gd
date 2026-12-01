@@ -13,11 +13,33 @@ const TINT := {"stone": Color(0.58, 0.6, 0.64), "step": Color(0.7, 0.64, 0.52), 
 static var w := 0.0
 ## Its loft's span along w.
 var span := Vector2(-INF, INF)
+## The ws its cut walks from first to last, and whether the cut is one shape between them (one key, no taper).
+var ends := Vector2(-INF, INF)
+var still := true
+## The lofts in the tree whose cut can change with w: the rest are one shape at every w.
+static var changing: Array[Loft4] = []
 
 ## Every loft is cut at w from now on.
 static func slice_at(w_: float) -> void:
 	w = w_
 	RenderingServer.global_shader_parameter_set("slice_w", w_)
+
+func _enter_tree() -> void:
+	if not still or ends.x > -Lamp4.ALL or ends.y < Lamp4.ALL:
+		changing.append(self)
+
+func _exit_tree() -> void:
+	changing.erase(self)
+
+## Its cut differs somewhere between slices a and b (a <= b), its body's shift taken off.
+func changes(a: float, b: float) -> bool:
+	var s: Variant = get_instance_shader_parameter("shift")
+	if s != null:
+		a -= s
+		b -= s
+	if still:
+		return (a < ends.x) != (b < ends.x) or (a > ends.y) != (b > ends.y)
+	return b >= ends.x and a <= ends.y
 
 ## The ws the cut walks and the key at each (-1, -2: the first, last key's centroid): held out to the span, tapered past it.
 static func stack(lo: Pack4.Loft) -> Dictionary:
@@ -89,6 +111,8 @@ func build(lo: Pack4.Loft) -> void:
 	name = lo.name
 	span = lo.span
 	var s := stack(lo)
+	ends = Vector2(s.ws[0], s.ws[-1])
+	still = lo.keys.size() == 1 and lo.taper <= 0.0
 	assert(s.ws.size() <= MAX_STACK, "Loft4: %s holds more than %d ws" % [lo.name, MAX_STACK])
 	var n := lo.keys[0].size()
 	var src := sources(lo)

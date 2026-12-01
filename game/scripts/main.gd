@@ -16,6 +16,11 @@ var elapsed := 0.0
 var tick := 0.0
 var frames := 0
 var deltas := PackedFloat32Array()
+var gpus := PackedFloat32Array()
+var ticks := PackedFloat32Array()
+## SMOKE_SLIDE: he slides ana a second, kata a second, over and over; the ws the slice went through.
+var smoke_slide := OS.has_environment("SMOKE_SLIDE")
+var slid := Vector2(INF, -INF)
 var player: Player4
 var readout := Label.new()
 var lamp: Lamp4
@@ -28,6 +33,9 @@ static var _chamber: Array[Pack4.Loft]
 
 func _ready() -> void:
 	deltas.resize(RING)
+	gpus.resize(RING)
+	ticks.resize(RING)
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), smoke_seconds > 0.0)
 	print("SMOKE renderer=%s adapter=%s" % [RenderingServer.get_current_rendering_driver_name(), RenderingServer.get_video_adapter_name()])
 	readout.position = Vector2(16, 12)
 	add_child(readout)
@@ -81,6 +89,7 @@ func play(r: Room4) -> void:
 		var rig := Rig4.new()
 		_stage.add_child(rig)
 		rig.air(_env.environment)
+		Rig4.share(lamp)
 	var ls := r.lights()
 	for i in ls.size():
 		_stage.add_child(_hang(ls[i], i))
@@ -174,7 +183,14 @@ func _hold(on: bool) -> void:
 	player.set_process_input(not on)
 
 func _smoke(delta: float) -> void:
+	if smoke_slide:
+		var ana := int(elapsed) % 2 == 0
+		Input.action_release("slide_kata" if ana else "slide_ana")
+		Input.action_press("slide_ana" if ana else "slide_kata")
+		slid = Vector2(minf(slid.x, Loft4.w), maxf(slid.y, Loft4.w))
 	deltas[frames % RING] = delta
+	gpus[frames % RING] = RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	ticks[frames % RING] = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 	elapsed += delta
 	tick += delta
 	frames += 1
@@ -182,12 +198,13 @@ func _smoke(delta: float) -> void:
 		print("SMOKE fps=%d t=%.1f" % [Engine.get_frames_per_second(), elapsed])
 		tick = 0.0
 	if elapsed >= smoke_seconds:
-		print("SMOKE done frames=%d avg_fps=%.1f %s" % [frames, frames / elapsed, _frame_stats()])
+		print("SMOKE done frames=%d avg_fps=%.1f %s%s" % [frames, frames / elapsed, _frame_stats(),
+			" slid_w=%.2f..%.2f" % [slid.x, slid.y] if smoke_slide else ""])
 		if OS.has_environment("SMOKE_STILL"):
 			get_viewport().get_texture().get_image().save_png(OS.get_environment("SMOKE_STILL"))
 		get_tree().quit()
 
-## Frame-time p50/p95/p99 (ms, nearest rank) and 1 % low fps over the last RING frames.
+## Frame-time p50/p95/p99 (ms, nearest rank), 1 % low fps, GPU frame and physics tick p50 over the last RING frames.
 func _frame_stats() -> String:
 	var d := deltas.slice(0, mini(frames, RING))
 	d.sort()
@@ -197,4 +214,9 @@ func _frame_stats() -> String:
 	for x in worst:
 		sum += x
 	var pct := func(q: float) -> float: return d[clampi(ceili(q * n) - 1, 0, n - 1)] * 1000.0
-	return "p50_ms=%.2f p95_ms=%.2f p99_ms=%.2f low1_fps=%.1f" % [pct.call(0.5), pct.call(0.95), pct.call(0.99), worst.size() / sum]
+	var g := gpus.slice(0, mini(frames, RING))
+	g.sort()
+	var k := ticks.slice(0, mini(frames, RING))
+	k.sort()
+	return "p50_ms=%.2f p95_ms=%.2f p99_ms=%.2f low1_fps=%.1f gpu_p50_ms=%.2f tick_p50_ms=%.2f" % [pct.call(0.5), pct.call(0.95), pct.call(0.99),
+		worst.size() / sum, g[n / 2], k[n / 2]]

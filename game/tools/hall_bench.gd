@@ -1,6 +1,6 @@
 extends Node3D
 ## The whole hall cut on the GPU, unlit or with the look (BENCH_LOOK: materials, the dark, the grade, his lamp,
-## the rig and its air; BENCH_NO_AIR, BENCH_NO_SHADOWS: without, for their cost), from
+## the rig and its air; BENCH_NO_AIR, BENCH_NO_SHADOWS, BENCH_DROP=points,spots,...: without, for their cost), from
 ## BENCH_TWINS n: n stone blocks hung in the shaft beside the rest w, cast into it as far shadows (Shade4); BENCH_TWINS_OFF:
 ## their twins cast nothing, for the twins' cost), from BENCH_VIEW (default the approved camera): frame ms at rest and sliding (BENCH lines), or STILL_DIR: one picture a w
 ## of STILL_WS, then quit.
@@ -23,6 +23,7 @@ var t := 0.0
 var rest := PackedFloat32Array()
 var slide := PackedFloat32Array()
 var gpu := PackedFloat32Array()
+var gpu_slide := PackedFloat32Array()
 
 func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
@@ -62,9 +63,12 @@ func _ready() -> void:
 		stage.add_child(rig)
 		if not OS.has_environment("BENCH_NO_AIR"):
 			rig.air(env.environment)
+		for n in OS.get_environment("BENCH_DROP").split(",", false):
+			_drop.call_deferred(rig, n)
 		var his := Look4.lamp(view[3])
 		his.position = Pack4.TO_GODOT * LAMP
 		lamp = his.get_child(0)
+		Rig4.share(lamp)
 		add_child(his)
 	else:
 		var env := WorldEnvironment.new()
@@ -106,12 +110,20 @@ func _process(delta: float) -> void:
 	if sliding:
 		_slide(3.25 + 3.25 * sin((t - WARM) * 1.3))
 	(slide if sliding else rest).append(delta * 1000.0)
-	gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
+	(gpu_slide if sliding else gpu).append(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
 	if t > WARM + seconds:
-		print("BENCH twins=%d" % (Shade4._one._twins.size() if Shade4._one else 0))
-		print("BENCH frames=%d rest_p50_ms=%.2f slide_p50_ms=%.2f all_p50_ms=%.2f p95_ms=%.2f gpu_p50_ms=%.2f" % [rest.size() + slide.size(),
-			_p50(rest), _p50(slide), _p50(rest + slide), _q(rest + slide, 0.95), _p50(gpu)])
+		print("BENCH twins=%d primitives=%d draws=%d" % [Shade4._one._twins.size() if Shade4._one else 0,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+		print("BENCH frames=%d rest_p50_ms=%.2f slide_p50_ms=%.2f all_p50_ms=%.2f p95_ms=%.2f gpu_p50_ms=%.2f gpu_rest_p50_ms=%.2f gpu_slide_p50_ms=%.2f" % [
+			rest.size() + slide.size(), _p50(rest), _p50(slide), _p50(rest + slide), _q(rest + slide, 0.95), _p50(gpu + gpu_slide), _p50(gpu), _p50(gpu_slide)])
 		get_tree().quit()
+
+## A rig part taken out for its cost: points, spots, flames, halos or dust.
+func _drop(rig: Rig4, what: String) -> void:
+	for c in rig.get_children():
+		if (what == "points" and c is OmniLight3D) or (what == "spots" and c is SpotLight3D) or c.name == what:
+			c.queue_free()
 
 ## The slice at w, his lamp with it.
 func _slide(w: float) -> void:

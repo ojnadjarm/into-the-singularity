@@ -15,6 +15,8 @@ func before_all() -> void:
 		return
 	view = SubViewport.new()
 	view.size = SIZE
+	# the dust at the test's own pixels: the game's 3D scale (project.godot) would draw it at 480x270
+	view.scaling_3d_scale = 1.0
 	view.own_world_3d = true
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	view.add_child(Look4.dark())

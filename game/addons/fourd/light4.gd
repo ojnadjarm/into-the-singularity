@@ -46,13 +46,24 @@ func _process(_delta: float) -> void:
 	if (Loft4.w != _seen or stir != _stir) and Engine.get_frames_drawn() % every == turn:
 		show_at(Loft4.w)
 
-## The light as the slice at slice_w sees it.
+## The light as the slice at slice_w sees it; its shadow drawn again only when a caster in its range has a new cut.
 func show_at(slice_w: float) -> void:
+	var light: Light3D = get_parent()
+	var redraw := light.shadow_enabled and (stir != _stir or is_nan(_seen) or _moved(light, minf(_seen, slice_w), maxf(_seen, slice_w)))
 	_seen = slice_w
 	_stir = stir
-	var light: Light3D = get_parent()
 	light.light_energy = energy * gain(w - slice_w, reach)
-	if light.shadow_enabled:
+	if redraw:
 		# off and on: Godot draws a shadow again only when a body's transform changes, and a cut changes without one
 		light.shadow_enabled = false
 		light.shadow_enabled = true
+
+## A shadow caster in the light's range is cut otherwise somewhere between slices a and b (any, on a bent slice).
+static func _moved(light: Light3D, a: float, b: float) -> bool:
+	if Twist4.bent:
+		return true
+	for l in Loft4.changing:
+		if l.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and l.is_visible_in_tree() and l.changes(a, b) \
+				and Shade4.in_beam(light, l.global_transform * l.get_aabb()):
+			return true
+	return false

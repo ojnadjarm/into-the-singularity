@@ -45,7 +45,7 @@ func test_a_rig_light_is_whole_at_every_w() -> void:
 func test_the_rigs_shadows_take_turns_on_a_slide() -> void:
 	var a: Light4 = rig.get_node("shaft").get_child(0)
 	var b: Light4 = rig.get_node("rake").get_child(0)
-	assert_eq(a.every, Rig4.SHADOWED.size())
+	assert_eq(a.every, Rig4.TURNS, "one turn a shadowed light, the last his lamp's")
 	assert_ne(a.turn, b.turn)
 
 func test_each_lamp_has_its_flame_and_the_shaft_its_dust() -> void:

@@ -16,6 +16,8 @@ const EASE := 0.6
 const ROUND := 0.5
 ## A slide moves the bend in steps this small, as far as he still stands.
 const H := 0.02
+## The slice now shown is bent (Bent.show).
+static var bent := false
 
 ## A bent slice, radial about c (pack xyz, its w) over the floor plan of up: level on c.w, a tent (p: the rest's w from
 ## the reach on, the reach) or a bowl (p: its slope far out, its round middle).
@@ -46,6 +48,7 @@ class Bent:
 
 	## Every loft and tet is cut on it from now on (twist4.gdshaderinc).
 	func show() -> void:
+		Twist4.bent = kind != LEVEL
 		RenderingServer.global_shader_parameter_set("twist_kind", kind)
 		RenderingServer.global_shader_parameter_set("twist_c", c)
 		RenderingServer.global_shader_parameter_set("twist_p", p)

@@ -125,5 +125,7 @@ static func lamp(w := 0.0, watts := LAMP_WATTS) -> OmniLight3D:
 	l.omni_range = LAMP_RANGE
 	l.omni_attenuation = 2.0
 	l.shadow_enabled = true
+	# two renders a redraw, not a cube's six
+	l.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
 	l.add_child(Lamp4.new(w, Light4.energy_of(watts)))
 	return l
