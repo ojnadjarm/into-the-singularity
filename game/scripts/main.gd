@@ -77,7 +77,12 @@ func play(r: Room4) -> void:
 			else:
 				Look4.beside(body)
 			_stage.add_child(body)
-	for b in space.bodies:
+	var drawn := space.bodies.duplicate()
+	for bed in space.beds:
+		for b in [bed.tree, bed.seed]:
+			if not drawn.has(b):
+				drawn.append(b)
+	for b in drawn:
 		for lo in b.lofts:
 			var n := Loft4.new()
 			n.build(lo)

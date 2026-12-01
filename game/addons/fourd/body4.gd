@@ -41,6 +41,13 @@ var shift := 0.0:
 		for n in _views:
 			if is_instance_valid(n):
 				n.set_instance_shader_parameter("shift", v)
+## Drawn or not (a seed planted, a tree taken back): its views follow.
+var shown := true:
+	set(v):
+		shown = v
+		for n in _views:
+			if is_instance_valid(n):
+				n.visible = v
 var _views: Array[GeometryInstance3D] = []
 
 func _init(lofts_: Array[Pack4.Loft], shapes: Array) -> void:
@@ -54,10 +61,17 @@ func add_to(space: Space4) -> void:
 		space.add(m)
 	space.bodies.append(self)
 
+## Its shapes leave the space's colliders and it leaves the space's bodies.
+func take_from(space: Space4) -> void:
+	for m in parts:
+		space.remove(m)
+	space.bodies.erase(self)
+
 ## A drawn loft of it (Loft4, any loft shader) is cut at its shift from now on.
 func show(node: GeometryInstance3D) -> void:
 	_views.append(node)
 	node.set_instance_shader_parameter("shift", shift)
+	node.visible = shown
 
 ## The CPU cut of one of its lofts at w (Loft4.cut).
 func cut(lo: Pack4.Loft, w: float) -> PackedVector3Array:

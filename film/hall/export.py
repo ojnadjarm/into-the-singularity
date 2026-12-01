@@ -1,6 +1,7 @@
 """Writes the game's packs from the approved hall (hall/wide, T2063): game/pack/chamber.glb (one bay, the climbed
 flight, the great trunk, a tesseract) and game/pack/hall.glb (the whole hall, its roots thinned to fit BUDGET);
-game/pack/chamber.json: the chamber's colliders for addons/fourd/space4.gd (T2134)."""
+game/pack/chamber.json: the chamber's colliders for addons/fourd/space4.gd (T2134); game/pack/tree.glb and tree.json
+(tree.py; --tree: those alone)."""
 import importlib.util
 import json
 import os
@@ -17,6 +18,7 @@ sys.path.insert(0, HERE)
 import pack  # noqa: E402
 import route  # noqa: E402
 import slicer as S  # noqa: E402
+import tree  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "..", "game", "pack")
 BUDGET = 1_000_000  # triangles in a cut of the whole hall (T2153: 700 k kept 47 roots)
@@ -153,6 +155,10 @@ def colliders(lofts, tets):
 
 def main():
     t0 = time.time()
+    os.makedirs(OUT, exist_ok=True)
+    tree.write(OUT)  # M9: the tree Sow plants (T2171)
+    if "--tree" in sys.argv:
+        return
     bodies = hall()
     print("hall built %.1f s" % (time.time() - t0))
     lofts = [weld(lo) for name, b in sorted(bodies.items()) for lo in pack.lofts_of(b, name, name, name not in BESIDE)]

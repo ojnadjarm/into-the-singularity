@@ -184,6 +184,8 @@ var shapes: Array = []
 var bodies: Array = []
 ## Seals in its floors (Seal4.Mark).
 var seals: Array = []
+## Soil beds a seed is planted in (Sow4.Bed, M9).
+var beds: Array = []
 ## The slice's w over a point while he walks a bent slice (Twist4), else none: his body is then asked place by place at
 ## the w there, with no thickness along w.
 var field := Callable()
@@ -215,6 +217,10 @@ static func leaning(n: int, w0 := 0.0, dw := 0.0, hw := INF) -> PackedVector2Arr
 
 func add(shape: Object) -> void:
 	shapes.append(shape)
+	_built = false
+
+func remove(shape: Object) -> void:
+	shapes.erase(shape)
 	_built = false
 
 ## A 3D box on every w.

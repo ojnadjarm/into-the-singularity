@@ -12,7 +12,7 @@ const INK := Color(0.05, 0.06, 0.08)
 ## Path verbs as [input actions, word]; "use" takes its word from the room's mechanic.
 const VERBS := {"slide": [["slide_ana", "slide_kata"], "slide"], "use": [["use"], ""], "alt": [["stake"], "stake"],
 	"turn": [["bend"], "hold to tip"]}
-const USE := {"hold": "hold it", "blink": "hold to blink", "seal": "hold it"}
+const USE := {"hold": "hold it", "blink": "hold to blink", "seal": "hold it", "sow": "plant / take back"}
 
 var list: Array[Room4] = []
 var _card: Control
