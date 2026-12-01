@@ -1,0 +1,19 @@
+{
+ "room": "seal",
+ "place": [
+  90.3,
+  0.2,
+  0,
+  0
+ ],
+ "yaw": 0.3,
+ "pitch": -0.22,
+ "lamp": "hooded",
+ "state": [
+  [
+   {},
+   2
+  ]
+ ],
+ "target": "~/drop/T2175/concept/5-moon.png"
+}

@@ -1,0 +1,35 @@
+{
+ "room": "thicket",
+ "place": [
+  60.0,
+  0,
+  0,
+  0
+ ],
+ "yaw": 0.0,
+ "pitch": -0.08,
+ "lamp": "lit",
+ "state": [
+  [
+   {
+    "fwd": 1.0
+   },
+   150
+  ],
+  [
+   {},
+   30
+  ],
+  [
+   {
+    "lamp": true
+   },
+   1
+  ],
+  [
+   {},
+   90
+  ]
+ ],
+ "target": "~/drop/T2175/concept/4-thicket.png"
+}

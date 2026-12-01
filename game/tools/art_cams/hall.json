@@ -1,0 +1,20 @@
+{
+ "room": "hall",
+ "place": [
+  9.0,
+  -12.3,
+  0.5,
+  3.2
+ ],
+ "yaw": 2.4323,
+ "pitch": 0.132,
+ "fov": 108.29,
+ "lamp": "lit",
+ "lamp_at": [
+  -1.848,
+  -4.127,
+  0.744
+ ],
+ "state": [],
+ "target": "~/drop/T2063/hall-wide.jpg"
+}

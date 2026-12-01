@@ -1,0 +1,41 @@
+{
+ "room": "moths",
+ "place": [
+  154.7,
+  0.3,
+  0,
+  0
+ ],
+ "yaw": 2.2,
+ "pitch": -0.12,
+ "lamp": "hooded",
+ "state": [
+  [
+   {
+    "lamp": true
+   },
+   1
+  ],
+  [
+   {},
+   239
+  ],
+  [
+   {
+    "fwd": 1.0
+   },
+   118
+  ],
+  [
+   {
+    "lamp": true
+   },
+   1
+  ],
+  [
+   {},
+   470
+  ]
+ ],
+ "target": "~/drop/T2175/concept/6-moths.png"
+}

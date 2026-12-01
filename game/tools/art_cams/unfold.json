@@ -1,0 +1,14 @@
+{
+ "room": "unfold",
+ "place": [
+  180.0,
+  0,
+  0,
+  0
+ ],
+ "yaw": 0.0,
+ "pitch": -0.1,
+ "lamp": "lit",
+ "state": [],
+ "target": "~/drop/T2063/hall-wide.jpg"
+}

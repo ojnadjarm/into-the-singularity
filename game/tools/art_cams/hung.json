@@ -1,0 +1,14 @@
+{
+ "room": "hung",
+ "place": [
+  -1.0,
+  -8.5,
+  -0.02,
+  1.4
+ ],
+ "yaw": 0.0,
+ "pitch": 0.25,
+ "lamp": "lit",
+ "state": [],
+ "target": "~/drop/T2063/hall-wide.jpg"
+}
