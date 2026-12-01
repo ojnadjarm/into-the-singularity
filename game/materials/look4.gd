@@ -117,7 +117,7 @@ static func _f(t: float) -> float:
 static func _inv(f: float) -> float:
 	return f * f * f if f > 0.206893 else (f - 16.0 / 116.0) / 7.787
 
-## His lamp at w: warm, with a shadow.
+## His lamp at w: warm, with a shadow, finding the dust beside the cut (Lamp4).
 static func lamp(w := 0.0, watts := LAMP_WATTS) -> OmniLight3D:
 	var l := OmniLight3D.new()
 	l.light_color = shown(WARM)
@@ -125,5 +125,5 @@ static func lamp(w := 0.0, watts := LAMP_WATTS) -> OmniLight3D:
 	l.omni_range = LAMP_RANGE
 	l.omni_attenuation = 2.0
 	l.shadow_enabled = true
-	l.add_child(Light4.new(w, Light4.energy_of(watts)))
+	l.add_child(Lamp4.new(w, Light4.energy_of(watts)))
 	return l

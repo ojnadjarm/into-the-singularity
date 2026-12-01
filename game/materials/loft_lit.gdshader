@@ -17,6 +17,7 @@ uniform vec3 scale_b = vec3(1.0);
 uniform vec3 band_b = vec3(0.0);
 
 varying vec3 place;
+varying float gone;
 
 float hash(vec3 p) {
 	p = fract(p * 0.3183099 + 0.1);
@@ -33,11 +34,14 @@ float noise(vec3 x) {
 }
 
 void vertex() {
-	VERTEX = loft_cut(VERTEX, CUSTOM0.xy);
+	float g = 0.0;
+	VERTEX = twist_kind == 0 ? loft_cut(VERTEX, CUSTOM0.xy) : loft_bent(VERTEX, CUSTOM0.xy, g);
 	place = VERTEX;
+	gone = g;
 }
 
 void fragment() {
+	if (loft_gone(place, gone)) discard;
 	vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	NORMAL = dot(n, VERTEX) > 0.0 ? -n : n;
 	vec3 c = albedo;

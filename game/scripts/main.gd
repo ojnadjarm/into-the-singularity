@@ -1,6 +1,6 @@
 extends Node3D
 ## Composition root: the chamber cut at the player's w with the look (materials, the dark, the rig and its air, his
-## lamp), the player at the route's start facing the flight, a w readout;
+## lamp and the dust it finds beside the cut), the player at the route's start facing the flight, a w readout;
 ## SMOKE lines and quit when SMOKE_SECONDS is set.
 
 const RING := 8192
@@ -19,19 +19,24 @@ var frames := 0
 var deltas := PackedFloat32Array()
 var player: Player4
 var readout := Label.new()
-var lamp: Light4
+var lamp: Lamp4
 
 func _ready() -> void:
 	deltas.resize(RING)
 	print("SMOKE renderer=%s adapter=%s" % [RenderingServer.get_current_rendering_driver_name(), RenderingServer.get_video_adapter_name()])
 	var stage := Node3D.new()
 	stage.basis = Pack4.TO_GODOT
+	var his := Look4.lamp(START.w, HAND_WATTS)
+	lamp = his.get_child(0)
 	for lo in Pack4.read("res://pack/chamber.glb").lofts:
 		if lo.drawn or lo.material == "ghost":
 			var body := Loft4.new()
 			body.build(lo)
 			if lo.drawn:
 				Look4.dress(body, lo.material)
+				var dust := lamp.dust_of(lo, body)
+				if dust:
+					stage.add_child(dust)
 			else:
 				Look4.beside(body)
 			stage.add_child(body)
@@ -45,11 +50,9 @@ func _ready() -> void:
 	player.walker.turns = preload("res://rooms/chamber.gd").chamber_turns()
 	player.walker.slice.yaw(HEADING)
 	add_child(player)
-	var his := Look4.lamp(START.w, HAND_WATTS)
 	his.position = HAND
 	# no glow in the air about his own eye
 	his.light_volumetric_fog_energy = 0.0
-	lamp = his.get_child(0)
 	player.camera.add_child(his)
 	readout.position = Vector2(16, 12)
 	add_child(readout)
