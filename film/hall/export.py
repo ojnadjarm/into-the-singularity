@@ -1,0 +1,141 @@
+"""Writes the game's packs from the approved hall (hall/wide, T2063): game/pack/chamber.glb (one bay, the climbed
+flight, the great trunk, a tesseract) and game/pack/hall.glb (the whole hall, its roots thinned to fit BUDGET)."""
+import importlib.util
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import pack  # noqa: E402
+import slicer as S  # noqa: E402
+
+OUT = os.path.join(HERE, "..", "..", "game", "pack")
+BUDGET = 700_000  # triangles in a cut of the whole hall
+BESIDE = ("ghost", "mist")  # what lies beside the cut: it shades and hazes, it is not drawn
+BAY = (np.array([-7.0, -14.5, -6.5]), np.array([9.0, -1.0, 8.0]))  # the chamber's box: the bearer's bay and the flight he climbed
+TESSERACT = (np.array([1.5, -6.0, 1.0, 0.4]), 0.5)  # its centre (w last) and half size
+
+
+def hall():
+    """The approved hall's 4D bodies by material."""
+    spec = importlib.util.spec_from_file_location("wide_scene", os.path.join(HERE, "wide", "scene.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.scene().bodies
+
+
+def weld(lo):
+    """The loft with vertices that match in every key and attribute made one (flat faces share their corners)."""
+    rows = np.column_stack([lo.keys.transpose(1, 0, 2).reshape(len(lo.uv), -1), lo.uv, lo.tone, lo.part])
+    _, first, inv = np.unique(rows, axis=0, return_index=True, return_inverse=True)
+    order = np.argsort(first)
+    rank = np.empty_like(order)
+    rank[order] = np.arange(len(order))
+    keep = first[order]
+    out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, lo.keys[:, keep], rank[inv.ravel()][lo.F], lo.uv[keep], lo.tone[keep], lo.part[keep])
+    out.pairs, out.tris = pack.split(out.keys, out.F)
+    return out
+
+
+def subset(lo, faces):
+    """The loft with only these faces and the vertices they use."""
+    F = lo.F[faces]
+    used, inv = np.unique(F, return_inverse=True)
+    out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, lo.keys[:, used], inv.reshape(-1, 3),
+                    lo.uv[used], lo.tone[used], lo.part[used])
+    out.pairs, out.tris = pack.split(out.keys, out.F)
+    return out
+
+
+def tubes(lo):
+    """Each root tube (rings of s points, then its two ends; roots.tube): first vertex, sides, rings, mean radius."""
+    out = []
+    _, first, count = np.unique(lo.part, return_index=True, return_counts=True)
+    for i, c in sorted(zip(first, count)):
+        V = lo.keys[0, i:i + c]
+        s = next(s for s in (3, 4, 5, 6, 7, 8, 9, 16, 24, 48) if (c - 2) % s == 0 and np.allclose(V[:s].mean(0), V[-2], atol=1e-6))
+        R = V[:-2].reshape(-1, s, 3)
+        out.append((i, s, len(R), float(np.linalg.norm(R - R.mean(1)[:, None], axis=2).mean())))
+    return out
+
+
+def tube_faces(m, s):
+    """roots.tube's faces for m rings of s points and the two ends."""
+    k, i = np.meshgrid(np.arange(m - 1), np.arange(s), indexing="ij")
+    a, b, c, d = k * s + i, k * s + (i + 1) % s, (k + 1) * s + i, (k + 1) * s + (i + 1) % s
+    F = np.stack([np.stack([a, b, d], -1), np.stack([a, d, c], -1)], 2).reshape(-1, 3)
+    i = np.arange(s)
+    b0, b1, last = m * s, m * s + 1, (m - 1) * s
+    return np.vstack([F, np.column_stack([np.full(s, b0), (i + 1) % s, i]), np.column_stack([np.full(s, b1), last + i, last + (i + 1) % s])])
+
+
+def thin(lo, budget):
+    """The roots, thinned: hair goes; every other ring and half the sides (the great trunk whole); then the thickest
+    first while their cut fits the budget."""
+    pieces = []
+    for i, s, m, r in tubes(lo):
+        if s == 3:
+            continue
+        rings = np.arange(m) if s == 48 else np.unique(np.append(np.arange(0, m, 2), m - 1))
+        sides = np.arange(s) if s == 48 else np.unique(np.round(np.linspace(0, s, -(-s // 2), endpoint=False)).astype(int))
+        keep = np.append((i + rings[:, None] * s + sides[None]).ravel(), [i + m * s, i + m * s + 1])
+        pieces.append((r, keep, tube_faces(len(rings), len(sides))))
+    pieces.sort(key=lambda p: -p[0])
+    V, F, off, used = [], [], 0, 0
+    for r, keep, f in pieces:
+        pairs, tris = pack.split(lo.keys[:, keep], f)
+        if used + len(tris) > budget:
+            break
+        V.append(keep), F.append(f + off)
+        off, used = off + len(keep), used + len(tris)
+    keep = np.concatenate(V)
+    out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, lo.keys[:, keep], np.vstack(F), lo.uv[keep], lo.tone[keep], lo.part[keep])
+    out.pairs, out.tris = pack.split(out.keys, out.F)
+    print("roots thinned: %d of %d tubes, %d triangles a cut" % (len(V), len(pieces), len(out.tris)))
+    return out
+
+
+def tesseract():
+    V, F = S.box([-1, -1, -1], [1, 1, 1])
+    b = S.loft([V, V], [-1, 1], F, caps=True)
+    c, h = TESSERACT
+    P = b.P * h + c
+    n = len(P)
+    return pack.Tet("tesseract", "iron", True, P, b.T, b.N, np.zeros((n, 3)), np.ones(n), np.zeros(n))
+
+
+def main():
+    t0 = time.time()
+    bodies = hall()
+    print("hall built %.1f s" % (time.time() - t0))
+    lofts = [weld(lo) for name, b in sorted(bodies.items()) for lo in pack.lofts_of(b, name, name, name not in BESIDE)]
+    os.makedirs(OUT, exist_ok=True)
+    open(os.path.join(OUT, ".gdignore"), "w").close()  # Godot reads packs raw, never imports them
+    chamber = []
+    for lo in lofts:
+        if lo.name == "root" or lo.name in BESIDE:
+            great = [i for i, s, m, r in tubes(lo) if s == 48] if lo.name == "root" else []
+            faces = np.isin(lo.part[lo.F[:, 0]], lo.part[great]) if great else np.ones(len(lo.F), bool)
+        else:
+            inside = np.all((lo.keys[0] >= BAY[0]) & (lo.keys[0] <= BAY[1]), axis=1)
+            faces = inside[lo.F].all(1)
+        if faces.any():
+            chamber.append(subset(lo, faces))
+    pack.write(os.path.join(OUT, "chamber.glb"), chamber, [tesseract()])
+    rest = sum(len(lo.tris) for lo in lofts if lo.drawn and lo.name != "root")
+    whole = [thin(lo, BUDGET - rest) if lo.name == "root" else lo for lo in lofts]
+    pack.write(os.path.join(OUT, "hall.glb"), whole)
+    for name, ls in (("chamber", chamber), ("hall", whole)):
+        p = os.path.join(OUT, name + ".glb")
+        print("%s: %.1f MB, %d triangles a cut (%d drawn), %s" % (
+            name, os.path.getsize(p) / 1e6, sum(len(lo.tris) for lo in ls), sum(len(lo.tris) for lo in ls if lo.drawn),
+            ", ".join("%s %d" % (lo.name, len(lo.tris)) for lo in ls)))
+    print("export %.1f s" % (time.time() - t0))
+
+
+if __name__ == "__main__":
+    main()

@@ -3,3 +3,4 @@ addons/gut/
 build/
 *.log
 junit.xml
+pack/
