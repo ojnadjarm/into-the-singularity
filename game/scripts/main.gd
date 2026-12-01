@@ -32,6 +32,7 @@ func _ready() -> void:
 	env.environment.background_color = Color.BLACK
 	add_child(env)
 	player = Player4.new(Space4.read("res://pack/chamber.json"), START)
+	player.walker.turns = preload("res://rooms/chamber.gd").chamber_turns()
 	player.walker.slice.yaw(HEADING)
 	add_child(player)
 	readout.position = Vector2(16, 12)

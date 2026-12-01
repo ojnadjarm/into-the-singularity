@@ -12,6 +12,10 @@ const TURN := 0.8
 const FALL := 9.0
 ## How fast his eye follows his feet over a step, a second.
 const EASE := 12.0
+## His body's middle above his feet: a turn of his up pivots about it.
+const MID := 0.8
+## Seconds his view takes to turn to a new up.
+const TURN_UP := 0.4
 
 var space: Space4
 ## His feet (pack coordinates) and his up, an axis.
@@ -33,11 +37,19 @@ var eye_h := 0.0
 var speed := 0.0
 var ticks := 0
 var events: Array[String] = []
+## Flights whose up he turns to when a step takes him onto them (Space4.Flight); `rest` is his normal up, turned back to off them.
+var turns: Array = []
+var rest: Vector3
+## His view's frame: `orient`, or easing to it after a turn from `_from` (`_ease` 0..1).
+var seen: Basis
+var _from: Quaternion
+var _ease := 1.0
 var _stuck := false
 
 func _init(space_: Space4, feet_: Vector4, up_ := Vector3.UP) -> void:
 	space = space_
 	start = feet_
+	rest = up_
 	set_up(up_)
 	place(feet_)
 
@@ -46,6 +58,8 @@ func set_up(u: Vector3) -> void:
 	up = u
 	var f := Vector3.BACK if absf(u.z) < 0.5 else Vector3.RIGHT
 	orient = Basis(u.cross(f), u, f)
+	seen = orient
+	_ease = 1.0
 
 ## Put him at feet, level.
 func place(p: Vector4) -> void:
@@ -69,19 +83,24 @@ func to_world(v: Vector4) -> Vector4:
 	var x := orient * Vector3(v.x, v.y, v.z)
 	return Vector4(x.x, x.y, x.z, v.w)
 
-## Where his eye is.
+## Where his eye is: through a turn of his up it swings about his middle.
 func eye() -> Vector4:
-	return _at(feet, eye_h)
+	var e := Vector3(feet.x, feet.y, feet.z) + up * (MID + eye_h - height() - Slice4.EYE) + seen.y * (Slice4.EYE - MID)
+	return Vector4(e.x, e.y, e.z, feet.w)
 
-## His slice in the world: right, up, forward, ana.
+## His slice in the world as he sees it: right, up, forward, ana.
 func basis() -> Array[Vector4]:
 	var out: Array[Vector4] = []
 	for v in slice.basis():
-		out.append(to_world(v))
+		var x := seen * Vector3(v.x, v.y, v.z)
+		out.append(Vector4(x.x, x.y, x.z, v.w))
 	return out
 
 func tick(i: Intent) -> void:
 	ticks += 1
+	if _ease < 1.0:
+		_ease = minf(1.0, _ease + DT / TURN_UP)
+		seen = Basis(_from.slerp(Quaternion(orient), _ease * _ease * (3.0 - 2.0 * _ease))) if _ease < 1.0 else orient
 	# he walks and turns his heading only on a level slice, so R and F never hold w and A is w itself
 	var level := slice.lift == 0.0
 	if level:
@@ -107,6 +126,9 @@ func tick(i: Intent) -> void:
 			continue
 		feet = _at(q, maxf(h, hf))
 		moved += d[ax] * d[ax]
+	var walk := Vector3(d.x, d.y, d.z)
+	if walk.length() > 1e-6 and sqrt(moved) < 0.2 * walk.length() and _turn(walk):
+		moved = walk.length_squared()
 	# a slide keeps clear of rock and on the ground he stands on
 	if d.w != 0.0:
 		var room := space.slide_room(feet, up)
@@ -124,6 +146,7 @@ func tick(i: Intent) -> void:
 	if height() <= sea:
 		fell += 1
 		events.append("fell")
+		set_up(rest)
 		place(start)
 		return
 	eye_h += (height() + Slice4.EYE - eye_h) * (1.0 - exp(-EASE * DT))
@@ -138,6 +161,46 @@ func tick(i: Intent) -> void:
 	else:
 		_stuck = false
 
+## A walk refused at his up turns him, about his middle, to the up of a flight it takes him onto, or back to his rest up
+## onto ground off it; the turned body must be free and on a tread at most a step under its feet.
+func _turn(walk: Vector3) -> bool:
+	var ups: Array[Vector3] = [rest]
+	for fl in turns:
+		if not ups.has(fl.up):
+			ups.append(fl.up)
+	for u in ups:
+		if absf(u.dot(up)) > 0.5:
+			continue
+		var c := Vector3(feet.x, feet.y, feet.z) + (up - u) * MID + walk
+		var q := Vector4(c.x, c.y, c.z, feet.w)
+		var g := space.ground(q, u)
+		if g < c.dot(u) - Space4.STEP or (u != rest and not _turns_at(q, u, g)):
+			continue
+		var ax := u.abs().max_axis_index()
+		q[ax] = g * signf(u[ax])
+		if not space.is_free(q, u):
+			continue
+		var rise := eye_h - height() - (g - c.dot(u))
+		_from = Quaternion(seen)
+		_ease = 0.0
+		var o := Basis(Quaternion(up, u)) * orient
+		orient = Basis(o.x.round(), o.y.round(), o.z.round())
+		up = u
+		feet = q
+		eye_h = height() + rise
+		events.append("turn")
+		return true
+	return false
+
+## A turning flight's tread with up u is the top g under q.
+func _turns_at(q: Vector4, u: Vector3, g: float) -> bool:
+	for fl in turns:
+		if fl.up.dot(u) > 0.999:
+			for t in fl.tops(Vector3(q.x, q.y, q.z), u):
+				if absf(t.x - g) < 1e-5 and q.w >= t.y and q.w <= t.z:
+					return true
+	return false
+
 ## A hash of all he is: the same intents from the same start give the same one.
 func state_hash() -> int:
-	return hash([feet, up, eye_h, swing, slice.R, slice.F, slice.A, slice.pitch, slice.lift, fell, ticks])
+	return hash([feet, up, orient, seen, _ease, eye_h, swing, slice.R, slice.F, slice.A, slice.pitch, slice.lift, fell, ticks])

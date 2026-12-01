@@ -9,6 +9,8 @@ const PAD := 2.5
 
 var walker: Walker4
 var camera := Camera3D.new()
+## The registry's mechanics, stepped after his tick.
+var mechanics := Mechanic4.all()
 var _look := Vector2.ZERO
 
 func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
@@ -16,6 +18,10 @@ func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
 
 func _ready() -> void:
 	add_child(camera)
+	for m in mechanics:
+		var v := m.view()
+		if v:
+			add_child(v)
 	_place()
 
 func _input(e: InputEvent) -> void:
@@ -37,6 +43,8 @@ func step() -> void:
 	i.pitch = _look.y + pad.y
 	_look = Vector2.ZERO
 	walker.tick(i)
+	for m in mechanics:
+		m.step(walker, i)
 	_place()
 
 func _place() -> void:
