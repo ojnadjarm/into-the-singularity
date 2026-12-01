@@ -1,0 +1,7 @@
+{"lights": [
+ {"name": "shaft", "kind": "spot", "pos": [0, 0, 10], "way": [0, 0, -1], "color": [1.0, 0.7, 0.42], "watts": 1000.0, "radius": 0.15, "shadow": true, "haze": 8.0, "cone": 0.5, "blend": 0.6, "only": []},
+ {"name": "rake", "kind": "spot", "pos": [0, 0, 10], "way": [0, 0, -1], "color": [0.62, 0.72, 0.95], "watts": 1000.0, "radius": 0.3, "shadow": true, "haze": 0.0, "cone": 0.7, "blend": 0.8, "only": ["step"]},
+ {"name": "lamp1", "kind": "point", "pos": [1, 2, 3], "way": [0, 0, -1], "color": [1.0, 0.56, 0.2], "watts": 100.0, "radius": 0.05, "shadow": true, "haze": 0.25, "cone": 0.8, "blend": 0.3, "only": []},
+ {"name": "own", "kind": "point", "pos": [0, 0, 1], "way": [0, 0, -1], "color": [1.0, 0.56, 0.2], "watts": 250.0, "radius": 0.02, "shadow": true, "haze": 0.5, "cone": 0.8, "blend": 0.3, "only": []}],
+ "air": {"haze": 0.03, "anisotropy": 0.55, "haze_color": [0.9, 0.92, 0.95], "breach": [0, 0, 10], "shaft_at": [0, 0, 0], "shaft_r": 2.0, "dust_r": 1.5},
+ "flames": [[1, 2, 3.3]]}

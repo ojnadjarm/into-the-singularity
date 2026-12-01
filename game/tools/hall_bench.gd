@@ -1,5 +1,6 @@
 extends Node3D
-## The whole hall cut on the GPU, unlit or with the look (BENCH_LOOK: materials, the dark, the grade, his lamp), from
+## The whole hall cut on the GPU, unlit or with the look (BENCH_LOOK: materials, the dark, the grade, his lamp,
+## the rig and its air; BENCH_NO_AIR, BENCH_NO_SHADOWS: without, for their cost), from
 ## BENCH_VIEW (default the approved camera): frame ms at rest and sliding (BENCH lines), or STILL_DIR: one picture a w
 ## of STILL_WS, then quit.
 
@@ -29,7 +30,12 @@ func _ready() -> void:
 	stage.basis = Pack4.TO_GODOT
 	var tris := 0
 	for lo in p.lofts:
-		if lo.drawn:
+		if look and lo.material == "ghost":
+			var body := Loft4.new()
+			body.build(lo)
+			Look4.beside(body)
+			stage.add_child(body)
+		elif lo.drawn:
 			var body := Loft4.new()
 			body.build(lo)
 			if look:
@@ -38,7 +44,13 @@ func _ready() -> void:
 			tris += lo.tris.size() / 3
 	add_child(stage)
 	if look:
-		add_child(Look4.dark())
+		var env := Look4.dark()
+		add_child(env)
+		var rig := Rig4.new()
+		rig.shadows = not OS.has_environment("BENCH_NO_SHADOWS")
+		stage.add_child(rig)
+		if not OS.has_environment("BENCH_NO_AIR"):
+			rig.air(env.environment)
 		var his := Look4.lamp(view[3])
 		his.position = Pack4.TO_GODOT * LAMP
 		lamp = his.get_child(0)

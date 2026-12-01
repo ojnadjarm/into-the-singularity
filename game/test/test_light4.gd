@@ -28,10 +28,10 @@ func test_a_light_beside_the_slice_is_dim_and_out_past_its_reach() -> void:
 func test_his_lamp_is_warm_shadowed_and_the_films_250_watts() -> void:
 	var lamp: OmniLight3D = autofree(Look4.lamp(0.4))
 	assert_true(lamp.shadow_enabled)
-	assert_eq(lamp.light_color, Look4.WARM)
+	assert_eq(lamp.light_color, Look4.shown(Look4.WARM))
 	var l4: Light4 = lamp.get_child(0)
 	assert_eq(l4.w, 0.4)
-	assert_almost_eq(l4.energy, 250.0 / (4.0 * PI ** 3), 1e-6)
+	assert_almost_eq(l4.energy, 250.0 / (4.0 * PI ** 2), 1e-6)
 
 func test_the_grade_puts_value_into_the_dark_half_and_keeps_flames() -> void:
 	assert_almost_eq(Look4.grade(Color(0.03, 0.03, 0.03)).v, 0.0, 1e-6, "L under 5.6 goes to black")

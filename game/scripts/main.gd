@@ -1,8 +1,13 @@
 extends Node3D
-## Composition root: the chamber cut at the player's w, the player at the route's start facing the flight, a w readout;
+## Composition root: the chamber cut at the player's w with the look (materials, the dark, the rig and its air, his
+## lamp), the player at the route's start facing the flight, a w readout;
 ## SMOKE lines and quit when SMOKE_SECONDS is set.
 
 const RING := 8192
+## His lamp from his eye: in his right hand, so shadows show.
+const HAND := Vector3(0.3, -0.35, -0.3)
+## His lamp's watts in the hand: the film's 250 burn out all that is near an eye beside it.
+const HAND_WATTS := 60.0
 ## The L0 route's start (test_route.gd) and the heading that faces the climbed flight.
 const START := Vector4(7.6, -8.5, -4.6, 0.0)
 const HEADING := PI
@@ -14,6 +19,7 @@ var frames := 0
 var deltas := PackedFloat32Array()
 var player: Player4
 var readout := Label.new()
+var lamp: Light4
 
 func _ready() -> void:
 	deltas.resize(RING)
@@ -21,30 +27,38 @@ func _ready() -> void:
 	var stage := Node3D.new()
 	stage.basis = Pack4.TO_GODOT
 	for lo in Pack4.read("res://pack/chamber.glb").lofts:
-		if lo.drawn:
+		if lo.drawn or lo.material == "ghost":
 			var body := Loft4.new()
 			body.build(lo)
+			if lo.drawn:
+				Look4.dress(body, lo.material)
+			else:
+				Look4.beside(body)
 			stage.add_child(body)
+	var rig := Rig4.new()
+	stage.add_child(rig)
 	add_child(stage)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color.BLACK
+	var env := Look4.dark()
+	rig.air(env.environment)
 	add_child(env)
 	player = Player4.new(Space4.read("res://pack/chamber.json"), START)
 	player.walker.turns = preload("res://rooms/chamber.gd").chamber_turns()
 	player.walker.slice.yaw(HEADING)
 	add_child(player)
+	var his := Look4.lamp(START.w, HAND_WATTS)
+	his.position = HAND
+	# no glow in the air about his own eye
+	his.light_volumetric_fog_energy = 0.0
+	lamp = his.get_child(0)
+	player.camera.add_child(his)
 	readout.position = Vector2(16, 12)
 	add_child(readout)
 	if smoke_seconds == 0.0:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, -30, 0)
-	add_child(sun)
 
 func _process(delta: float) -> void:
 	readout.text = "w %.2f" % player.walker.feet.w
+	lamp.w = Loft4.w
 	if smoke_seconds > 0.0:
 		_smoke(delta)
 

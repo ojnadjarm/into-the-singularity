@@ -1,7 +1,8 @@
 class_name Look4
 extends RefCounted
 ## The approved hall's look as game data: the film's materials (film/well.py, hall/a84/scene.py), the dark, the
-## grade (film/hall/looks/hall-wide.json), his lamp (hall/wide/scene.py).
+## grade (film/hall/looks/hall-wide.json), his lamp (hall/wide/scene.py). Colours are the film's, linear: Godot
+## takes them through shown().
 
 const LIT := preload("res://materials/loft_lit.gdshader")
 ## A layer: colour, scale, lo, hi, amount (half the film's: here nothing else breaks a patch up).
@@ -25,15 +26,20 @@ const LUT := 32
 const WHITE := Vector3(0.95047, 1.0, 1.08883)
 const WARM := Color(1.0, 0.56, 0.2)
 const LAMP_WATTS := 250.0
+## How much his lamp lights the air (the film's 0.5 by Rig4.HAZE).
+const LAMP_AIR := 0.5 * Rig4.HAZE
 ## m past which his lamp lights nothing.
 const LAMP_RANGE := 10.0
+## Render layers by material: a rig light for some materials only lights these.
+const LAYER := {"stone": 2, "step": 4, "cloak": 8}
 
 ## The body drawn lit, as the film's material of that name.
 static func dress(body: Loft4, material: String) -> void:
 	var m: Dictionary = MATERIALS.get(material, MATERIALS.stone)
+	body.layers = 1 | LAYER.get(material, 0)
 	var mat: ShaderMaterial = body.mesh.surface_get_material(0)
 	mat.shader = LIT
-	mat.set_shader_parameter("albedo", m.color)
+	mat.set_shader_parameter("albedo", shown(m.color))
 	mat.set_shader_parameter("rough", m.get("rough", 0.8))
 	mat.set_shader_parameter("metal", m.get("metal", 0.0))
 	mat.set_shader_parameter("emission", m.get("emission", 0.0))
@@ -41,9 +47,17 @@ static func dress(body: Loft4, material: String) -> void:
 	for i in layers.size():
 		var l: Array = layers[i]
 		var s := "ab"[i]
-		mat.set_shader_parameter("layer_" + s, l[0])
+		mat.set_shader_parameter("layer_" + s, shown(l[0]))
 		mat.set_shader_parameter("scale_" + s, l[1])
 		mat.set_shader_parameter("band_" + s, Vector3(l[2], l[3], l[4]))
+
+## A linear colour of the film as the colour Godot wants (it reads every Color as sRGB).
+static func shown(c: Color) -> Color:
+	return c.linear_to_srgb()
+
+## The body as what lies beside the cut: unseen, its shadow falls.
+static func beside(body: Loft4) -> void:
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 ## Black sky, no ambient, the film's display curve (clip, then gamma), the grade.
 static func dark() -> WorldEnvironment:
@@ -104,11 +118,12 @@ static func _inv(f: float) -> float:
 	return f * f * f if f > 0.206893 else (f - 16.0 / 116.0) / 7.787
 
 ## His lamp at w: warm, with a shadow.
-static func lamp(w := 0.0) -> OmniLight3D:
+static func lamp(w := 0.0, watts := LAMP_WATTS) -> OmniLight3D:
 	var l := OmniLight3D.new()
-	l.light_color = WARM
+	l.light_color = shown(WARM)
+	l.light_volumetric_fog_energy = LAMP_AIR
 	l.omni_range = LAMP_RANGE
 	l.omni_attenuation = 2.0
 	l.shadow_enabled = true
-	l.add_child(Light4.new(w, Light4.energy_of(LAMP_WATTS)))
+	l.add_child(Light4.new(w, Light4.energy_of(watts)))
 	return l
