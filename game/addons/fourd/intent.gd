@@ -14,3 +14,5 @@ var turn := false
 ## A mechanic's own two verbs, held.
 var use := false
 var alt := false
+## His lamp: a press hoods or lights it.
+var lamp := false

@@ -15,7 +15,10 @@ var energy := 1.0
 ## While the slice moves it is shown again on one frame in every, at its turn: a rig's shadows share a slide's cost.
 var every := 1
 var turn := 0
+## Bumped on a tick a body moved along w with no slide (M7's roots): every shadow is drawn again, at its turn.
+static var stir := 0
 var _seen := NAN
+var _stir := 0
 
 func _init(w_ := 0.0, energy_ := 1.0, reach_ := 0.3) -> void:
 	w = w_
@@ -34,12 +37,13 @@ func _ready() -> void:
 	show_at(Loft4.w)
 
 func _process(_delta: float) -> void:
-	if Loft4.w != _seen and Engine.get_frames_drawn() % every == turn:
+	if (Loft4.w != _seen or stir != _stir) and Engine.get_frames_drawn() % every == turn:
 		show_at(Loft4.w)
 
 ## The light as the slice at slice_w sees it.
 func show_at(slice_w: float) -> void:
 	_seen = slice_w
+	_stir = stir
 	var light: Light3D = get_parent()
 	light.light_energy = energy * gain(w - slice_w, reach)
 	if light.shadow_enabled:

@@ -11,11 +11,14 @@ var walker: Walker4
 var camera := Camera3D.new()
 ## The registry's mechanics, stepped after his tick.
 var mechanics := Mechanic4.all()
+var _hood: Growth4
 var _look := Vector2.ZERO
 var _wheel := 0
 
 func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
 	walker = Walker4.new(space, feet, up)
+	_hood = _of(Growth4)
+	_hood.hold = _of(Hold4)
 
 func _ready() -> void:
 	add_child(camera)
@@ -48,6 +51,9 @@ func step() -> void:
 	i.use = Input.is_action_pressed("use") or Input.is_action_pressed("blink")
 	i.turn = Input.is_action_pressed("bend")
 	i.alt = Input.is_action_pressed("stake")
+	i.lamp = Input.is_action_pressed("lamp")
+	if _hood.lamp == null:
+		_hood.lamp = _lamp()
 	# a wheel notch turns a held blink's dial by one notch this tick
 	if i.use:
 		i.slide += _wheel * Blink4.NOTCH / (Blink4.DIAL * Walker4.DT)
@@ -69,3 +75,18 @@ func _place() -> void:
 	var fwd := Pack4.TO_GODOT * Vector3(b[2].x, b[2].y, b[2].z)
 	var up := Pack4.TO_GODOT * Vector3(b[1].x, b[1].y, b[1].z)
 	camera.global_transform = Transform3D(Basis.looking_at(fwd, up), Pack4.TO_GODOT * Vector3(eye.x, eye.y, eye.z))
+
+## The registry's mechanic of a class.
+func _of(kind: Object) -> Mechanic4:
+	for m in mechanics:
+		if is_instance_of(m, kind):
+			return m
+	return null
+
+## His lamp in his hand (a Lamp4 under a light the camera carries), or null.
+func _lamp() -> Lamp4:
+	for l in camera.get_children():
+		for n in l.get_children():
+			if n is Lamp4:
+				return n
+	return null

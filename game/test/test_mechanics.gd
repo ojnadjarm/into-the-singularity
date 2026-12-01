@@ -1,8 +1,8 @@
 extends GutTest
 ## M1 (T2152): the mechanic frame (port of the pilot's demos pattern): the registry, each mechanic's room and its bot path, the slide's floor cue.
 
-const IDS := ["slide", "up", "hold", "blink", "twist"]
-const INTENT := ["strafe", "fwd", "slide", "yaw", "pitch", "turn", "use", "alt"]
+const IDS := ["slide", "up", "hold", "blink", "twist", "hood"]
+const INTENT := ["strafe", "fwd", "slide", "yaw", "pitch", "turn", "use", "alt", "lamp"]
 
 func test_the_registry_lists_its_mechanics_in_order_each_found_by_its_id() -> void:
 	var ids := Mechanic4.all().map(func(m: Mechanic4) -> String: return m.id)
