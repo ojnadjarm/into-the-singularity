@@ -66,8 +66,11 @@ func _stage(lofts: Array[Pack4.Loft], make: Callable) -> Node3D:
 	stage.basis = Pack4.TO_GODOT
 	for lo in lofts:
 		if lo.drawn:
+			var made: Pack4.Loft = make.call(lo)
+			if made.keys[0].is_empty():  # a loft whose span misses w has no cut
+				continue
 			var body := Loft4.new()
-			body.build(make.call(lo))
+			body.build(made)
 			stage.add_child(body)
 	view.add_child(stage)
 	return stage

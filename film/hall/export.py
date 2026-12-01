@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import pack  # noqa: E402
+import route  # noqa: E402
 import slicer as S  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "..", "game", "pack")
@@ -165,9 +166,12 @@ def main():
             faces = inside[lo.F].all(1)
         if faces.any():
             chamber.append(subset(lo, faces))
+    chamber = [subset(lo, route.keep(lo)) for lo in chamber] + route.pieces()  # L0: the chamber's 4D route (T2144)
     pack.write(os.path.join(OUT, "chamber.glb"), chamber, [tesseract()])
     with open(os.path.join(OUT, "chamber.json"), "w") as f:
         json.dump(colliders(chamber, [tesseract()]), f)
+    if "--chamber" in sys.argv:  # the hall pack as it is
+        return
     rest = sum(len(lo.tris) for lo in lofts if lo.drawn and lo.name != "root")
     whole = [thin(lo, BUDGET - rest) if lo.name == "root" else lo for lo in lofts]
     whole = [c for lo in whole for c in (chunks(lo) if lo.drawn and len(lo.ws) == 1 and len(lo.tris) > CHUNKED else [lo])]

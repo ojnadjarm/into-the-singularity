@@ -3,11 +3,11 @@ extends GutTest
 
 const STAIR := preload("res://test/test_stair.gd")
 const W := 50.0
-## world.STAIRS[0], the flight he climbed, and the steps of it the approved hall keeps (wide/scene.py SPANS).
+## world.STAIRS[0], the flight he climbed, and the w each step stands upright on since L0 (film/hall/route.py: steps 0-9, 10, 11-22).
 const FOOT := Vector3(6.5, -8.5, -4.6)
 const RUN := 6.7 / 23
 const RISE := 4.58 / 23
-const KEPT := [[0, 6], [9, 15], [18, 23]]
+const UPRIGHT := [[0, 10, Vector2(0.85, 2.0)], [10, 11, Vector2(0.85, 3.6)], [11, 23, Vector2(2.4, 3.6)]]
 
 var rng := RandomNumberGenerator.new()
 
@@ -141,16 +141,20 @@ static func on_step(i: int, w := 0.0) -> Vector4:
 	var p := FOOT + Vector3(-(i + 0.5) * RUN, 0, (i + 1) * RISE)
 	return Vector4(p.x, p.y, p.z, w)
 
-func test_he_stands_on_the_steps_of_the_climbed_flight_the_hall_keeps_and_on_no_other() -> void:
+func test_he_stands_on_each_step_of_the_climbed_flight_on_its_own_w_and_on_no_other() -> void:
 	var s := Space4.read("res://pack/chamber.json")
 	var up := Vector3(0, 0, 1)
 	for i in 23:
-		var kept := KEPT.any(func(k): return i >= k[0] and i < k[1])
-		var p := on_step(i, 3.0)
-		assert_eq(absf(s.ground(p, up) - p.z) < 1e-4, kept, "step %d" % i)
-		if kept:
-			assert_true(s.is_free(p, up), "step %d is not free" % i)
-			assert_eq(s.slide_room(p, up), Vector2(63, 57), "step %d holds on every w of the hall (-60 .. 60)" % i)
+		var span: Vector2 = UPRIGHT.filter(func(k): return i >= k[0] and i < k[1])[0][2]
+		var w := (span.x + span.y) / 2.0
+		var p := on_step(i, w)
+		assert_almost_eq(s.ground(p, up), p.z, 1e-4, "step %d" % i)
+		assert_true(s.is_free(p, up), "step %d is not free" % i)
+		# kata, the lower half on its side (to w 0.75) bars his body 0.25 before its end
+		var r := s.slide_room(p, up)
+		assert_almost_eq(r.y, span.y - w, 1e-4, "step %d holds ana to the end of its w" % i)
+		assert_between(r.x, 0.3, w - span.x + 1e-4, "step %d holds kata within its w" % i)
+		assert_false(absf(s.ground(on_step(i, span.y + 0.3), up) - p.z) < 1e-4, "step %d past its w" % i)
 
 func test_one_query_set_on_the_chamber() -> void:
 	var s := Space4.read("res://pack/chamber.json")
