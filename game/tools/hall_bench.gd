@@ -1,6 +1,7 @@
 extends Node3D
 ## The whole hall cut on the GPU, unlit or with the look (BENCH_LOOK: materials, the dark, the grade, his lamp,
 ## the rig and its air; BENCH_NO_AIR, BENCH_NO_SHADOWS, BENCH_DROP=points,spots,...: without, for their cost), from
+## BENCH_NO_PAINT: without the strokes (with them, a BENCH paint_ms line: their cost at rest, on and off by turns in one run); BENCH_MOVE walk, turn, slide or tour: the camera moves so over BENCH_SECONDS, then quit (for --write-movie);
 ## BENCH_TWINS n: n stone blocks hung in the shaft beside the rest w, cast into it as far shadows (Shade4); BENCH_TWINS_OFF:
 ## their twins cast nothing, for the twins' cost), from BENCH_VIEW (default the approved camera): frame ms at rest and sliding (BENCH lines), or STILL_DIR: one picture a w
 ## of STILL_WS, then quit.
@@ -25,8 +26,19 @@ var slide := PackedFloat32Array()
 var gpu := PackedFloat32Array()
 var gpu_slide := PackedFloat32Array()
 
+const AB_FRAMES := 20
+const AB_SECONDS := 6.0
+var ab := 0
+var painted: Array[ShaderMaterial] = []
+var with := PackedFloat32Array()
+var without := PackedFloat32Array()
+var move := OS.get_environment("BENCH_MOVE")
+var cam: Camera3D
+
 func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
+	if OS.has_environment("BENCH_NO_PAINT"):
+		Look4.paint = 0.0
 	var p := Pack4.read("res://pack/hall.glb")
 	var stage := Node3D.new()
 	stage.basis = Pack4.TO_GODOT
@@ -76,7 +88,7 @@ func _ready() -> void:
 		env.environment.background_mode = Environment.BG_COLOR
 		env.environment.background_color = Color.BLACK
 		add_child(env)
-	var cam := Camera3D.new()
+	cam = Camera3D.new()
 	cam.keep_aspect = Camera3D.KEEP_WIDTH
 	cam.fov = view[2]
 	cam.far = 1000.0
@@ -101,6 +113,11 @@ func _process(delta: float) -> void:
 	if still_dir:
 		return
 	t += delta
+	if move != "":
+		_move(t / seconds)
+		if t > seconds:
+			get_tree().quit()
+		return
 	if t < WARM:
 		return
 	if OS.has_environment("BENCH_TWINS_OFF") and Shade4._one:
@@ -111,6 +128,24 @@ func _process(delta: float) -> void:
 		_slide(3.25 + 3.25 * sin((t - WARM) * 1.3))
 	(slide if sliding else rest).append(delta * 1000.0)
 	(gpu_slide if sliding else gpu).append(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
+	if t > WARM + seconds and look and not OS.has_environment("BENCH_NO_PAINT"):
+		# the paint's cost: at rest, with and without it by turns of AB_FRAMES, AB_SECONDS in all
+		if ab == 0:
+			_slide(view[3])
+			for c in get_child(0).get_children():
+				if c is Loft4 and c.mesh.surface_get_material(0).get_shader_parameter("paint"):
+					painted.append(c.mesh.surface_get_material(0))
+		var on := (ab / AB_FRAMES) % 2 == 0
+		# the first frames of a turn still carry the last one
+		if ab % AB_FRAMES >= 4:
+			(with if on else without).append(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
+		ab += 1
+		if ab % AB_FRAMES == 0:
+			for m in painted:
+				m.set_shader_parameter("paint", 0.0 if on else 1.0)
+		if t < WARM + seconds + AB_SECONDS:
+			return
+		print("BENCH paint_ms=%.2f with_p50_ms=%.2f without_p50_ms=%.2f" % [_p50(with) - _p50(without), _p50(with), _p50(without)])
 	if t > WARM + seconds:
 		print("BENCH twins=%d primitives=%d draws=%d" % [Shade4._one._twins.size() if Shade4._one else 0,
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
@@ -118,6 +153,27 @@ func _process(delta: float) -> void:
 		print("BENCH frames=%d rest_p50_ms=%.2f slide_p50_ms=%.2f all_p50_ms=%.2f p95_ms=%.2f gpu_p50_ms=%.2f gpu_rest_p50_ms=%.2f gpu_slide_p50_ms=%.2f" % [
 			rest.size() + slide.size(), _p50(rest), _p50(slide), _p50(rest + slide), _q(rest + slide, 0.95), _p50(gpu + gpu_slide), _p50(gpu), _p50(gpu_slide)])
 		get_tree().quit()
+
+## The camera at u (0..1) of its move: a walk toward what it looks at, a turn, a slide along w, or all three a third each.
+func _move(u: float) -> void:
+	var eye: Vector3 = view[0]
+	var at: Vector3 = view[1]
+	var e := 0.5 - 0.5 * cos(PI * clampf(u, 0.0, 1.0))
+	var kind := move
+	if move == "tour":
+		kind = ["walk", "turn", "slide"][mini(int(u * 3.0), 2)]
+		e = 0.5 - 0.5 * cos(PI * clampf(fmod(u * 3.0, 1.0) if u < 1.0 else 1.0, 0.0, 1.0))
+		if kind != "walk":
+			eye = eye.lerp(at, 0.18)
+		if kind == "slide":
+			at = eye + (at - eye).rotated(Vector3(0, 0, 1), -0.35)
+	if kind == "walk":
+		eye = eye.lerp(at, 0.18 * e)
+	elif kind == "turn":
+		at = eye + (at - eye).rotated(Vector3(0, 0, 1), -0.35 * e)
+	else:
+		_slide(view[3] + 0.9 * sin(PI * e))
+	cam.look_at_from_position(Pack4.TO_GODOT * eye, Pack4.TO_GODOT * at, Vector3.UP)
 
 ## A rig part taken out for its cost: points, spots, flames, halos or dust.
 func _drop(rig: Rig4, what: String) -> void:

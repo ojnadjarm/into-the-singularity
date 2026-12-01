@@ -124,12 +124,20 @@ func build(lo: Pack4.Loft) -> void:
 	uv.resize(src.size())
 	var uv2 := PackedVector2Array()
 	uv2.resize(src.size())
+	var part := PackedFloat32Array()
+	part.resize(src.size())
+	# a part's anchor from near 0, for the paint's float precision: the pack's run into the tens of thousands
+	var base := {}
 	for v in src.size():
 		var a := src[v]
 		ab[2 * v] = a
 		ab[2 * v + 1] = v if v < n else lo.pairs[2 * (v - n) + 1]
 		pos[v] = lo.keys[0][a]
-		uv[v] = lo.uv[a]
+		var p := lo.part[a]
+		if not base.has(p):
+			base[p] = (lo.uv[a] / 64.0).floor() * 64.0
+		uv[v] = lo.uv[a] - base[p]
+		part[v] = fmod(p, 4096.0)
 		uv2[v] = lo.uv2[a]
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -137,9 +145,11 @@ func build(lo: Pack4.Loft) -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = uv
 	arrays[Mesh.ARRAY_TEX_UV2] = uv2
 	arrays[Mesh.ARRAY_CUSTOM0] = ab
+	arrays[Mesh.ARRAY_CUSTOM1] = part
 	arrays[Mesh.ARRAY_INDEX] = lo.tris
 	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		| Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
 	var box := AABB(lo.keys[0][0], Vector3.ZERO)

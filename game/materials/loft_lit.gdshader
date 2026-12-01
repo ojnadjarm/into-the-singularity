@@ -1,5 +1,5 @@
 shader_type spatial;
-// The loft cut, lit: the film's material colour by tone, two noise layers, flat faces.
+// The loft cut, lit: the film's material colour by tone, painted in strokes (paint.gdshaderinc), flat faces.
 render_mode cull_disabled;
 
 #include "res://addons/fourd/loft_cut.gdshaderinc"
@@ -18,37 +18,71 @@ uniform vec3 band_b = vec3(0.0);
 
 varying vec3 place;
 varying float gone;
+varying flat float part;
+// The part's brush direction.
+varying flat vec2 brush;
+// The large and the small stroke at the pixel, for light(): tone and h of each, the large one's share (under 0: unpainted).
+varying vec4 pair;
+varying float share;
 
-float hash(vec3 p) {
-	p = fract(p * 0.3183099 + 0.1);
-	p *= 17.0;
-	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-
-float noise(vec3 x) {
-	vec3 i = floor(x);
-	vec3 f = fract(x);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
+#include "res://materials/paint.gdshaderinc"
 
 void vertex() {
 	float g = 0.0;
 	VERTEX = twist_kind == 0 ? loft_cut(VERTEX, CUSTOM0.xy) : loft_bent(VERTEX, CUSTOM0.xy, g);
 	place = VERTEX;
 	gone = g;
+	part = CUSTOM1.x;
+	// along the anchor's first axis, a part a little off it
+	float turn = 0.9 * fract(part * 0.61803) - 0.45;
+	brush = vec2(cos(turn), sin(turn));
 }
 
 void fragment() {
 	if (loft_gone(place, gone)) discard;
 	vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
-	NORMAL = dot(n, VERTEX) > 0.0 ? -n : n;
+	n = dot(n, VERTEX) > 0.0 ? -n : n;
 	vec3 c = albedo;
-	if (band_a.z > 0.0) c = mix(c, layer_a, band_a.z * smoothstep(band_a.x, band_a.y, noise(place * scale_a)));
-	if (band_b.z > 0.0) c = mix(c, layer_b, band_b.z * smoothstep(band_b.x, band_b.y, noise(place * scale_b)));
+	vec3 lean = vec3(0.0);
+	pair = vec4(0.0);
+	share = -1.0;
+	if (paint > 0.0) {
+		// the anchor: its uv, or without one the face's own two axes of place
+		vec2 q = UV;
+		float s = part;
+		if (fwidth(UV.x) + fwidth(UV.y) == 0.0) {
+			vec3 m = abs(cross(dFdx(place), dFdy(place))) * vec3(1.0, 1.01, 1.02);
+			q = m.z >= m.x && m.z >= m.y ? place.xy : (m.y >= m.x ? place.xz : place.yz);
+			s += m.z >= m.x && m.z >= m.y ? 3.0 : (m.y >= m.x ? 2.0 : 1.0);
+		}
+		q = vec2(dot(q, brush), dot(q, vec2(-brush.y, brush.x)));
+		painted(q, s, albedo, c, lean, pair, share);
+		// the anchor's axes on the face, in view space
+		vec2 qx = dFdx(q);
+		vec2 qy = dFdy(q);
+		vec3 px = dFdx(VERTEX);
+		vec3 py = dFdy(VERTEX);
+		float det = qx.x * qy.y - qx.y * qy.x;
+		if (abs(det) > 0.0) {
+			vec3 tu = normalize((px * qy.y - py * qx.y) / det);
+			vec3 tv = normalize((py * qx.x - px * qy.x) / det);
+			n = normalize(n + FACET * (lean.x * tu + lean.y * tv));
+		}
+	}
+	NORMAL = n;
 	ALBEDO = c * UV2.y;
-	ROUGHNESS = rough;
+	ROUGHNESS = clamp(rough + GLOSS * lean.z, 0.05, 1.0);
 	METALLIC = metal;
 	EMISSION = albedo * emission;
+}
+
+// Each light as the strokes take it: every stroke one decided tone of it.
+void light() {
+	float e = max(dot(NORMAL, LIGHT), 0.0) * ATTENUATION;
+	if (share >= 0.0) e = decided(e, share > 0.5 ? pair.xy : pair.zw);
+	DIFFUSE_LIGHT += e * LIGHT_COLOR / PI;
+	vec3 h = normalize(VIEW + LIGHT);
+	float a = ROUGHNESS * ROUGHNESS;
+	float d = dot(NORMAL, h) * dot(NORMAL, h) * (a * a - 1.0) + 1.0;
+	SPECULAR_LIGHT += e * LIGHT_COLOR * mix(vec3(0.04), ALBEDO, METALLIC) * a * a / (4.0 * PI * d * d);
 }
