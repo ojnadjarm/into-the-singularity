@@ -29,12 +29,18 @@ uniform float grain = 1.0;
 uniform float damp = 0.5;
 // Cracks through the stone: 0 none.
 uniform float cracks = 0.0;
+// How much of the maps' own hue the material keeps: 0 their tone only.
+uniform float hue = 1.0;
+// The rig's lamps' light baked at each vertex, as loft_lit.gdshader's.
+uniform bool baked = false;
+uniform vec3 lamp = vec3(0.0);
 
 varying vec3 place;
 varying float gone;
 varying flat float part;
 varying flat int tri;
 varying float thin;
+varying vec4 lamps;
 
 #include "res://materials/paint.gdshaderinc"
 #include "res://materials/marks.gdshaderinc"
@@ -57,6 +63,7 @@ void vertex() {
 	place = VERTEX;
 	gone = g;
 	part = CUSTOM1.x;
+	lamps = baked ? vec4((MODELVIEW_MATRIX * vec4(CUSTOM2.xyz, 0.0)).xyz, CUSTOM2.w) : vec4(0.0);
 }
 
 // m from at to the nearer drawn edge of its triangle (i its first corner) and the way in from it.
@@ -92,7 +99,9 @@ void fragment() {
 	vec3 orh = texture(stone_orh, t).rgb;
 	if (over > 0.0 && orh.b * 0.8 + 0.2 * own.z < over / SEAM_PEEL) discard;
 	vec3 nt = texture(stone_normal, t).rgb * 2.0 - 1.0;
-	vec3 c = albedo * mix(vec3(1.0), texture(stone_albedo, t).rgb * 2.0, grain) * (0.85 + 0.3 * own.z);
+	vec3 rock = texture(stone_albedo, t).rgb * 2.0;
+	rock = mix(vec3(dot(rock, vec3(0.2126, 0.7152, 0.0722))), rock, hue);
+	vec3 c = albedo * mix(vec3(1.0), rock, grain) * (0.85 + 0.3 * own.z);
 	float r = clamp(rough + grain * (orh.g - 0.8), 0.05, 1.0);
 	float ao = mix(1.0, orh.r, grain);
 	// the rock a size up, by where the stone stands: its damp patches (the stone's hollows first) and its cracks, which
@@ -153,6 +162,9 @@ void fragment() {
 		ALBEDO = vec3(0.0);
 		ROUGHNESS = 1.0;
 		EMISSION = SEAM_LIGHT * (end > 0.0 ? ANA : KATA);
+	} else if (baked) {
+		float e = max(dot(n, lamps.xyz), 0.0);
+		EMISSION += e * lamp * ALBEDO * (1.0 - metal);
 	}
 }
 

@@ -5,22 +5,37 @@ extends RefCounted
 ## takes them through shown().
 
 const LIT := preload("res://materials/loft_lit.gdshader")
-## The rendered look (T2248): its shader, its stone's maps, the rooms made in it, its materials over MATERIALS' (colour;
+## The rendered look (T2248; T2254: every room's): its shader, its stone's maps, its materials over MATERIALS' (colour;
 ## tile: m a repeat of the maps; relief, grain, damp: loft_render.gdshader's).
 const RENDER := preload("res://materials/loft_render.gdshader")
 const STONE_MAPS := {"stone_albedo": preload("res://materials/stone/albedo.jpg"), "stone_normal": preload("res://materials/stone/normal.jpg"),
 	"stone_orh": preload("res://materials/stone/orh.jpg")}
-const RENDERED := ["raft"]
 const RENDER_MATERIALS := {
-	"stone": {"color": Color(0.2, 0.205, 0.225), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.6, "cracks": 1.0},
-	"step": {"color": Color(0.24, 0.24, 0.25), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.6, "cracks": 1.0},
+	"stone": {"color": Color(0.165, 0.172, 0.19), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0},
+	"step": {"color": Color(0.2, 0.207, 0.225), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0},
 	"iron": {"color": Color(0.05, 0.045, 0.042), "rough": 0.5, "metal": 0.85, "tile": 0.35, "relief": 0.5, "grain": 0.7, "damp": 0.0},
+	"root": {"color": Color(0.075, 0.055, 0.04), "rough": 0.8, "tile": 0.5, "relief": 0.8, "grain": 0.8, "damp": 0.3, "hue": 1.0},
+	"wood": {"color": Color(0.09, 0.055, 0.032), "rough": 0.7, "tile": 0.5, "relief": 0.6, "grain": 0.7, "damp": 0.0, "hue": 1.0},
+	"bone": {"color": Color(0.42, 0.4, 0.35), "rough": 0.55, "tile": 0.4, "relief": 0.3, "grain": 0.4, "damp": 0.0, "hue": 1.0},
+	"cloak": {"color": Color(0.022, 0.024, 0.032), "rough": 0.75, "tile": 0.3, "relief": 0.25, "grain": 0.3, "damp": 0.0},
 }
-## The rendered look's flames (a lantern's gold, not the paint's orange), the void's sky as light on the room by its own.
-const RENDER_WARM := Color(1.0, 0.66, 0.34)
-const SKY_LIGHT := 2.5
+## How much of the stone maps' own hue a material keeps (theirs is a tan rock; the look's stone is cold grey).
+const HUE := 0.15
+## The rendered look's flames (a lantern's gold, not the paint's orange); its light on the room with no fire: the sky's
+## share of it and a cold colour's (the void from every side, never the stone's own tan or the sky's violet).
+const RENDER_WARM := Color(1.0, 0.62, 0.28)
+const SKY_LIGHT := 0.75
+const SKY_SHARE := 0.35
+const FILL := Color(0.3, 0.42, 0.8)
+## The key (T2254): the great hole's light, warm, from where it hangs in the sky, on every room that opens onto it.
+const KEY := Color(1.0, 0.7, 0.42)
+const KEY_LIGHT := 4.0
+## His lamp's watts in the rendered look by the painted one's: there the sky fills what his lamp alone lit.
+const HAND := 4.0
+## A dark room's share of the sky's light (a room he comes into with his lamp hooded: its dark is its mechanic).
+const DIM := 0.4
 ## The rendered look's grade (as GRADE): the darks kept neutral, the light's own colour carried.
-const RENDER_GRADE := {"l0": -4.0, "lk": 1.12, "a_k": 1.05, "b_k": 1.08, "deep": 0.15, "dark": 45.0, "cool_a": 0.0, "cool_b": -4.0, "cool_l": 0.3, "black": 3.6, "flame_warm": 18.0, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
+const RENDER_GRADE := {"l0": -4.0, "lk": 1.12, "a_k": 1.05, "b_k": 1.15, "deep": 0.15, "dark": 45.0, "cool_a": 0.0, "cool_b": -8.0, "cool_l": 0.3, "black": 3.6, "flame_warm": 18.0, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
 ## A layer: colour, scale, lo, hi, amount (half the film's: here nothing else breaks a patch up).
 const WET := [Color(0.016, 0.018, 0.024), Vector3(1.7, 1.7, 0.13), 0.44, 0.6, 0.42]
 const PALE := [Color(0.36, 0.35, 0.3), Vector3(2.6, 2.6, 0.22), 0.6, 0.72, 0.28]
@@ -48,8 +63,8 @@ const LAMP_WATTS := 250.0
 const LAMP_AIR := 0.5 * Rig4.HAZE
 ## m past which his lamp lights nothing.
 const LAMP_RANGE := 10.0
-## The look he picked ("oil": painted strokes; "render": rendered stone and light in RENDERED's rooms; FOURD_LOOK), and
-## whether the room now played is drawn rendered (enter).
+## The look he picked ("render": rendered stone and light; "oil": painted strokes; FOURD_LOOK; the game's is its
+## settings', rendered unless he changed it), and whether the room now played is drawn rendered (enter).
 static var look := OS.get_environment("FOURD_LOOK").to_lower() if OS.has_environment("FOURD_LOOK") else "oil"
 static var rendered := false
 ## The strokes' strength on every body dressed from now on (0: none, the bench's cost line).
@@ -57,10 +72,10 @@ static var paint := 1.0
 ## Render layers by material: a rig light for some materials only lights these.
 const LAYER := {"stone": 2, "step": 4, "cloak": 8}
 
-## The room of that id is the one played from now on: rendered when he picked that look and it is made in it.
-static func enter(id: String) -> void:
+## A room is played from now on: rendered when he picked that look.
+static func enter(_id := "") -> void:
 	var was := rendered
-	rendered = look == "render" and id in RENDERED
+	rendered = look == "render"
 	if was != rendered:
 		_graded.clear()
 		if _table:
@@ -81,6 +96,7 @@ static func dress(body: Loft4, material: String) -> void:
 			mat.set_shader_parameter(k, r[k])
 		mat.set_shader_parameter("cracks", r.get("cracks", 0.0))
 		mat.set_shader_parameter("metal", r.get("metal", 0.0))
+		mat.set_shader_parameter("hue", r.get("hue", HUE))
 		for k in STONE_MAPS:
 			mat.set_shader_parameter(k, STONE_MAPS[k])
 		return
@@ -129,20 +145,47 @@ static func dark() -> WorldEnvironment:
 ## sky, hung after), flames and lit haze bloom.
 static func lit(env: Environment) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 1.0
+	env.ambient_light_sky_contribution = SKY_SHARE
+	env.ambient_light_color = shown(FILL)
 	env.ambient_light_energy = SKY_LIGHT
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+	# the low filter: the medium one costs a room 1.5 ms (T2254, Iris Xe)
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	env.glow_enabled = true
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.glow_hdr_threshold = 1.1
 	env.glow_intensity = 0.5
 	env.glow_bloom = 0.0
+	# bicubic costs a room 0.7 ms and shows no softer
+	RenderingServer.environment_glow_set_use_bicubic_upscale(false)
 
-## His lamp in the look now: its colour; rendered, stone at a grazing light shows no texel of its shadow map.
+## His lamp in the look now: its colour, its strength; rendered, stone at a grazing light shows no texel of its shadow map.
 static func relamp(l: OmniLight3D) -> void:
 	l.light_color = shown(warm())
 	l.shadow_normal_bias = 3.0 if rendered else 1.0
+	# rendered, his cage's bars fall soft: hard, they stripe every wall
+	l.shadow_blur = 2.0 if rendered else 1.0
+	if l.get_child_count() > 0:
+		(l.get_child(0) as Light4).energy = Light4.energy_of(l.get_meta("watts") * (HAND if rendered else 1.0))
+
+## The key: the great hole's light from where it hangs (pack), shadowed.
+static func key() -> DirectionalLight3D:
+	var h: Array = Void4.HOLES[0]
+	var from := Vector3(cos(h[2]) * cos(h[1]), cos(h[2]) * sin(h[1]), sin(h[2]))
+	var k := DirectionalLight3D.new()
+	k.name = "key"
+	k.basis = Basis.looking_at(-from, Vector3(0, 0, 1))
+	k.light_color = shown(KEY)
+	k.light_energy = KEY_LIGHT
+	k.shadow_enabled = true
+	# one map, 2048 a side, no wide source: two splits cost 2.5 ms a frame more, a wide source 1 ms (T2254, Iris Xe)
+	k.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	k.directional_shadow_max_distance = 40.0
+	k.shadow_blur = 2.0
+	k.shadow_normal_bias = 3.0
+	RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	return k
 
 ## A warm light's colour in the look now.
 static func warm(c := WARM) -> Color:
@@ -224,7 +267,7 @@ static func _inv(f: float) -> float:
 ## His lamp at w: warm, with a shadow, finding the dust beside the cut (Lamp4).
 static func lamp(w := 0.0, watts := LAMP_WATTS) -> OmniLight3D:
 	var l := OmniLight3D.new()
-	relamp(l)
+	l.set_meta("watts", watts)
 	l.light_volumetric_fog_energy = LAMP_AIR
 	l.omni_range = LAMP_RANGE
 	l.omni_attenuation = 2.0
@@ -232,4 +275,5 @@ static func lamp(w := 0.0, watts := LAMP_WATTS) -> OmniLight3D:
 	# a cube: a paraboloid loses his cage's bars on the wall
 	l.omni_shadow_mode = OmniLight3D.SHADOW_CUBE
 	l.add_child(Lamp4.new(w, Light4.energy_of(watts)))
+	relamp(l)
 	return l

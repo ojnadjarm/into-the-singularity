@@ -67,6 +67,9 @@ func _ready() -> void:
 		settings = Settings.load_from()
 		print("SETTINGS fullscreen=%s size=%s scale=%.2f brightness=%.2f" % [settings.fullscreen, settings.size, settings.scale,
 			settings.brightness])
+	if smoke_seconds > 0.0 and not OS.has_environment("FOURD_LOOK"):
+		# a smoke run plays the look the game opens in
+		Look4.look = "render" if settings.rendered else "oil"
 	_settle()
 	hub.settings = settings
 	hub.panel.applied.connect(_applied)
@@ -83,7 +86,7 @@ func _ready() -> void:
 func _settle() -> void:
 	settings.apply(get_viewport(), _game)
 	settings.save()
-	if room and Look4.rendered != (Look4.look == "render" and room.id in Look4.RENDERED):
+	if room and Look4.rendered != (Look4.look == "render"):
 		_relook()
 
 ## The panel's values applied: the look too, as F2 does.

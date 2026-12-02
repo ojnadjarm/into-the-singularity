@@ -108,7 +108,7 @@ func test_changes_wait_for_apply_and_show_as_not_applied() -> void:
 	var p: SettingsPanel = main.hub.panel
 	_change_all(p)
 	var s: Settings = main.settings
-	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [true, Settings.SIZES[0], 0.75, 1.0, false], "nothing applied yet")
+	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [true, Settings.SIZES[0], 0.75, 1.0, true], "nothing applied yet")
 	assert_eq(get_viewport().scaling_3d_scale, 0.75, "the render scale as before")
 	assert_eq(Look4.brightness, 1.5, "brightness previews as it slides")
 	assert_eq(p.pending(), ["fullscreen", "size", "scale", "brightness", "rendered"])
@@ -116,18 +116,19 @@ func test_changes_wait_for_apply_and_show_as_not_applied() -> void:
 		assert_true(p.find_child(k + " changed", true, false).visible, k + " marked as not applied")
 
 func test_apply_puts_every_pending_value_on_the_game_and_saves_it() -> void:
+	Look4.look = "render"
 	var main := _panel_open("raft")
 	main.settings.path = FILE
 	var p: SettingsPanel = main.hub.panel
 	_change_all(p)
 	p._input(_accept())
 	var s: Settings = main.settings
-	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [false, Settings.SIZES[1], 0.5, 1.5, true], "applied")
+	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [false, Settings.SIZES[1], 0.5, 1.5, false], "applied")
 	assert_eq(get_viewport().scaling_3d_scale, 0.5, "the render scale on the viewport")
 	assert_eq(Look4.brightness, 1.5, "the brightness on the grade")
-	assert_true(Look4.rendered, "the raft drawn in the look picked")
+	assert_false(Look4.rendered, "the raft drawn in the look picked")
 	var t := Settings.load_from(FILE)
-	assert_eq([t.fullscreen, t.size, t.scale, t.brightness, t.rendered], [false, Settings.SIZES[1], 0.5, 1.5, true], "saved")
+	assert_eq([t.fullscreen, t.size, t.scale, t.brightness, t.rendered], [false, Settings.SIZES[1], 0.5, 1.5, false], "saved")
 	assert_eq(p.pending(), [], "nothing left to apply")
 	assert_false(p.find_child("scale changed", true, false).visible)
 	assert_true(p.visible, "the panel stays open")
@@ -141,7 +142,7 @@ func test_back_leaves_the_old_values_and_reopening_shows_the_applied_ones() -> v
 	p._input(_esc())
 	assert_false(p.visible, "Esc is back")
 	var s: Settings = main.settings
-	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [true, Settings.SIZES[0], 0.5, 1.0, false], "the applied values kept")
+	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [true, Settings.SIZES[0], 0.5, 1.0, true], "the applied values kept")
 	assert_eq(get_viewport().scaling_3d_scale, 0.5)
 	assert_eq(Look4.brightness, 1.0, "the preview undone")
 	main.hub.settings_button.pressed.emit()
@@ -243,7 +244,7 @@ func _panel_open(id := "chamber") -> Node:
 	main.hub.settings_button.pressed.emit()
 	return main
 
-## Every row changed: fullscreen off, the next size, scale 50 %, brightness 150 %, rendered.
+## Every row changed: fullscreen off, the next size, scale 50 %, brightness 150 %, painted.
 static func _change_all(p: SettingsPanel) -> void:
 	for k in ["fullscreen", "size", "rendered"]:
 		p.find_child(k, true, false)._step(1)

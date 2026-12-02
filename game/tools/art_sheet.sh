@@ -15,6 +15,8 @@ wp=$!
 trap 'kill $wp 2>/dev/null; rm -rf "$wlog" "$tmp"' EXIT
 for _ in $(seq 400); do grep -q "listening on display" "$wlog" && break; sleep 0.05; done
 export DISPLAY=$(grep -o "listening on display :[0-9]*" "$wlog" | grep -o ":[0-9]*")
+# the look the game opens in
+export FOURD_LOOK=${FOURD_LOOK:-render}
 godot_run() {
 	timeout 120 godot --path "$game" --display-driver x11 --audio-driver Dummy --resolution 1920x1080 res://tools/art_sheet.tscn 2>&1
 }

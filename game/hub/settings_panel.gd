@@ -16,7 +16,7 @@ var _fullscreen := Choice.new(["off", "on"])
 var _size := Choice.new(Settings.SIZES.map(func(s: Vector2i) -> String: return "%d × %d" % [s.x, s.y]))
 var _scale := SettingsPanel.slider("scale", Settings.SCALE * 100.0)
 var _bright := SettingsPanel.slider("brightness", Settings.BRIGHTNESS * 100.0)
-var _look := Choice.new(["painted", "rendered"])
+var _look := Choice.new(["rendered", "painted"])
 var _mark := Mark.new()
 ## Each row's control and its "not applied" mark, by key.
 var _rows := {}
@@ -38,9 +38,9 @@ func _init() -> void:
 	grid.add_theme_constant_override("v_separation", 12)
 	v.add_child(grid)
 	_windowed.name = "windowed only"
-	var notes := {"size": _windowed, "rendered": Hub._label("shows in the raft", 16, Hub.DIM)}
+	var notes := {"size": _windowed}
 	for row in [["fullscreen", "fullscreen", _fullscreen], ["window size", "size", _size], ["render scale", "scale", _scale],
-			["brightness", "brightness", _bright], ["the raft's look", "rendered", _look]]:
+			["brightness", "brightness", _bright], ["look", "rendered", _look]]:
 		var name := HBoxContainer.new()
 		name.add_theme_constant_override("separation", 8)
 		name.add_child(Hub._label(row[0], 20, Hub.STONE))
@@ -66,7 +66,7 @@ func _init() -> void:
 	grid.add_child(m)
 	_fullscreen.changed.connect(func(i: int) -> void: _put("fullscreen", i == 1))
 	_size.changed.connect(func(i: int) -> void: _put("size", Settings.SIZES[i]))
-	_look.changed.connect(func(i: int) -> void: _put("rendered", i == 1))
+	_look.changed.connect(func(i: int) -> void: _put("rendered", i == 0))
 	_scale.value_changed.connect(func(x: float) -> void: _put("scale", x / 100.0))
 	_bright.value_changed.connect(func(x: float) -> void:
 		_put("brightness", x / 100.0)
@@ -128,7 +128,7 @@ func _show() -> void:
 	_size.index = maxi(0, Settings.SIZES.find(draft.size))
 	_scale.value = draft.scale * 100.0
 	_bright.value = draft.brightness * 100.0
-	_look.index = int(draft.rendered)
+	_look.index = int(not draft.rendered)
 	_seeding = false
 	_mark.queue_redraw()
 	_marked()

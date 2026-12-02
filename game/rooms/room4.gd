@@ -11,6 +11,8 @@ var heading := 0.0
 var path: Array = []
 ## His lamp as he comes in: lit, or hooded.
 var lamp_lit := true
+## It opens onto the sky: rendered, the great hole's light (Look4.key) falls on it.
+var key := false
 var _mech: Mechanic4
 
 ## The group of the lights the hub hangs for a room.

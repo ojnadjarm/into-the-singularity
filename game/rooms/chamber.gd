@@ -11,6 +11,7 @@ static var _space: Space4
 func _init() -> void:
 	start = START
 	heading = PI
+	key = true
 
 func space() -> Space4:
 	if _space == null:

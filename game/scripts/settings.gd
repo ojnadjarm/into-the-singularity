@@ -18,8 +18,8 @@ var scale: float = ProjectSettings.get_setting("rendering/scaling_3d/scale")
 var brightness := 1.0
 ## The first launch's brightness card was shown.
 var seen := false
-## The rooms made in the rendered look (Look4.RENDERED) are drawn in it, not in oil.
-var rendered := false
+## The rooms are drawn in the rendered look, not in oil.
+var rendered := true
 ## Where save() writes; "" writes nothing.
 var path := ""
 

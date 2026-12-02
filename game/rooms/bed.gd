@@ -35,6 +35,7 @@ var _s: Space4
 
 func _init() -> void:
 	id = "bed"
+	key = true
 	mechanic = "sow"
 	start = Vector4(X0 + 1.0, Sow4.WALK, 0, 0)
 	heading = 0.0

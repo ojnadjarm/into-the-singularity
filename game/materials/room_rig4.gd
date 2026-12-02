@@ -26,12 +26,15 @@ const WALL := 3.6
 ## m across a flame's glow.
 const HALO := 0.5
 ## The rendered look (T2248): a flame's bounce as a share of its watts, a key's beam and a flame's glow in the air by
-## the oil look's, a shadow's soft edge, m across a key.
-const FLAME_BOUNCE := 0.04
+## the oil look's, a shadow's soft edge.
+const FLAME_BOUNCE := 0.08
 const RENDER_BEAM := 1.5
 const RENDER_GLOW := 3.0
-const SOFT := 2.5
-const KEY_SIZE := 0.4
+const SOFT := 1.5
+## T2254: the key's light in the room's haze, and m of haze past the room's stone each way (none in the void beyond:
+## its lit haze would veil the sky).
+const KEY_AIR := 0.22
+const HAZE_PAST := 1.5
 
 ## [mist FogVolume or motes, its Light4, density or gain at its own w].
 var _air: Array = []
@@ -39,6 +42,8 @@ var _seen := NAN
 ## The void's sky and the spots lighting the haze under the stage (found on the first frame).
 var _sky: ShaderMaterial
 var _spots: Variant = null
+## The rendered look's key (null: none).
+var _key: DirectionalLight3D
 
 func _init(room: Room4 = null) -> void:
 	if room == null:
@@ -52,6 +57,11 @@ func _init(room: Room4 = null) -> void:
 			if l.kind == "flame" and space.solid(Vector4(b.at.x, b.at.y, b.at.z - 2.0 * OFF, l.w)):
 				b.watts = l.watts * FLAME_BOUNCE
 				ls.append(b)
+		if room.key:
+			_key = Look4.key()
+			# the hall's haze is the whole Well's: the key lit in it would veil the sky
+			_key.light_volumetric_fog_energy = KEY_AIR if room.has_method("lofts") else 0.0
+			add_child(_key)
 	for i in ls.size():
 		add_child(hang(ls[i], i, space))
 
@@ -115,14 +125,16 @@ static func hang(l: Room4.Lit, i: int, space: Space4 = null) -> Light3D:
 		# the fitting stands along y, and its light with it: pack up is z
 		out.basis = Basis(Vector3.RIGHT, PI / 2.0)
 	if Look4.rendered:
+		# no wide source (light_size): its soft edge costs a room with a great key 2 ms (T2254)
 		out.shadow_blur = SOFT
-		if out is SpotLight3D:
-			# a key is a wide source: its shadow's edge hard at the stone that casts it, soft far from it
-			out.light_size = KEY_SIZE
 		out.light_volumetric_fog_energy *= RENDER_BEAM if out is SpotLight3D else RENDER_GLOW
 	out.name = "%s%d" % [l.kind, i]
 	out.position = l.at
-	out.light_color = (Look4.shown(Look4.warm(l.color)).srgb_to_linear() * held).linear_to_srgb()
+	var c := Look4.warm(l.color)
+	if Look4.rendered and l.kind in ["moon", "shaft", "bounce"] and c.b > c.r:
+		# every light through an opening is the great hole's
+		c = Look4.KEY
+	out.light_color = (Look4.shown(c).srgb_to_linear() * held).linear_to_srgb()
 	out.add_to_group(Room4.LIGHTS)
 	return out
 
@@ -186,10 +198,33 @@ func air(env: Environment, room: Room4) -> void:
 		var motes := _motes(top, end, r, c.light_color)
 		add_child(motes)
 		_air.append([motes, l4, 0.2])
+	if Look4.rendered and not room.lamp_lit:
+		env.ambient_light_energy *= Look4.DIM
+	if _key and _key.light_volumetric_fog_energy > 0.0:
+		env.volumetric_fog_density = 0.0
+		add_child(_haze(room, a.haze, env.volumetric_fog_albedo))
 	Void4.hang(env)
 	_sky = env.sky.sky_material if env.sky else null
 	Vista4.hang(self, env, Vector3(room.start.x, room.start.y, room.start.z))
 	_seen = NAN
+
+## The room's haze as a box about its stone (HAZE_PAST beyond it).
+static func _haze(room: Room4, density: float, albedo: Color) -> FogVolume:
+	var box := AABB(Vector3(room.start.x, room.start.y, room.start.z), Vector3.ZERO)
+	for lo in Dressed4.lofts(room):
+		for p in lo.keys[0]:
+			box = box.expand(p)
+	box = box.grow(HAZE_PAST)
+	var haze := FogVolume.new()
+	haze.name = "haze"
+	haze.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
+	haze.size = box.size
+	haze.position = box.get_center()
+	var fog := FogMaterial.new()
+	fog.density = density
+	fog.albedo = albedo
+	haze.material = fog
+	return haze
 
 ## MOTES motes in the cone from top to end (r across there).
 static func _motes(top: Vector3, end: Vector3, r: float, tint: Color) -> MultiMeshInstance3D:

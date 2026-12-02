@@ -1,6 +1,6 @@
 extends GutTest
-## T2248: the look he picks (painted or rendered) draws the raft and no other room rendered; F2 changes it where he
-## stands; the setting is kept.
+## T2248: the look he picks (painted or rendered) draws the room; F2 changes it where he stands; the setting is kept.
+## T2254: every room is rendered, and rendered is the default.
 
 const MAIN := preload("res://main.tscn")
 const FILE := "user://test_look.cfg"
@@ -11,6 +11,7 @@ func before_each() -> void:
 	Look4.look = "oil"
 	main = MAIN.instantiate()
 	add_child_autofree(main)
+	main.settings.rendered = false
 
 func after_each() -> void:
 	Look4.look = "oil"
@@ -55,23 +56,25 @@ func test_f2_draws_the_raft_rendered_where_he_stands_and_back() -> void:
 	assert_eq(_drawn(Look4.LIT), painted, "painted as before")
 	assert_false(main._env.environment.glow_enabled)
 
-func test_another_room_stays_painted_under_rendered() -> void:
+func test_every_room_is_rendered_under_rendered() -> void:
 	Look4.look = "render"
 	main.play(Hub.find("bar"))
-	assert_false(Look4.rendered)
-	assert_eq(_drawn(Look4.RENDER), 0)
+	assert_true(Look4.rendered)
+	assert_gt(_drawn(Look4.RENDER), 0)
+	main.play(Hub.find("slide"))
+	assert_true(Look4.rendered)
+	assert_gt(_drawn(Look4.RENDER), 0)
 	main.play(Hub.find("raft"))
 	assert_true(Look4.rendered)
 	assert_gt(_drawn(Look4.RENDER), 0)
 
 func test_the_look_is_kept_in_the_settings() -> void:
 	var s := Settings.new()
-	assert_false(s.rendered, "painted by default")
-	s.rendered = true
+	assert_true(s.rendered, "rendered by default")
+	s.rendered = false
 	s.save(FILE)
-	assert_true(Settings.load_from(FILE).rendered)
+	assert_false(Settings.load_from(FILE).rendered)
 
-func test_the_raft_s_card_names_f2() -> void:
-	var keys: Array = Hub.keys(Hub.find("raft")).map(func(k: Array) -> String: return k[0])
-	assert_has(keys, "F2")
-	assert_does_not_have(Hub.keys(Hub.find("bar")).map(func(k: Array) -> String: return k[0]), "F2")
+func test_every_room_s_card_names_f2() -> void:
+	for id in ["raft", "bar", "slide"]:
+		assert_has(Hub.keys(Hub.find(id)).map(func(k: Array) -> String: return k[0]), "F2", id)
