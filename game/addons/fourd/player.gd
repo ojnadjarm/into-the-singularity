@@ -11,6 +11,8 @@ var walker: Walker4
 var camera := Camera3D.new()
 ## The registry's mechanics, stepped after his tick.
 var mechanics := Mechanic4.all()
+## The hand's mark, drawn after the mechanics' step.
+var hand := Hand4.new()
 var _hood: Growth4
 var _look := Vector2.ZERO
 var _wheel := 0
@@ -29,6 +31,7 @@ func _ready() -> void:
 		var v := m.view()
 		if v:
 			add_child(v)
+	add_child(hand.view())
 	_place()
 
 func _input(e: InputEvent) -> void:
@@ -85,6 +88,7 @@ func step() -> void:
 	walker.tick(i)
 	for m in mechanics:
 		m.step(walker, i)
+	hand.step(walker, _of(Hold4))
 	_place()
 
 func _place() -> void:

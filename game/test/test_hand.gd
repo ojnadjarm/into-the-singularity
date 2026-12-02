@@ -143,3 +143,61 @@ func test_the_offer_costs_under_a_tenth_of_a_ms_with_the_bar_before_him() -> voi
 	var us := (Time.get_ticks_usec() - t) / 600.0
 	gut.p("hand: offer %.1f us a tick" % us)
 	assert_lt(us, 100.0)
+
+## The strokes of a colour.
+static func _of(s: Array, c: Color) -> int:
+	return s.filter(func(k: Array) -> bool: return k[3] == c).size()
+
+func test_the_mark_is_four_corners_and_a_line_only_the_ways_it_can_go() -> void:
+	var o := Hand4.Offer.new()
+	o.kind = "hold"
+	o.room = Vector2(0.0, 1.0)
+	var s := Hand4.strokes(o, Vector3.ZERO, Vector3.RIGHT, Vector3.UP)
+	assert_eq(_of(s, Hand4.CHALK), 8, "four corners, two arms each")
+	assert_eq(_of(s, Slide4.CHALK_KATA), 0, "no way kata: no blue")
+	assert_eq(_of(s, Slide4.CHALK_ANA), 2, "one along w: a line and its tick")
+	for k in s:
+		assert_gt(k[0].distance_to(k[1]), 0.0)
+	# open: an arm is ARM long; held: the arms meet
+	assert_almost_eq(s[0][0].distance_to(s[0][1]), Hand4.ARM, 1e-6)
+	o.held = true
+	s = Hand4.strokes(o, Vector3.ZERO, Vector3.RIGHT, Vector3.UP)
+	assert_almost_eq(s[0][0].distance_to(s[0][1]), Hand4.FRAME, 1e-6)
+
+func test_a_wheel_s_mark_is_a_quarter_arc_each_way_it_turns_and_a_bed_s_ticks_rise_toward_ana() -> void:
+	var o := Hand4.Offer.new()
+	o.kind = "wheel"
+	o.room = Vector2(1.0, 0.0)
+	var s := Hand4.strokes(o, Vector3.ZERO, Vector3.RIGHT, Vector3.UP, 0.5)
+	assert_eq(_of(s, Slide4.CHALK_KATA), Hand4.ARC + 1, "the arc and its tick")
+	assert_eq(_of(s, Slide4.CHALK_ANA), 0, "refused toward ana: no arc")
+	var blue := s.filter(func(k: Array) -> bool: return k[3] == Slide4.CHALK_KATA)
+	assert_lt(blue[0][0].distance_to(Vector3.UP * 0.5), 1e-6, "from the rim's top")
+	assert_lt(blue[Hand4.ARC - 1][1].distance_to(Vector3.LEFT * 0.5), 1e-6, "a quarter toward kata")
+	o = Hand4.Offer.new()
+	o.kind = "plant"
+	s = Hand4.strokes(o, Vector3.ZERO, Vector3.RIGHT, Vector3.UP)
+	assert_eq(_of(s, Slide4.CHALK_KATA), 0, "nothing kata of a seed")
+	var ticks := s.filter(func(k: Array) -> bool: return k[3] == Slide4.CHALK_ANA).slice(1)
+	assert_eq(ticks.size(), 3)
+	assert_lt(ticks[0][0].distance_to(ticks[0][1]), ticks[1][0].distance_to(ticks[1][1]))
+	assert_lt(ticks[1][0].distance_to(ticks[1][1]), ticks[2][0].distance_to(ticks[2][1]))
+
+func test_the_bar_s_mark_lies_on_the_bar_and_stays_until_his_look_strays() -> void:
+	var room := BAR.new()
+	var w := room.play(room.path.slice(0, 2))
+	var hand := Hand4.new()
+	hand.view()
+	hand.step(w, hold)
+	assert_eq(hand.now.kind, "hold")
+	var at: Vector3 = hand._frame[0]
+	var box := AABB(Vector3(BAR.BAR[0].x, BAR.BAR[0].y, BAR.BAR[0].z), Vector3.ZERO).expand(Vector3(BAR.BAR[1].x, BAR.BAR[1].y, BAR.BAR[1].z))
+	assert_true(box.grow(Hand4.LIFT + 1e-4).has_point(at), "the mark is on the bar: %s" % at)
+	assert_false(box.grow(-1e-4).has_point(at), "inside the bar")
+	w.slice.yaw(0.05)
+	hand.step(w, hold)
+	assert_eq(hand._frame[0], at, "a small look: the chalk stays")
+	w.slice.look(0.9)
+	hand.step(w, hold)
+	assert_eq(hand.now.kind, "")
+	assert_true(hand._drawn.is_empty(), "nothing before him: no mark")
