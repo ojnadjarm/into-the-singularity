@@ -5,6 +5,22 @@ extends RefCounted
 ## takes them through shown().
 
 const LIT := preload("res://materials/loft_lit.gdshader")
+## The rendered look (T2248): its shader, its stone's maps, the rooms made in it, its materials over MATERIALS' (colour;
+## tile: m a repeat of the maps; relief, grain, damp: loft_render.gdshader's).
+const RENDER := preload("res://materials/loft_render.gdshader")
+const STONE_MAPS := {"stone_albedo": preload("res://materials/stone/albedo.jpg"), "stone_normal": preload("res://materials/stone/normal.jpg"),
+	"stone_orh": preload("res://materials/stone/orh.jpg")}
+const RENDERED := ["raft"]
+const RENDER_MATERIALS := {
+	"stone": {"color": Color(0.2, 0.205, 0.225), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.6, "cracks": 1.0},
+	"step": {"color": Color(0.24, 0.24, 0.25), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.6, "cracks": 1.0},
+	"iron": {"color": Color(0.05, 0.045, 0.042), "rough": 0.5, "metal": 0.85, "tile": 0.35, "relief": 0.5, "grain": 0.7, "damp": 0.0},
+}
+## The rendered look's flames (a lantern's gold, not the paint's orange), the void's sky as light on the room by its own.
+const RENDER_WARM := Color(1.0, 0.66, 0.34)
+const SKY_LIGHT := 2.5
+## The rendered look's grade (as GRADE): the darks kept neutral, the light's own colour carried.
+const RENDER_GRADE := {"l0": -4.0, "lk": 1.12, "a_k": 1.05, "b_k": 1.08, "deep": 0.15, "dark": 45.0, "cool_a": 0.0, "cool_b": -4.0, "cool_l": 0.3, "black": 3.6, "flame_warm": 18.0, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
 ## A layer: colour, scale, lo, hi, amount (half the film's: here nothing else breaks a patch up).
 const WET := [Color(0.016, 0.018, 0.024), Vector3(1.7, 1.7, 0.13), 0.44, 0.6, 0.42]
 const PALE := [Color(0.36, 0.35, 0.3), Vector3(2.6, 2.6, 0.22), 0.6, 0.72, 0.28]
@@ -32,16 +48,42 @@ const LAMP_WATTS := 250.0
 const LAMP_AIR := 0.5 * Rig4.HAZE
 ## m past which his lamp lights nothing.
 const LAMP_RANGE := 10.0
+## The look he picked ("oil": painted strokes; "render": rendered stone and light in RENDERED's rooms; FOURD_LOOK), and
+## whether the room now played is drawn rendered (enter).
+static var look := OS.get_environment("FOURD_LOOK").to_lower() if OS.has_environment("FOURD_LOOK") else "oil"
+static var rendered := false
 ## The strokes' strength on every body dressed from now on (0: none, the bench's cost line).
 static var paint := 1.0
 ## Render layers by material: a rig light for some materials only lights these.
 const LAYER := {"stone": 2, "step": 4, "cloak": 8}
 
-## The body drawn lit, as the film's material of that name.
+## The room of that id is the one played from now on: rendered when he picked that look and it is made in it.
+static func enter(id: String) -> void:
+	var was := rendered
+	rendered = look == "render" and id in RENDERED
+	if was != rendered:
+		_graded.clear()
+		if _table:
+			_table.update(_slices())
+
+## The body drawn lit, as the film's material of that name (kept on it: main's relook dresses it again).
 static func dress(body: Loft4, material: String) -> void:
 	var m: Dictionary = MATERIALS.get(material, MATERIALS.stone)
 	body.layers = 1 | LAYER.get(material, 0)
+	body.set_meta("look", material)
 	var mat: ShaderMaterial = body.mesh.surface_get_material(0)
+	if rendered and RENDER_MATERIALS.has(material):
+		var r: Dictionary = RENDER_MATERIALS[material]
+		mat.shader = RENDER
+		mat.set_shader_parameter("albedo", shown(r.color))
+		mat.set_shader_parameter("emission", 0.0)
+		for k in ["rough", "tile", "relief", "grain", "damp"]:
+			mat.set_shader_parameter(k, r[k])
+		mat.set_shader_parameter("cracks", r.get("cracks", 0.0))
+		mat.set_shader_parameter("metal", r.get("metal", 0.0))
+		for k in STONE_MAPS:
+			mat.set_shader_parameter(k, STONE_MAPS[k])
+		return
 	mat.shader = LIT
 	mat.set_shader_parameter("albedo", shown(m.color))
 	mat.set_shader_parameter("rough", m.get("rough", 0.8))
@@ -78,11 +120,37 @@ static func dark() -> WorldEnvironment:
 	env.environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.environment.adjustment_enabled = true
 	env.environment.adjustment_color_correction = table()
+	RenderingServer.positional_soft_shadow_filter_set_quality(ProjectSettings.get_setting("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality"))
+	if rendered:
+		lit(env.environment)
 	return env
+
+## The rendered look's light on env: the cosmos lights the room from every side and shows in damp stone (the void's own
+## sky, hung after), flames and lit haze bloom.
+static func lit(env: Environment) -> void:
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 1.0
+	env.ambient_light_energy = SKY_LIGHT
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+	env.glow_enabled = true
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_hdr_threshold = 1.1
+	env.glow_intensity = 0.5
+	env.glow_bloom = 0.0
+
+## His lamp in the look now: its colour; rendered, stone at a grazing light shows no texel of its shadow map.
+static func relamp(l: OmniLight3D) -> void:
+	l.light_color = shown(warm())
+	l.shadow_normal_bias = 3.0 if rendered else 1.0
+
+## A warm light's colour in the look now.
+static func warm(c := WARM) -> Color:
+	return RENDER_WARM if rendered and c == WARM else c
 
 ## A display colour graded.
 static func grade(c: Color) -> Color:
-	var g := GRADE
+	var g := RENDER_GRADE if rendered else GRADE
 	var t := Vector3(0.4124564 * _lin(c.r) + 0.3575761 * _lin(c.g) + 0.1804375 * _lin(c.b), 0.2126729 * _lin(c.r) + 0.7151522 * _lin(c.g) + 0.072175 * _lin(c.b),
 		0.0193339 * _lin(c.r) + 0.119192 * _lin(c.g) + 0.9503041 * _lin(c.b)) / WHITE
 	var f := Vector3(_f(t.x), _f(t.y), _f(t.z))
@@ -156,7 +224,7 @@ static func _inv(f: float) -> float:
 ## His lamp at w: warm, with a shadow, finding the dust beside the cut (Lamp4).
 static func lamp(w := 0.0, watts := LAMP_WATTS) -> OmniLight3D:
 	var l := OmniLight3D.new()
-	l.light_color = shown(WARM)
+	relamp(l)
 	l.light_volumetric_fog_energy = LAMP_AIR
 	l.omni_range = LAMP_RANGE
 	l.omni_attenuation = 2.0

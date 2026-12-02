@@ -25,6 +25,13 @@ const NEAR := 1.5
 const WALL := 3.6
 ## m across a flame's glow.
 const HALO := 0.5
+## The rendered look (T2248): a flame's bounce as a share of its watts, a key's beam and a flame's glow in the air by
+## the oil look's, a shadow's soft edge, m across a key.
+const FLAME_BOUNCE := 0.04
+const RENDER_BEAM := 1.5
+const RENDER_GLOW := 3.0
+const SOFT := 2.5
+const KEY_SIZE := 0.4
 
 ## [mist FogVolume or motes, its Light4, density or gain at its own w].
 var _air: Array = []
@@ -38,6 +45,13 @@ func _init(room: Room4 = null) -> void:
 		return
 	var ls := room.lights()
 	var space := room.space()
+	if Look4.rendered:
+		# rendered: a flame's light comes back off the stone under it
+		for l in room.lights():
+			var b := bounce_of(l, space)
+			if l.kind == "flame" and space.solid(Vector4(b.at.x, b.at.y, b.at.z - 2.0 * OFF, l.w)):
+				b.watts = l.watts * FLAME_BOUNCE
+				ls.append(b)
 	for i in ls.size():
 		add_child(hang(ls[i], i, space))
 
@@ -99,9 +113,15 @@ static func hang(l: Room4.Lit, i: int, space: Space4 = null) -> Light3D:
 		out.add_child(fitting)
 		# the fitting stands along y, and its light with it: pack up is z
 		out.basis = Basis(Vector3.RIGHT, PI / 2.0)
+	if Look4.rendered:
+		out.shadow_blur = SOFT
+		if out is SpotLight3D:
+			# a key is a wide source: its shadow's edge hard at the stone that casts it, soft far from it
+			out.light_size = KEY_SIZE
+		out.light_volumetric_fog_energy *= RENDER_BEAM if out is SpotLight3D else RENDER_GLOW
 	out.name = "%s%d" % [l.kind, i]
 	out.position = l.at
-	out.light_color = (Look4.shown(l.color).srgb_to_linear() * held).linear_to_srgb()
+	out.light_color = (Look4.shown(Look4.warm(l.color)).srgb_to_linear() * held).linear_to_srgb()
 	out.add_to_group(Room4.LIGHTS)
 	return out
 

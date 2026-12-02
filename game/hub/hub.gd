@@ -68,6 +68,8 @@ static func keys(room: Room4, pad := false) -> Array:
 		if v == "use":
 			word = USE.get(room.mechanic, room.mechanic)
 		out.append([" / ".join(actions.map(func(a: String) -> String: return _key(a, pad))), word])
+	if room.id in Look4.RENDERED and not pad:
+		out.append(["F2", "painted / rendered"])
 	out.append(["B" if pad else "Esc", "back to rooms"])
 	return out
 

@@ -1,0 +1,170 @@
+shader_type spatial;
+// The loft cut, rendered (T2248): real stone from three maps laid in each stone's own anchor (its uv, its part number:
+// every block its own piece of rock), its arrises worn round and its joints sunk (the marks' edge planes), damp in
+// patches, Godot's own light on it; past a square end it crumbles away behind its seam's line, deepest stone last.
+render_mode cull_disabled;
+
+#include "res://addons/fourd/loft_cut.gdshaderinc"
+
+uniform vec3 albedo : source_color = vec3(0.1);
+uniform float rough = 0.8;
+uniform float metal = 0.0;
+uniform float emission = 0.0;
+// The oil look's layers: unused here, paint.gdshaderinc names them.
+uniform vec3 layer_a : source_color;
+uniform vec3 scale_a = vec3(1.0);
+uniform vec3 band_a = vec3(0.0);
+uniform vec3 layer_b : source_color;
+uniform vec3 scale_b = vec3(1.0);
+uniform vec3 band_b = vec3(0.0);
+uniform sampler2D stone_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D stone_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+// Occlusion, roughness, height.
+uniform sampler2D stone_orh : filter_linear_mipmap_anisotropic, repeat_enable;
+// m a repeat of the maps, how deep their relief, how much of their tone and roughness the material takes.
+uniform float tile = 1.6;
+uniform float relief = 1.0;
+uniform float grain = 1.0;
+// Damp: its colour by the stone's, its roughness, how much of the stone it takes.
+uniform float damp = 0.5;
+// Cracks through the stone: 0 none.
+uniform float cracks = 0.0;
+
+varying vec3 place;
+varying float gone;
+varying flat float part;
+varying flat int tri;
+varying float thin;
+
+#include "res://materials/paint.gdshaderinc"
+#include "res://materials/marks.gdshaderinc"
+#include "res://materials/seam.gdshaderinc"
+
+// An arris worn round over this many m, a joint this wide and its shade this far.
+const float ARRIS = 0.022;
+const float JOINT = 0.007;
+const float SHADE = 0.05;
+// A crack: m wide, the rock's height it runs along.
+const float CRACK = 0.006;
+const float CRACK_AT = 0.5;
+
+void vertex() {
+	tri = VERTEX_ID;
+	float g = 0.0;
+	VERTEX = twist_kind == 0 ? seam_cut(VERTEX, CUSTOM0.xy, IN_SHADOW_PASS) : loft_bent(VERTEX, CUSTOM0.xy, g);
+	thin = 1.0;
+	if (marked == 2 && CUSTOM3.w > 0.0 && marks > 0.0) VERTEX = rod_wide(VERTEX, CUSTOM3.xyz, MODELVIEW_MATRIX, PROJECTION_MATRIX, VIEWPORT_SIZE, thin);
+	place = VERTEX;
+	gone = g;
+	part = CUSTOM1.x;
+}
+
+// m from at to the nearer drawn edge of its triangle (i its first corner) and the way in from it.
+float edge_m(int i, vec3 at, out vec3 way) {
+	vec4 a = texelFetch(joint_planes, ivec2((2 * i) % 4096, (2 * i) / 4096), 0);
+	vec4 b = texelFetch(joint_planes, ivec2((2 * i + 1) % 4096, (2 * i + 1) / 4096), 0);
+	float la = length(a.xyz);
+	float lb = length(b.xyz);
+	float da = la > 0.0 ? (dot(a.xyz, at) + a.w) / la : 1e3;
+	float db = lb > 0.0 ? (dot(b.xyz, at) + b.w) / lb : 1e3;
+	way = da < db ? a.xyz / max(la, 1e-9) : b.xyz / max(lb, 1e-9);
+	return min(da, db);
+}
+
+void fragment() {
+	float end;
+	float over = seam_over(place, gone, end);
+	float line = SEAM_PX * length(vec2(dFdx(over), dFdy(over)));
+	if (over > SEAM_PEEL) discard;
+	vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+	n = dot(n, VERTEX) > 0.0 ? -n : n;
+	// the anchor: its uv, or without one the face's own two axes of place
+	vec2 q = UV;
+	float s = part;
+	if (fwidth(UV.x) + fwidth(UV.y) == 0.0) {
+		vec3 m = abs(cross(dFdx(place), dFdy(place))) * vec3(1.0, 1.01, 1.02);
+		q = m.z >= m.x && m.z >= m.y ? place.xy : (m.y >= m.x ? place.xz : place.yz);
+		s += m.z >= m.x && m.z >= m.y ? 3.0 : (m.y >= m.x ? 2.0 : 1.0);
+	}
+	// each part its own piece of the rock
+	vec3 own = hash3(vec2(s, 1.0), 5.0);
+	vec2 t = q / tile + own.xy * 17.0;
+	vec3 orh = texture(stone_orh, t).rgb;
+	if (over > 0.0 && orh.b * 0.8 + 0.2 * own.z < over / SEAM_PEEL) discard;
+	vec3 nt = texture(stone_normal, t).rgb * 2.0 - 1.0;
+	vec3 c = albedo * mix(vec3(1.0), texture(stone_albedo, t).rgb * 2.0, grain) * (0.85 + 0.3 * own.z);
+	float r = clamp(rough + grain * (orh.g - 0.8), 0.05, 1.0);
+	float ao = mix(1.0, orh.r, grain);
+	// the rock a size up, by where the stone stands: its damp patches (the stone's hollows first) and its cracks, which
+	// run on from block to block along one height of it, here and there
+	vec2 big = place.xy * 0.13 + place.z * vec2(0.031, 0.047);
+	float lay = texture(stone_orh, big).b;
+	float mpp = metres_a_pixel(VERTEX.z, PROJECTION_MATRIX, VIEWPORT_SIZE);
+	float fine = 1.0 - smoothstep(FADE.x, FADE.y, mpp);
+	if (damp > 0.0) {
+		float wet = smoothstep(0.52, 0.68, lay + 0.25 * (0.5 - orh.b)) * damp;
+		c *= 1.0 - 0.5 * wet;
+		r = mix(r, 0.3, wet);
+	}
+	float crack = 0.0;
+	if (cracks > 0.0 && fine > 0.0) {
+		// the rock's broad shape (its fine grain would speckle), the stone's own grain to break the line
+		float run = textureLod(stone_orh, big, 3.0).b + 0.012 * (orh.b - 0.5);
+		float here = smoothstep(0.55, 0.66, textureLod(stone_orh, big.yx * 0.37 + 0.31, 3.0).b);
+		float px = abs(run - CRACK_AT) / max(fwidth(run), 1e-6);
+		crack = cracks * fine * here * (1.0 - smoothstep(0.5, 1.0, px / max(1.0, CRACK * (0.4 + 1.2 * orh.b) / mpp)));
+		c *= 1.0 - 0.85 * crack;
+		ao *= 1.0 - 0.7 * crack;
+		r = mix(r, 1.0, crack);
+	}
+	// the map's relief on the face, along the anchor's axes in view space
+	vec2 qx = dFdx(q);
+	vec2 qy = dFdy(q);
+	vec3 px = dFdx(VERTEX);
+	vec3 py = dFdy(VERTEX);
+	float det = qx.x * qy.y - qx.y * qy.x;
+	if (abs(det) > 0.0) {
+		vec3 tu = normalize((px * qy.y - py * qx.y) / det);
+		vec3 tv = normalize((py * qx.x - px * qy.x) / det);
+		n = normalize(n + relief * (nt.x * tu + nt.y * tv));
+	}
+	if (marked == 1 && marks > 0.0) {
+		vec3 way;
+		float d = edge_m(tri, place, way);
+		// chipped here, sharp there
+		float worn = ARRIS * (0.35 + 1.3 * texture(stone_orh, place.xy * 0.9 + place.z * vec2(0.7, 0.4)).b);
+		float fade = fine;
+		float k = 1.0 - smoothstep(0.0, worn, d);
+		n = normalize(n - fade * 0.9 * k * k * mat3(VIEW_MATRIX * MODEL_MATRIX) * way);
+		float sunk = 1.0 - smoothstep(0.5 * JOINT, max(JOINT, 1.5 * mpp), d);
+		ao *= mix(1.0, (0.7 + 0.3 * smoothstep(0.0, SHADE, d)) * (1.0 - 0.5 * sunk), fade);
+		c *= 1.0 - 0.3 * sunk * fade;
+		r = mix(r, 1.0, sunk * fade);
+	}
+	NORMAL = n;
+	ALBEDO = c * UV2.y;
+	ROUGHNESS = r;
+	METALLIC = metal;
+	AO = ao;
+	AO_LIGHT_AFFECT = 0.6;
+	EMISSION = albedo * emission;
+	if (over <= 0.0 && over > -line) {
+		// the seam's line: its own light and no other
+		ALBEDO = vec3(0.0);
+		ROUGHNESS = 1.0;
+		EMISSION = SEAM_LIGHT * (end > 0.0 ? ANA : KATA);
+	}
+}
+
+// A rod widened past its own width takes only its own share of the light.
+void light() {
+	float e = max(dot(NORMAL, LIGHT), 0.0) * ATTENUATION * sqrt(thin);
+	vec3 h = normalize(VIEW + LIGHT);
+	float a = ROUGHNESS * ROUGHNESS;
+	float d = dot(NORMAL, h) * dot(NORMAL, h) * (a * a - 1.0) + 1.0;
+	// Schlick's fresnel: damp stone and worn iron glint at a grazing light
+	vec3 f0 = mix(vec3(0.04), ALBEDO, METALLIC);
+	vec3 f = f0 + (1.0 - f0) * pow(1.0 - max(dot(VIEW, h), 0.0), 5.0);
+	DIFFUSE_LIGHT += e * LIGHT_COLOR / PI;
+	SPECULAR_LIGHT += e * LIGHT_COLOR * f * a * a / (4.0 * PI * d * d);
+}

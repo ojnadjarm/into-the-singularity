@@ -91,6 +91,7 @@ class Iron:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var mat := ShaderMaterial.new()
 		mat.shader = Lantern4.IRON
+		mat.set_shader_parameter("painted", 0.0 if Look4.rendered else 1.0)
 		var iron: Dictionary = Look4.MATERIALS.iron
 		mat.set_shader_parameter("albedo", Look4.shown(iron.color))
 		mat.set_shader_parameter("warm", Look4.shown(Look4.WARM))
@@ -146,6 +147,10 @@ func hood(on: bool) -> void:
 ## A cage, not a sconce.
 func caged() -> bool:
 	return _shutter != null
+
+## Its iron in the look now.
+func relook() -> void:
+	_iron.mesh.surface_get_material(0).set_shader_parameter("painted", 0.0 if Look4.rendered else 1.0)
 
 ## Its flame's glow, across m.
 func glow(across: float) -> void:

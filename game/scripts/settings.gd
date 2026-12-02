@@ -1,13 +1,13 @@
 class_name Settings
 extends RefCounted
-## The player's display settings (fullscreen, window size, render scale, brightness), kept in a file.
+## The player's display settings (fullscreen, window size, render scale, brightness, the look), kept in a file.
 
 const PATH := "user://settings.cfg"
 const SIZES: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 ## Render scale and brightness, least and most.
 const SCALE := Vector2(0.5, 1.0)
 const BRIGHTNESS := Vector2(0.8, 2.0)
-const KEYS := ["fullscreen", "size", "scale", "brightness", "seen"]
+const KEYS := ["fullscreen", "size", "scale", "brightness", "seen", "rendered"]
 
 var fullscreen := true
 ## The window's size when not fullscreen.
@@ -18,6 +18,8 @@ var scale: float = ProjectSettings.get_setting("rendering/scaling_3d/scale")
 var brightness := 1.0
 ## The first launch's brightness card was shown.
 var seen := false
+## The rooms made in the rendered look (Look4.RENDERED) are drawn in it, not in oil.
+var rendered := false
 ## Where save() writes; "" writes nothing.
 var path := ""
 
@@ -58,6 +60,7 @@ func apply(vp: Viewport, window := true) -> void:
 	Look4.brighten(brightness)
 	if not window:
 		return
+	Look4.look = "render" if rendered else "oil"
 	if fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return

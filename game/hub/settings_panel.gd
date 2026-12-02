@@ -1,6 +1,6 @@
 class_name SettingsPanel
 extends PanelContainer
-## The display settings as a key card: fullscreen, window size, render scale, brightness; the mouse, or the arrows (up
+## The display settings as a key card: fullscreen, window size, render scale, brightness, the look (T2248: painted or rendered); the mouse, or the arrows (up
 ## and down a row, left and right its value) and Esc back.
 
 signal changed
@@ -14,6 +14,7 @@ var _fullscreen := Choice.new(["off", "on"])
 var _size := Choice.new(Settings.SIZES.map(func(s: Vector2i) -> String: return "%d × %d" % [s.x, s.y]))
 var _scale := SettingsPanel.slider("scale", Settings.SCALE * 100.0)
 var _bright := SettingsPanel.slider("brightness", Settings.BRIGHTNESS * 100.0)
+var _look := Choice.new(["painted", "rendered"])
 var _mark := Mark.new()
 
 func _init() -> void:
@@ -28,7 +29,7 @@ func _init() -> void:
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 12)
 	v.add_child(grid)
-	for row in [["fullscreen", _fullscreen], ["window size", _size], ["render scale", _scale], ["brightness", _bright]]:
+	for row in [["fullscreen", _fullscreen], ["window size", _size], ["render scale", _scale], ["brightness", _bright], ["the raft's look", _look]]:
 		grid.add_child(Hub._label(row[0], 20, Hub.STONE))
 		grid.add_child(row[1])
 		grid.add_child(SettingsPanel.reading(row[1]) if row[1] is HSlider else Control.new())
@@ -40,13 +41,14 @@ func _init() -> void:
 	grid.add_child(m)
 	_fullscreen.changed.connect(func(i: int) -> void: _put("fullscreen", i == 1))
 	_size.changed.connect(func(i: int) -> void: _put("size", Settings.SIZES[i]))
+	_look.changed.connect(func(i: int) -> void: _put("rendered", i == 1))
 	_scale.value_changed.connect(func(x: float) -> void: _put("scale", x / 100.0))
 	_bright.value_changed.connect(func(x: float) -> void:
 		_put("brightness", x / 100.0)
 		_mark.queue_redraw())
 	var keys := HBoxContainer.new()
 	keys.add_theme_constant_override("separation", 6)
-	for k in [["↑ ↓", "choose"], ["← →", "change"], ["F11", "fullscreen"]]:
+	for k in [["↑ ↓", "choose"], ["← →", "change"], ["F11", "fullscreen"], ["F2", "look"]]:
 		for t in k[0].split(" "):
 			keys.add_child(Hub._cap(t))
 		keys.add_child(Hub._label(k[1] + "   ", 16, Hub.DIM))
@@ -64,6 +66,7 @@ func open(s: Settings) -> void:
 	_size.index = maxi(0, Settings.SIZES.find(s.size))
 	_scale.value = s.scale * 100.0
 	_bright.value = s.brightness * 100.0
+	_look.index = int(s.rendered)
 	_mark.queue_redraw()
 	settings = s
 	visible = true

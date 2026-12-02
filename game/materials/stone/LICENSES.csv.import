@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://lhii7fbw6g07"
+
+[deps]
+
+files=["res://materials/stone/LICENSES.source.translation", "res://materials/stone/LICENSES.id.translation", "res://materials/stone/LICENSES.name.translation", "res://materials/stone/LICENSES.author.translation", "res://materials/stone/LICENSES.licence.translation", "res://materials/stone/LICENSES.url.translation", "res://materials/stone/LICENSES.sha256.translation", "res://materials/stone/LICENSES.file.translation"]
+
+source_file="res://materials/stone/LICENSES.csv"
+dest_files=["res://materials/stone/LICENSES.source.translation", "res://materials/stone/LICENSES.id.translation", "res://materials/stone/LICENSES.name.translation", "res://materials/stone/LICENSES.author.translation", "res://materials/stone/LICENSES.licence.translation", "res://materials/stone/LICENSES.url.translation", "res://materials/stone/LICENSES.sha256.translation", "res://materials/stone/LICENSES.file.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

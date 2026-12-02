@@ -2,7 +2,7 @@ extends Node3D
 ## Composition root: a room (the chamber by default, SMOKE_ROOM picks one) cut at the player's w with the look
 ## (materials, the dark; in the chamber the rig and its air; the room's own lights and air, RoomRig4; his lamp, lit or
 ## hooded as the room says, and the dust it finds beside the cut), the player at the room's start, a w readout, its key
-## card; Esc opens the hub; the player's display settings (F11 or Alt+Enter fullscreen), read and kept only when the game
+## card; Esc opens the hub; the player's display settings (F11 or Alt+Enter fullscreen, F2 the look: painted or rendered), read and kept only when the game
 ## itself is launched; SMOKE lines and quit when SMOKE_SECONDS is set (SMOKE_STILL: the last frame saved there as a png).
 
 const RING := 8192
@@ -41,6 +41,9 @@ var room: Room4
 var hub := Hub.new()
 var _stage: Node3D
 var _env: WorldEnvironment
+## The chamber's rig (null in a room) and the room's own lights.
+var _rig: Rig4
+var _lit: RoomRig4
 var _card := CanvasLayer.new()
 ## A pad was the last thing he touched; the card's hand row.
 var _pad := false
@@ -80,6 +83,8 @@ func _ready() -> void:
 func _settle() -> void:
 	settings.apply(get_viewport(), _game)
 	settings.save()
+	if room and Look4.rendered != (Look4.look == "render" and room.id in Look4.RENDERED):
+		_relook()
 
 ## The first launch's brightness card; he waits until it ends.
 func _ask_brightness() -> void:
@@ -98,7 +103,10 @@ func play(r: Room4) -> void:
 	for n in [_stage, _env, player]:
 		if n:
 			n.free()
+	_env = null
+	_lit = null
 	room = r
+	Look4.enter(r.id)
 	_stage = Node3D.new()
 	_stage.basis = Pack4.TO_GODOT
 	var his := Look4.lamp(r.start.w, HAND_WATTS)
@@ -137,15 +145,12 @@ func play(r: Room4) -> void:
 	for wh in space.wheels:
 		for n in Wheel4.draw(wh):
 			_stage.add_child(n)
-	_env = Look4.dark()
+	_rig = null
 	if r is CHAMBER:
-		var rig := Rig4.new()
-		_stage.add_child(rig)
-		rig.air(_env.environment)
+		_rig = Rig4.new()
+		_stage.add_child(_rig)
 		Rig4.share(lamp)
-	var lit := RoomRig4.new(r)
-	_stage.add_child(lit)
-	lit.air(_env.environment, r)
+	_light()
 	if r.has_method("inlays"):
 		for n in r.call("inlays"):
 			_stage.add_child(n)
@@ -173,13 +178,41 @@ func play(r: Room4) -> void:
 	his.light_volumetric_fog_energy = 0.0
 	player.camera.add_child(his)
 	_deal()
-	# the rig's, the room's and his lamp's shadows share a slide's frames
+	_turns()
+	_resume()
+
+## The dark and the room's own lights and air in the look now, the ones before gone.
+func _light() -> void:
+	for n in [_env, _lit]:
+		if n:
+			n.free()
+	_env = Look4.dark()
+	if _rig:
+		_rig.air(_env.environment)
+	_lit = RoomRig4.new(room)
+	_stage.add_child(_lit)
+	_lit.air(_env.environment, room)
+	if is_ancestor_of(_stage):
+		add_child(_env)
+
+## The rig's, the room's and his lamp's shadows share a slide's frames.
+func _turns() -> void:
 	var shadowed: Array[Light4] = []
 	for n in _stage.find_children("*", "", true, false) + [lamp]:
 		if n is Light4 and n.get_parent() is Light3D and n.get_parent().shadow_enabled:
 			shadowed.append(n)
 	Light4.take_turns(shadowed)
-	_resume()
+
+## The room drawn again in the look he picked (F2, the settings): its stone, its light, the lanterns; he stays where he is.
+func _relook() -> void:
+	Look4.enter(room.id)
+	for n in _stage.find_children("*", "", true, false):
+		if n is Loft4 and n.has_meta("look"):
+			Look4.dress(n, n.get_meta("look"))
+	_light()
+	Look4.relamp(_his)
+	lantern.relook()
+	_turns()
 
 ## The room's card dealt for the device he last touched.
 func _deal() -> void:
@@ -194,6 +227,15 @@ func _deal() -> void:
 func _input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and (e.keycode == KEY_F11 or (e.keycode in [KEY_ENTER, KEY_KP_ENTER] and e.alt_pressed)):
 		settings.fullscreen = not settings.fullscreen
+		_settle()
+		if hub.panel.visible:
+			hub.panel.open(settings)
+		get_viewport().set_input_as_handled()
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F2:
+		settings.rendered = not settings.rendered
+		if not _game:
+			Look4.look = "render" if settings.rendered else "oil"
 		_settle()
 		if hub.panel.visible:
 			hub.panel.open(settings)
