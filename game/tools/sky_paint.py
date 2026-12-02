@@ -167,12 +167,37 @@ def blooms(d):
         t = np.clip(t + 0.35 * fil * fil * t, 0, 1)
         col = col * (1 - 0.7 * smooth(0.0, 0.6, t))[..., None] + ramp(t, WARM if warm else COLD)
         lit = np.maximum(lit, t)
-    return np.clip(col, 0, 1), np.clip(0.3 + 0.7 * crowd(d, 91) + 0.3 * lit, 0, 1.3) * (1 - 0.6 * dust)
+    band, cut = structure(d)
+    # the band's unresolved light, cold, broken by its lanes
+    col = col * (1 - 0.55 * (1 - cut))[..., None] + (band * cut)[..., None] * np.array([0.08, 0.09, 0.17], np.float32)
+    # stars gather in the band and the blooms; lanes and voids empty them
+    return np.clip(col, 0, 1), np.clip(0.1 + 0.25 * crowd(d, 91) + band + 0.9 * lit, 0, 1) * (1 - 0.85 * dust) * cut
 
 
-# a star's light: white, blue-white, warm, rose
-TINTS = np.array([(1.0, 0.98, 0.95), (0.74, 0.84, 1.0), (1.0, 0.84, 0.62), (1.0, 0.76, 0.86), (0.8, 0.9, 1.0)], np.float32)
-STARS = 130000
+# the pole of the band the stars gather in (a great circle about it); clusters: where, reach (radians)
+BAND = unit(0.35, 0.6, -0.72)
+_k = np.random.default_rng(2240)
+_c = _k.normal(size=(70, 3))
+# two of three clusters in the band
+_c[:46] -= np.outer(_c[:46] @ BAND, BAND) * 0.95
+CLUSTERS = [(c / np.linalg.norm(c), r) for c, r in zip(_c.astype(np.float32), 0.012 + 0.05 * _k.random(70) ** 2)]
+
+
+def structure(d):
+    """Order in the stars: a band round the sphere (0..1) and what cuts it, 1 clear to 0: dark lanes down the band's
+    middle and wide voids away from it."""
+    off = d @ BAND + 0.1 * (fbm(d, 1.3, 71, 3) - 0.5)
+    band = np.exp(-(off / 0.2) ** 2) * (0.55 + 0.45 * smooth(0.3, 0.7, warped(d, 2.4, 73, 0.8, 3)))
+    lane = (1 - np.abs(2 * warped(d, 2.8, 131, 0.7, 3) - 1)) ** 6 * np.exp(-(off / 0.12) ** 2)
+    void = smooth(0.58, 0.72, fbm(d, 1.1, 151, 3)) * (1 - band)
+    return band, np.clip(1 - 1.6 * lane, 0, 1) * (1 - 0.8 * void)
+
+
+# a star's light: cold blue, warm white, blue-white, rose, amber
+TINTS = np.array([(0.72, 0.83, 1.0), (1.0, 0.92, 0.8), (0.88, 0.92, 1.0), (1.0, 0.75, 0.85), (1.0, 0.82, 0.6)], np.float32)
+STARS = 200000
+# half a star's width (radians) over which it has a scumble of light about it: the brightest few
+HALO = 0.0028
 
 
 def stars(key, sky):
@@ -181,26 +206,31 @@ def stars(key, sky):
     rng = np.random.default_rng(2239 + ord(key))
     d = rng.normal(size=(STARS, 3)).astype(np.float32)
     d /= np.linalg.norm(d, axis=1, keepdims=True)
-    d = d[rng.random(STARS) < 0.75 * sky(d)[1]]
+    d = d[rng.random(STARS) < sky(d)[1]]
+    # and the clusters' own, close about their middles
+    for at, r in CLUSTERS:
+        k = int(30 + 220 * rng.random() ** 2)
+        c = at + r * rng.normal(size=(k, 3)).astype(np.float32)
+        d = np.concatenate([d, c / np.linalg.norm(c, axis=1, keepdims=True)])
     n = len(d)
     # most small and faint, a few large and bright
-    big = rng.random(n) ** 8
-    wid = 0.0012 + 0.002 * big
-    lum = np.clip(0.35 + 0.45 * rng.random(n) ** 2 + 0.5 * big, 0, 1)
-    return d, wid, lum, TINTS[rng.choice(len(TINTS), n, p=[0.42, 0.3, 0.12, 0.08, 0.08])], rng
+    big = rng.random(n) ** 10
+    wid = 0.0006 + 0.0026 * big ** 0.7
+    lum = 0.32 + 0.68 * big
+    return d, wid, lum, TINTS[rng.choice(len(TINTS), n, p=[0.38, 0.32, 0.15, 0.09, 0.06])], rng
 
 
 def touch(img, key, sky, under):
     """The stars touched into a painted half: each a dab of its own turn and length, a scumble of light about the large."""
     d, wid, lum, tint, rng = stars(key, sky)
     ang = rng.random(len(d)) * math.pi
-    asp = 1.0 + 1.1 * rng.random(len(d)) ** 2
+    asp = 1.0 + 0.6 * rng.random(len(d)) ** 2
     x, y, grow = cast(d, under)
     px = grow * N / (2 * REACH)
     for i in np.flatnonzero((x > -8) & (x < N + 8) & (y > -8) & (y < N + 8)):
         b = wid[i] * px[i]
         a = b * asp[i]
-        halo = wid[i] > 0.0022
+        halo = wid[i] > HALO
         m = int(math.ceil(4 * b if halo else a + 1.5))
         x0, y0 = int(round(x[i])), int(round(y[i]))
         xa, xb, ya, yb = max(x0 - m, 0), min(x0 + m + 1, N), max(y0 - m, 0), min(y0 + m + 1, N)
@@ -224,21 +254,48 @@ def touch(img, key, sky, under):
 # a layer of strokes: half its width at the top of a canvas (px), the detail it wants, length by width, opacity
 LAYERS = [(22.0, 0.0, 3.4, 1.0), (10.0, 0.3, 3.2, 0.9)]
 SKIES = {"a": nebula, "d": blooms}
+# the veils' canvases (px), each half; the hall's light raking their paint
+VEIL = 1536
 
 
-def paint(key, under):
-    n = N // SRC
-    p, q, d = dome(n, under)
-    src = SKIES[key](d)[0]
-    src = cv2.GaussianBlur(src, (0, 0), 1.2)
-    # the game's grade raises chroma in the dark: laid in under it
-    src = (src @ op.LUMA)[..., None] * (1 - CHROMA) + src * CHROMA
-    rng = np.random.default_rng(2237 + ord(key) + under)
+def far_veil(d):
+    """Veils far off in front of the stars (void.gdshader's veil_r.y): thin cold sheets of light, soft: (light, cover)."""
+    sheet = smooth(0.45, 0.72, warped(d, 1.2, 501, 1.0, 4)) * smooth(0.25, 0.6, fbm(d, 0.7, 511, 2))
+    a = 0.6 * sheet * (0.6 + 0.4 * fbm(d, 4.0, 521, 2))
+    return a[..., None] * np.array([0.2, 0.24, 0.5], np.float32), a
+
+
+def near_veil(d, key):
+    """Dust nearer (veil_r.x): clouds with body, dark and warm, cutting the blooms; their rims lit where a bloom is
+    behind them: (light, cover)."""
+    body = warped(d, 1.6, 401, 0.9, 4)
+    cloud = smooth(0.5, 0.64, body) * smooth(0.2, 0.5, fbm(d, 0.6, 405, 2))
+    fil = (1 - np.abs(2 * warped(d, 3.4, 411, 0.8, 3) - 1)) ** 5 * smooth(0.45, 0.6, body)
+    behind = SKIES[key](d)[0] @ op.LUMA
+    # most of it before the blooms
+    a = np.clip(0.95 * cloud * (0.75 + 0.25 * fbm(d, 6.0, 421, 2)) + 0.8 * fil, 0, 0.95) * (0.3 + 0.7 * smooth(0.04, 0.2, behind))
+    # a lane of it across the bloom the rooms mostly look at, torn along its length
+    at = BLOOMS[0][0]
+    cross = np.cross(at, unit(0.3, 1.0, -0.4))
+    lane = np.exp(-((d @ (cross / np.linalg.norm(cross)) + 0.12 * (fbm(d, 2.2, 431, 3) - 0.5)) / 0.07) ** 2) * np.exp(-(np.arccos(np.clip(d @ at, -1, 1)) / 0.7) ** 2)
+    a = np.maximum(a, np.clip(1.3 * lane * smooth(0.35, 0.65, fbm(d, 3.0, 441, 3)), 0, 0.95))
+    rim = smooth(0.05, 0.2, a) * (1 - smooth(0.3, 0.55, a)) * smooth(0.08, 0.3, behind)
+    light = a[..., None] * np.array([0.025, 0.015, 0.022], np.float32) + rim[..., None] * np.array([0.42, 0.24, 0.16], np.float32)
+    return light, a
+
+
+def lay(srcs, size, seed, under, layers, tag):
+    """The same strokes laying each of srcs (n, n, 3, sRGB; the first leads them) on a half's canvas size px: its frames."""
+    n = srcs[0].shape[0]
+    p, q, _ = dome(n, under)
+    src = srcs[0]
+    scale = size / n
+    rng = np.random.default_rng(seed)
     bank = op.BrushBank(seed=7)
     loose = op.angle_noise(n, n, rng, 0.4, 1.2, 4)
-    lin = op.Linen(N, N)
+    lin = op.Linen(size, size)
     lin.height[:] = 0.0
-    frame = op.Frame(lin, bank, base=cv2.resize(src, (N, N), interpolation=cv2.INTER_CUBIC))
+    frames = [op.Frame(lin, bank, base=cv2.resize(s, (size, size), interpolation=cv2.INTER_CUBIC)) for s in srcs]
     r = np.sqrt(p * p + q * q)
     grow = 1.0 + r * r / 4.0
     blur = cv2.GaussianBlur(src, (0, 0), 10.0)
@@ -246,24 +303,55 @@ def paint(key, under):
     detail = cv2.GaussianBlur(detail / (np.percentile(detail, 96) + 1e-6), (0, 0), 3.0)
     # a canvas's scale grows outward: strokes of one width in the sky, in rings by the canvas's stretch
     rings = [(1.0, 1.25), (1.25, 1.6), (1.6, 2.05), (2.05, 9.0)]
-    for radius, thresh, aspect, opacity in LAYERS:
+    for radius, thresh, aspect, opacity in layers:
         for lo, hi in rings:
             mask = ((grow >= lo) & (grow < hi)).astype(np.float32)
-            s = op.seed_strokes(src, SRC, radius * 0.5 * (lo + min(hi, 2.45)), rng, mask=mask, detail=detail if thresh else None, thresh=thresh,
-                                angle_field=loose, aspect=aspect, spacing=0.5, coh_min=0.2, bank=bank)
-            c1 = op.broken(op.sample(src, SRC, s["x"], s["y"]), s["jit"], 0.9, tints=0)
-            c2 = op.broken(op.sample(src, SRC, s["x"] + s["len"] * 0.4 * np.cos(s["ang"]), s["y"] + s["len"] * 0.4 * np.sin(s["ang"])), s["jit"], 0.55, tints=0)
-            frame.paint(s["x"], s["y"], s["ang"], s["len"], s["wid"], s["var"], c1, c2, op=opacity, hs=0.8)
-            print("SKY %s %s radius=%.0f ring=%.2f strokes=%d" % (key, HALVES[under], radius, lo, len(s["x"])), flush=True)
+            s = op.seed_strokes(src, scale, radius * size / N * 0.5 * (lo + min(hi, 2.45)), rng, mask=mask, detail=detail if thresh else None,
+                                thresh=thresh, angle_field=loose, aspect=aspect, spacing=0.5, coh_min=0.2, bank=bank)
+            for f, sc in zip(frames, srcs):
+                c1 = op.broken(op.sample(sc, scale, s["x"], s["y"]), s["jit"], 0.9, tints=0)
+                c2 = op.broken(op.sample(sc, scale, s["x"] + s["len"] * 0.4 * np.cos(s["ang"]), s["y"] + s["len"] * 0.4 * np.sin(s["ang"])), s["jit"], 0.55,
+                               tints=0)
+                f.paint(s["x"], s["y"], s["ang"], s["len"], s["wid"], s["var"], c1, c2, op=opacity, hs=0.8)
+            print("SKY %s %s radius=%.0f ring=%.2f strokes=%d" % (tag, HALVES[under], radius, lo, len(s["x"])), flush=True)
+    return frames
+
+
+def keep(path):
+    with open(path + ".import", "w") as f:
+        f.write('[remap]\n\nimporter="keep"\n')
+
+
+def paint(key, under):
+    n = N // SRC
+    src = SKIES[key](dome(n, under)[2])[0]
+    src = cv2.GaussianBlur(src, (0, 0), 1.2)
+    # the game's grade raises chroma in the dark: laid in under it
+    src = (src @ op.LUMA)[..., None] * (1 - CHROMA) + src * CHROMA
+    frame = lay([src], N, 2237 + ord(key) + under, under, LAYERS, key)[0]
     # wet into wet: the strokes' edges give a little; the stars over them stay crisp
     img = cv2.GaussianBlur(frame.finish(relief=0.35, gloss=0.0, vignette=0.0), (0, 0), 0.7)
     img = touch(img.astype(np.float32) / 255.0, key, SKIES[key], under)
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "sky-%s-%s.jpg" % (key, HALVES[under]))
     cv2.imwrite(path, (img[..., ::-1] * 255.0 + 0.5).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
-    with open(path + ".import", "w") as f:
-        f.write('[remap]\n\nimporter="keep"\n')
+    keep(path)
     print("SKY %s %s reach=%.4f lean=%.4f %.4f" % (key, os.path.realpath(path), REACH, math.cos(LEAN), math.sin(LEAN)), flush=True)
+    veils(key, under)
+
+
+def veils(key, under):
+    """The veils in front of the sky as pack/void/veil-<key>-{near,far}-<half>.png: light (premultiplied) and cover;
+    the far one soft (broad strokes only), the near one with body."""
+    d = dome(VEIL // SRC, under)[2]
+    for name, (light, a), layers, relief in [("far", far_veil(d), LAYERS[:1], 0.0), ("near", near_veil(d, key), LAYERS, 0.5)]:
+        light, a = cv2.GaussianBlur(light, (0, 0), 1.2), cv2.GaussianBlur(a, (0, 0), 1.2)
+        fl, fa = lay([light, np.repeat(a[..., None], 3, -1)], VEIL, 2240 + ord(key) + under, under, layers, "veil-" + name)
+        img = np.dstack([fl.finish(relief=relief, gloss=0.0, vignette=0.0), fa.finish(relief=0.0, gloss=0.0, vignette=0.0)[..., :1]])
+        path = os.path.join(OUT, "veil-%s-%s-%s.png" % (key, name, HALVES[under]))
+        cv2.imwrite(path, img[..., [2, 1, 0, 3]])
+        keep(path)
+        print("SKY %s" % os.path.realpath(path), flush=True)
 
 
 if __name__ == "__main__":

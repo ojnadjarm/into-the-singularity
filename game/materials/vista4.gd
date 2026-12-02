@@ -116,6 +116,9 @@ static func hang(stage: Node3D, env: Environment, at: Vector3, dir := mode) -> v
 		sky.set_shader_parameter("dome", Void4.painted()[0])
 		sky.set_shader_parameter("dome_under", Void4.painted()[1])
 		sky.set_shader_parameter("dome_level", d.sky)
+		for k: String in Void4.veils():
+			sky.set_shader_parameter(k, Void4.veils()[k])
+		sky.set_shader_parameter("hub", Pack4.TO_GODOT * at)
 	if not d.has("pillar"):
 		return
 	var tread := Part.new()

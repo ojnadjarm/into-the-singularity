@@ -71,6 +71,11 @@ func light(l: Dictionary) -> Light3D:
 			energy *= AREA
 		out = s
 	out.name = l.name
+	if l.name == "shaft":
+		# its beam is lit from over the roof's breach (the haze's cells reach past it) down to where it lands
+		var top := _v(l.pos)
+		var way := _v(l.way)
+		out.set_meta("lit", Vector2((_v(data.air.breach) - top).dot(way) - 20.0, (_v(data.air.shaft_at) - top).dot(way)))
 	out.position = _v(l.pos)
 	out.light_color = Look4.shown(Color(l.color[0], l.color[1], l.color[2]))
 	out.light_volumetric_fog_energy = l.haze * HAZE

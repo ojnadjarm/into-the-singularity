@@ -15,8 +15,14 @@ const GUTTER := 8
 const SKY := "res://pack/void/sky-%s-%s.jpg"
 static var sky := OS.get_environment("FOURD_SKY").to_lower() if OS.has_environment("FOURD_SKY") else "d"
 
+## Its veils (near, far), each in two halves.
+const VEIL := "res://pack/void/veil-%s-%s-%s.png"
+## Spots that light the haze: the most the sky reads (void.gdshader's beams).
+const BEAMS := 4
+
 static var _far: CubemapArray
 static var _painted: Array[ImageTexture] = []
+static var _veils := {}
 
 ## The baked faces as one cube per w, read once; none without the pack's faces.
 static func far() -> CubemapArray:
@@ -47,6 +53,41 @@ static func painted() -> Array[ImageTexture]:
 			img.generate_mipmaps()
 			_painted.append(ImageTexture.create_from_image(img))
 	return _painted
+
+## The painted sky's veils by uniform (veil_near, veil_near_under, ...), read once; none without the pack's.
+static func veils() -> Dictionary:
+	if _veils.is_empty() and FileAccess.file_exists(VEIL % [sky, "near", "over"]):
+		for name in ["near", "far"]:
+			for half in ["over", "under"]:
+				var img := Image.new()
+				img.load_png_from_buffer(FileAccess.get_file_as_bytes(VEIL % [sky, name, half]))
+				_veils["veil_%s%s" % [name, "" if half == "over" else "_under"]] = ImageTexture.create_from_image(img)
+	return _veils
+
+## mat's sky seen from eye, the haze lit by spots (their first BEAMS; meta "lit": the m down each its beam is lit from and
+## to) hiding it.
+static func follow(mat: ShaderMaterial, eye: Vector3, spots: Array) -> void:
+	var at: Array[Vector4] = []
+	var way: Array[Vector4] = []
+	var light: Array[Vector2] = []
+	for k in BEAMS:
+		var s: SpotLight3D = spots[k] if k < spots.size() else null
+		if s == null or not s.is_visible_in_tree():
+			at.append(Vector4.ZERO)
+			way.append(Vector4.ZERO)
+			light.append(Vector2.ZERO)
+			continue
+		var o := s.global_position
+		var u := -s.global_basis.z.normalized()
+		var c := s.light_color
+		var lit: Vector2 = s.get_meta("lit", Vector2(0.0, s.spot_range))
+		at.append(Vector4(o.x, o.y, o.z, lit.x))
+		way.append(Vector4(u.x, u.y, u.z, tan(deg_to_rad(s.spot_angle))))
+		light.append(Vector2(s.light_energy * s.light_volumetric_fog_energy * (0.3 * c.r + 0.59 * c.g + 0.11 * c.b), lit.y))
+	mat.set_shader_parameter("eye", eye)
+	mat.set_shader_parameter("beam_at", at)
+	mat.set_shader_parameter("beam_way", way)
+	mat.set_shader_parameter("beam_light", light)
 
 ## The void as env's sky (the light on the room stays env's own); nothing without the pack's faces.
 static func hang(env: Environment) -> void:

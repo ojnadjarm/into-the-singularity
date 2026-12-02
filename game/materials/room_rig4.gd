@@ -29,6 +29,9 @@ const HALO := 0.5
 ## [mist FogVolume or motes, its Light4, density or gain at its own w].
 var _air: Array = []
 var _seen := NAN
+## The void's sky and the spots lighting the haze under the stage (found on the first frame).
+var _sky: ShaderMaterial
+var _spots: Variant = null
 
 func _init(room: Room4 = null) -> void:
 	if room == null:
@@ -39,6 +42,11 @@ func _init(room: Room4 = null) -> void:
 		add_child(hang(ls[i], i, space))
 
 func _process(_delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if _sky and cam:
+		if _spots == null:
+			_spots = get_parent().find_children("*", "SpotLight3D", true, false).filter(func(s): return s.light_volumetric_fog_energy > 0.0)
+		Void4.follow(_sky, cam.global_position, _spots)
 	if Loft4.w == _seen:
 		return
 	_seen = Loft4.w
@@ -139,6 +147,7 @@ func air(env: Environment, room: Room4) -> void:
 			if space and space.solid(Vector4(end.x, end.y, end.z, l4.w)):
 				break
 		var length := top.distance_to(end)
+		c.set_meta("lit", Vector2(0.0, length))
 		var r := maxf(0.15, length * tan(deg_to_rad(c.spot_angle)) * MIST_SHARE)
 		var up := Vector3.RIGHT if absf(way.x) < 0.9 else Vector3.UP
 		var turn := Basis.looking_at(way, up) * Basis(Vector3.RIGHT, PI / 2.0)
@@ -157,6 +166,7 @@ func air(env: Environment, room: Room4) -> void:
 		add_child(motes)
 		_air.append([motes, l4, 0.2])
 	Void4.hang(env)
+	_sky = env.sky.sky_material if env.sky else null
 	Vista4.hang(self, env, Vector3(room.start.x, room.start.y, room.start.z))
 	_seen = NAN
 
