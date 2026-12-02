@@ -201,7 +201,13 @@ func _init() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	col.custom_minimum_size.x = 300
-	h.add_child(col)
+	# a list taller than a small window scrolls to the row in focus
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroll.follow_focus = true
+	scroll.add_child(col)
+	h.add_child(scroll)
 	col.add_child(_label("ROOMS", 30, OCHRE))
 	var rule := ColorRect.new()
 	rule.color = DIM

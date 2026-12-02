@@ -69,7 +69,7 @@ func _ready() -> void:
 			settings.brightness])
 	_settle()
 	hub.settings = settings
-	hub.panel.changed.connect(_settle)
+	hub.panel.applied.connect(_applied)
 	hub.picked.connect(play)
 	add_child(hub)
 	var first := Hub.find(OS.get_environment("SMOKE_ROOM"))
@@ -85,6 +85,12 @@ func _settle() -> void:
 	settings.save()
 	if room and Look4.rendered != (Look4.look == "render" and room.id in Look4.RENDERED):
 		_relook()
+
+## The panel's values applied: the look too, as F2 does.
+func _applied() -> void:
+	if not _game:
+		Look4.look = "render" if settings.rendered else "oil"
+	_settle()
 
 ## The first launch's brightness card; he waits until it ends.
 func _ask_brightness() -> void:
@@ -229,7 +235,7 @@ func _input(e: InputEvent) -> void:
 		settings.fullscreen = not settings.fullscreen
 		_settle()
 		if hub.panel.visible:
-			hub.panel.open(settings)
+			hub.panel.adopt("fullscreen")
 		get_viewport().set_input_as_handled()
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F2:
@@ -238,7 +244,7 @@ func _input(e: InputEvent) -> void:
 			Look4.look = "render" if settings.rendered else "oil"
 		_settle()
 		if hub.panel.visible:
-			hub.panel.open(settings)
+			hub.panel.adopt("rendered")
 		get_viewport().set_input_as_handled()
 		return
 	var pad := e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.5)

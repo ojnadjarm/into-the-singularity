@@ -8,6 +8,8 @@ const FILE := "user://test_settings.cfg"
 func after_each() -> void:
 	DirAccess.remove_absolute(FILE)
 	Look4.brighten(1.0)
+	Look4.look = "oil"
+	Look4.enter("")
 	get_viewport().scaling_3d_scale = ProjectSettings.get_setting("rendering/scaling_3d/scale")
 
 func test_settings_save_and_load_back() -> void:
@@ -92,12 +94,89 @@ func test_the_hub_opens_the_settings_and_esc_closes_them_not_the_hub() -> void:
 	assert_true(main.hub.panel.visible, "the panel open")
 	var bright: HSlider = main.hub.panel.find_child("brightness", true, false)
 	bright.value = 150
-	assert_eq(main.settings.brightness, 1.5, "the slider sets the brightness")
-	assert_eq(Look4.brightness, 1.5, "and the game shows it")
+	assert_eq(Look4.brightness, 1.5, "the game previews the brightness")
+	main.hub.panel._input(_accept())
+	assert_eq(main.settings.brightness, 1.5, "Apply sets it")
 	var e := _esc()
 	main.hub.panel._input(e)
 	assert_false(main.hub.panel.visible, "Esc closes the panel")
 	assert_true(main.hub.visible, "and leaves the hub open")
+
+## T2253: the panel's changes wait for Apply (Enter or the button), marked as not applied; Back leaves the old values.
+func test_changes_wait_for_apply_and_show_as_not_applied() -> void:
+	var main := _panel_open()
+	var p: SettingsPanel = main.hub.panel
+	_change_all(p)
+	var s: Settings = main.settings
+	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [true, Settings.SIZES[0], 0.75, 1.0, false], "nothing applied yet")
+	assert_eq(get_viewport().scaling_3d_scale, 0.75, "the render scale as before")
+	assert_eq(Look4.brightness, 1.5, "brightness previews as it slides")
+	assert_eq(p.pending(), ["fullscreen", "size", "scale", "brightness", "rendered"])
+	for k in p.pending():
+		assert_true(p.find_child(k + " changed", true, false).visible, k + " marked as not applied")
+
+func test_apply_puts_every_pending_value_on_the_game_and_saves_it() -> void:
+	var main := _panel_open("raft")
+	main.settings.path = FILE
+	var p: SettingsPanel = main.hub.panel
+	_change_all(p)
+	p._input(_accept())
+	var s: Settings = main.settings
+	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [false, Settings.SIZES[1], 0.5, 1.5, true], "applied")
+	assert_eq(get_viewport().scaling_3d_scale, 0.5, "the render scale on the viewport")
+	assert_eq(Look4.brightness, 1.5, "the brightness on the grade")
+	assert_true(Look4.rendered, "the raft drawn in the look picked")
+	var t := Settings.load_from(FILE)
+	assert_eq([t.fullscreen, t.size, t.scale, t.brightness, t.rendered], [false, Settings.SIZES[1], 0.5, 1.5, true], "saved")
+	assert_eq(p.pending(), [], "nothing left to apply")
+	assert_false(p.find_child("scale changed", true, false).visible)
+	assert_true(p.visible, "the panel stays open")
+
+func test_back_leaves_the_old_values_and_reopening_shows_the_applied_ones() -> void:
+	var main := _panel_open()
+	var p: SettingsPanel = main.hub.panel
+	_slider(p, "scale").value = 50
+	p.find_child("apply", true, false).pressed.emit()
+	_change_all(p)
+	p._input(_esc())
+	assert_false(p.visible, "Esc is back")
+	var s: Settings = main.settings
+	assert_eq([s.fullscreen, s.size, s.scale, s.brightness, s.rendered], [true, Settings.SIZES[0], 0.5, 1.0, false], "the applied values kept")
+	assert_eq(get_viewport().scaling_3d_scale, 0.5)
+	assert_eq(Look4.brightness, 1.0, "the preview undone")
+	main.hub.settings_button.pressed.emit()
+	assert_eq([p.find_child("fullscreen", true, false).index, p.find_child("size", true, false).index, _slider(p, "scale").value,
+		_slider(p, "brightness").value, p.find_child("rendered", true, false).index], [1, 0, 50.0, 100.0, 0], "reopened at the applied values")
+	assert_eq(p.pending(), [])
+
+func test_window_size_says_it_applies_in_windowed_mode_while_fullscreen() -> void:
+	var p: SettingsPanel = _panel_open().hub.panel
+	var note: Control = p.find_child("windowed only", true, false)
+	assert_true(note.visible, "fullscreen: said")
+	var grid: GridContainer = p.find_children("*", "GridContainer", true, false)[0]
+	var cells := func() -> int: return grid.get_children().filter(func(c: Control) -> bool: return c.visible).size()
+	var shown: int = cells.call()
+	p.find_child("fullscreen", true, false)._step(1)
+	assert_false(note.visible, "windowed: not")
+	assert_eq(cells.call(), shown, "every cell kept: the rows stay in place")
+
+func test_f11_in_the_panel_keeps_the_other_pending_changes() -> void:
+	var main := _panel_open()
+	var p: SettingsPanel = main.hub.panel
+	_change_all(p)
+	main._input(_key(KEY_F11))
+	assert_false(main.settings.fullscreen, "F11 applies at once")
+	assert_eq(p.pending(), ["size", "scale", "brightness", "rendered"])
+
+func test_the_room_list_scrolls_to_the_settings_in_a_small_window() -> void:
+	var hub := Hub.new()
+	add_child_autofree(hub)
+	var scroll := hub.settings_button.get_parent()
+	while scroll and not scroll is ScrollContainer:
+		scroll = scroll.get_parent()
+	assert_not_null(scroll, "the list in a scroll box: 1600 × 900 cut the settings off")
+	if scroll:
+		assert_true(scroll.follow_focus, "it follows the focus")
 
 func test_the_first_launch_card_sets_the_brightness_and_esc_skips_it() -> void:
 	var s := Settings.new()
@@ -148,3 +227,28 @@ static func _esc() -> InputEventAction:
 	e.action = "ui_cancel"
 	e.pressed = true
 	return e
+
+static func _accept() -> InputEventAction:
+	var e := InputEventAction.new()
+	e.action = "ui_accept"
+	e.pressed = true
+	return e
+
+## The game in room id, its settings panel open.
+func _panel_open(id := "chamber") -> Node:
+	var main := MAIN.instantiate()
+	add_child_autofree(main)
+	main.play(Hub.find(id))
+	main.hub.open(main.room)
+	main.hub.settings_button.pressed.emit()
+	return main
+
+## Every row changed: fullscreen off, the next size, scale 50 %, brightness 150 %, rendered.
+static func _change_all(p: SettingsPanel) -> void:
+	for k in ["fullscreen", "size", "rendered"]:
+		p.find_child(k, true, false)._step(1)
+	_slider(p, "scale").value = 50
+	_slider(p, "brightness").value = 150
+
+static func _slider(p: SettingsPanel, name: String) -> HSlider:
+	return p.find_child(name, true, false)

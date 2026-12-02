@@ -1,21 +1,29 @@
 class_name SettingsPanel
 extends PanelContainer
 ## The display settings as a key card: fullscreen, window size, render scale, brightness, the look (T2248: painted or rendered); the mouse, or the arrows (up
-## and down a row, left and right its value) and Esc back.
+## and down a row, left and right its value); a change waits, marked, until Apply (Enter) takes them all, Esc back drops it (T2253).
 
-signal changed
+signal applied
 signal closed
 
 ## A grey the grade leaves barely over black: the reference mark's.
 const MARK := Color(0.085, 0.085, 0.085)
 
 var settings: Settings
+## The values shown, Apply puts them on settings.
+var draft := Settings.new()
 var _fullscreen := Choice.new(["off", "on"])
 var _size := Choice.new(Settings.SIZES.map(func(s: Vector2i) -> String: return "%d × %d" % [s.x, s.y]))
 var _scale := SettingsPanel.slider("scale", Settings.SCALE * 100.0)
 var _bright := SettingsPanel.slider("brightness", Settings.BRIGHTNESS * 100.0)
 var _look := Choice.new(["painted", "rendered"])
 var _mark := Mark.new()
+## Each row's control and its "not applied" mark, by key.
+var _rows := {}
+var _marks := {}
+var _windowed := Hub._label("applies in windowed mode", 16, Hub.DIM)
+var _seeding := false
+var _back := Hub._button("back", 18)
 
 func _init() -> void:
 	visible = false
@@ -29,10 +37,27 @@ func _init() -> void:
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 12)
 	v.add_child(grid)
-	for row in [["fullscreen", _fullscreen], ["window size", _size], ["render scale", _scale], ["brightness", _bright], ["the raft's look", _look]]:
-		grid.add_child(Hub._label(row[0], 20, Hub.STONE))
-		grid.add_child(row[1])
-		grid.add_child(SettingsPanel.reading(row[1]) if row[1] is HSlider else Control.new())
+	_windowed.name = "windowed only"
+	var notes := {"size": _windowed, "rendered": Hub._label("shows in the raft", 16, Hub.DIM)}
+	for row in [["fullscreen", "fullscreen", _fullscreen], ["window size", "size", _size], ["render scale", "scale", _scale],
+			["brightness", "brightness", _bright], ["the raft's look", "rendered", _look]]:
+		var name := HBoxContainer.new()
+		name.add_theme_constant_override("separation", 8)
+		name.add_child(Hub._label(row[0], 20, Hub.STONE))
+		var mark := Hub._label("•", 20, Hub.OCHRE)
+		mark.name = row[1] + " changed"
+		mark.tooltip_text = "changed, not applied"
+		mark.mouse_filter = Control.MOUSE_FILTER_PASS
+		name.add_child(mark)
+		grid.add_child(name)
+		row[2].name = row[1]
+		grid.add_child(row[2])
+		# the note in a box of its own: a hidden grid cell would shift the cells after it
+		var note := HBoxContainer.new()
+		note.add_child(SettingsPanel.reading(row[2]) if row[2] is HSlider else notes.get(row[1], Control.new()))
+		grid.add_child(note)
+		_rows[row[1]] = row[2]
+		_marks[row[1]] = mark
 	grid.add_child(Control.new())
 	var m := HBoxContainer.new()
 	m.add_theme_constant_override("separation", 12)
@@ -45,6 +70,8 @@ func _init() -> void:
 	_scale.value_changed.connect(func(x: float) -> void: _put("scale", x / 100.0))
 	_bright.value_changed.connect(func(x: float) -> void:
 		_put("brightness", x / 100.0)
+		if not _seeding:
+			Look4.brighten(draft.brightness)
 		_mark.queue_redraw())
 	var keys := HBoxContainer.new()
 	keys.add_theme_constant_override("separation", 6)
@@ -52,40 +79,82 @@ func _init() -> void:
 		for t in k[0].split(" "):
 			keys.add_child(Hub._cap(t))
 		keys.add_child(Hub._label(k[1] + "   ", 16, Hub.DIM))
+	keys.add_child(Hub._cap("Enter"))
+	var apply := Hub._button("apply", 18)
+	apply.name = "apply"
+	apply.pressed.connect(apply_all)
+	keys.add_child(apply)
 	keys.add_child(Hub._cap("Esc"))
-	var back := Hub._button("back", 18)
-	back.pressed.connect(close)
-	keys.add_child(back)
+	_back.pressed.connect(close)
+	keys.add_child(_back)
 	v.add_child(keys)
 
-## Shown with s's values, the focus on its first row.
+## Shown with s's values, nothing pending, the focus on its first row.
 func open(s: Settings) -> void:
-	# no settings while the rows take s's values: their readings follow, nothing is written back
-	settings = null
-	_fullscreen.index = int(s.fullscreen)
-	_size.index = maxi(0, Settings.SIZES.find(s.size))
-	_scale.value = s.scale * 100.0
-	_bright.value = s.brightness * 100.0
-	_look.index = int(s.rendered)
-	_mark.queue_redraw()
 	settings = s
+	for k in Settings.KEYS:
+		draft.set(k, s.get(k))
+	_show()
 	visible = true
 	_fullscreen.grab_focus()
 
+## The key's applied value taken into the draft as well (F11, F2 while open), the other pending changes kept.
+func adopt(key: String) -> void:
+	draft.set(key, settings.get(key))
+	_show()
+
+## The keys changed and not applied.
+func pending() -> Array:
+	return _rows.keys().filter(func(k: String) -> bool: return draft.get(k) != settings.get(k))
+
+## Every pending value on settings, then applied.
+func apply_all() -> void:
+	for k in _rows:
+		settings.set(k, draft.get(k))
+	applied.emit()
+	_marked()
+
+## Closed; a change not applied is dropped and the brightness preview undone.
 func close() -> void:
 	if visible:
 		visible = false
+		Look4.brighten(settings.brightness)
 		closed.emit()
 
+## The rows at the draft's values, their readings following, nothing written back.
+func _show() -> void:
+	_seeding = true
+	_fullscreen.index = int(draft.fullscreen)
+	_size.index = maxi(0, Settings.SIZES.find(draft.size))
+	_scale.value = draft.scale * 100.0
+	_bright.value = draft.brightness * 100.0
+	_look.index = int(draft.rendered)
+	_seeding = false
+	_mark.queue_redraw()
+	_marked()
+
 func _put(key: String, v: Variant) -> void:
-	if settings:
-		settings.set(key, v)
-		changed.emit()
+	if not _seeding:
+		draft.set(key, v)
+		_marked()
+
+## The pending rows marked; the size's note while fullscreen.
+func _marked() -> void:
+	var p := pending()
+	for k in _marks:
+		_marks[k].visible = k in p
+	_windowed.visible = draft.fullscreen
 
 func _input(e: InputEvent) -> void:
-	if visible and e.is_action_pressed("ui_cancel"):
+	if not visible:
+		return
+	if e.is_action_pressed("ui_cancel"):
 		close()
-		get_viewport().set_input_as_handled()
+	elif e.is_action_pressed("ui_accept") and not (e is InputEventKey and e.alt_pressed) and not _back.has_focus():
+		apply_all()
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 ## A slider named name from range.x to range.y by 5, in the key card's colours.
 static func slider(name: String, range: Vector2) -> HSlider:
@@ -124,7 +193,7 @@ static func _dot(c: Color) -> ImageTexture:
 			img.set_pixel(x, y, Color(c, clampf(10.0 - Vector2(x - 10.5, y - 10.5).length(), 0.0, 1.0)))
 	return ImageTexture.create_from_image(img)
 
-## A value of a list shown as "‹ value ›": a click or Enter steps on, left and right step either way.
+## A value of a list shown as "‹ value ›": a click steps on, left and right step either way.
 class Choice extends Button:
 	signal changed(index: int)
 
