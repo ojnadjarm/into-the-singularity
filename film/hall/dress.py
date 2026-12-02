@@ -7,7 +7,8 @@ course where the face stands on a floor), level faces in flagstones; an opening 
 lintel over two jambs) gets an arch of voussoirs over the lintel, pointed when it fits; a ceiling over 2.4 m clear
 gets vault ribs, no lower than 2.2 m over the floor. Stones stand proud of the face at most 0.03 (and a 0.008 bevel),
 the box itself stays as the core behind them; tone 25 % darker within 0.15 m of an inside corner. Other materials
-are drawn as their boxes. rooms/<id>.py may change the rule (RULE) and add to it (dress(room, kit)).
+are drawn as their boxes. rooms/<id>.py may change the rule (RULE) and add to it (dress(room, kit)); lofts it
+leaves in room.moving are written as they are.
 python dress.py [id ...]: those rooms (default all)."""
 import glob
 import importlib.util
@@ -470,7 +471,7 @@ def dress(data, extra=None):
     if extra is not None and hasattr(extra, "dress"):
         room.kind = "stone"
         extra.dress(room, kit)
-    return lofts(room)
+    return lofts(room) + list(getattr(room, "moving", []))
 
 
 def extra_of(rid):

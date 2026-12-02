@@ -1,0 +1,14 @@
+{
+ "room": "bowl",
+ "place": [
+  1.5,
+  0,
+  0,
+  3.0
+ ],
+ "yaw": 0.0,
+ "pitch": 0.0,
+ "lamp": "lit",
+ "state": [],
+ "target": "~/drop/T2188/concept/20261202-044503-1.png"
+}

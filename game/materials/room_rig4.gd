@@ -120,7 +120,7 @@ static func bounce_of(key: Room4.Lit, space: Space4, skip := 0.0) -> Room4.Lit:
 		Color(key.color.r * hue.r, key.color.g * hue.g, key.color.b * hue.b))
 
 ## The hall's haze in env; in each cold key's beam a mist down to its bounce (or the first solid) and MOTES motes, both as
-## thick as its light at the slice's w.
+## thick as its light at the slice's w; the void where the room opens onto nothing.
 func air(env: Environment, room: Room4) -> void:
 	var a: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://pack/rig.json")).air
 	env.volumetric_fog_enabled = true
@@ -164,6 +164,7 @@ func air(env: Environment, room: Room4) -> void:
 		var motes := _motes(top, end, r, c.light_color)
 		add_child(motes)
 		_air.append([motes, l4, 0.2])
+	Void4.hang(env)
 	_seen = NAN
 
 ## MOTES motes in the cone from top to end (r across there).

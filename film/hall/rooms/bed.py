@@ -8,7 +8,9 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import geo as G  # noqa: E402
 import hand as H  # noqa: E402
+import pack  # noqa: E402
 import passage as P  # noqa: E402
 
 LO, HI, CEIL = (119.0, -3.0), (131.0, 3.0), 6.6
@@ -139,3 +141,12 @@ def dress(room, kit):
     rim(room, kit, rng)
     H.slabs(room, kit, rng, H.Ceil(CEIL), x0, y0, x1, y1, row=1.2, flag=1.5, tone=BLACK, top=(0.01, 0.02))
     gallery(room, kit, rng)
+    # the lid over the court (its box, its slabs) is there and not drawn: the void (game Void4) shows over the walls
+    lid = [pc for pc in room.pieces if pc["V"][:, 2].min() > CEIL - 0.05]
+    room.pieces = [pc for pc in room.pieces if pc["V"][:, 2].min() <= CEIL - 0.05]
+    V = np.vstack([pc["V"][pc["F"]].reshape(-1, 3) for pc in lid])
+    F = np.arange(len(V)).reshape(-1, 3)
+    lo = pack.Loft("bed_lid", "stone", False, np.array([0.0]), np.array([-60.0, 60.0]), 0.0, V[None], F, G.planar_uv(V, F, True),
+                   np.ones(len(V)), np.zeros(len(V)))
+    lo.tris = F
+    room.moving = [lo]
