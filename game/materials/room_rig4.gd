@@ -67,6 +67,10 @@ static func hang(l: Room4.Lit, i: int) -> Light3D:
 		o.omni_attenuation = 2.0
 		o.shadow_enabled = l.kind == "flame"
 		o.light_volumetric_fog_energy = 0.0 if l.kind == "bounce" else 0.25 * Rig4.HAZE
+		if l.kind == "bounce":
+			# light off stone: no glint, no hot spot under it
+			o.light_specular = 0.0
+			o.omni_attenuation = 0.5
 		out = o
 	out.add_child(Light4.new(l.w, Light4.energy_of(l.watts), l.reach))
 	if l.kind in ["flame", "lamp"]:
