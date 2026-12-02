@@ -61,3 +61,15 @@ func test_his_lamp_takes_the_rigs_last_turn() -> void:
 	assert_eq(Rig4.TURNS, Rig4.SHADOWED.size() + 1)
 	l.free()
 	assert_eq(autofree(Look4.lamp()).omni_shadow_mode, OmniLight3D.SHADOW_CUBE, "his cage's bars on the wall")
+
+func test_a_thin_light_leaves_the_far_shadows_twins_out_so_they_never_draw_its_shadow_again() -> void:
+	var thin := OmniLight3D.new()
+	thin.shadow_enabled = true
+	thin.add_child(Light4.new(0.0, 1.0, Shade4.THICK / 2.0))
+	add_child_autofree(thin)
+	assert_eq(thin.light_cull_mask & Shade4.LAYER, 0, "a thin light")
+	var thick := OmniLight3D.new()
+	thick.shadow_enabled = true
+	thick.add_child(Light4.new(0.0, 1.0, Shade4.THICK))
+	add_child_autofree(thick)
+	assert_ne(thick.light_cull_mask & Shade4.LAYER, 0, "a thick light sees them")

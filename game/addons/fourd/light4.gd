@@ -39,8 +39,10 @@ func _ready() -> void:
 	if Shade4.thick(self):
 		Shade4.need(self)
 	elif light:
-		# the far shadows' twins are for thick lights only
+		# the far shadows' twins are for thick lights only; out of its cull mask a twin shown, hidden or moved does not
+		# draw its shadow again
 		light.shadow_caster_mask &= ~Shade4.LAYER
+		light.light_cull_mask &= ~Shade4.LAYER
 
 func _process(_delta: float) -> void:
 	if Loft4.w == _seen and stir == _stir:

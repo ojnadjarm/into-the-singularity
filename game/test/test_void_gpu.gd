@@ -16,6 +16,8 @@ const OVER := 0.03
 const STEADY := 0.1
 ## The kept void looking down on the raft: 0.33-0.52 ms measured (T2200).
 const COST_MS := 0.6
+## Rounds of on and off turns timed, the least cost kept.
+const ROUNDS := 4
 
 var view: SubViewport
 var env: Environment
@@ -179,21 +181,25 @@ func test_the_void_costs_little() -> void:
 	# between two baked w: both layers read
 	Loft4.slice_at(1.0)
 	RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
-	var ms := [PackedFloat32Array(), PackedFloat32Array()]
 	for i in 30:
 		await RenderingServer.frame_post_draw
-	# on and off by turns of 30 frames, the first ten let go (the sky settles)
-	for turn in 24:
-		var on := turn % 2 == 0
-		_void(on)
-		for i in 30:
-			await RenderingServer.frame_post_draw
-			if i >= 10:
-				ms[0 if on else 1].append(RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid()))
+	# the least of ROUNDS rounds' costs: a busy GPU (clock, heat, another client) only adds to a round's
+	var least := INF
+	for r in ROUNDS:
+		var ms := [PackedFloat32Array(), PackedFloat32Array()]
+		# on and off by turns of 30 frames, the first ten let go (the sky settles)
+		for turn in 6:
+			var on := turn % 2 == 0
+			_void(on)
+			for i in 30:
+				await RenderingServer.frame_post_draw
+				if i >= 10:
+					ms[0 if on else 1].append(RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid()))
+		ms[0].sort()
+		ms[1].sort()
+		var with: float = ms[0][ms[0].size() / 2]
+		var without: float = ms[1][ms[1].size() / 2]
+		gut.p("the raft looking down, round %d GPU p50: void %.2f ms, none %.2f ms, cost %.2f ms" % [r, with, without, with - without])
+		least = minf(least, with - without)
 	_void(true)
-	ms[0].sort()
-	ms[1].sort()
-	var with: float = ms[0][ms[0].size() / 2]
-	var without: float = ms[1][ms[1].size() / 2]
-	gut.p("the raft looking down, GPU p50: void %.2f ms, none %.2f ms, cost %.2f ms" % [with, without, with - without])
-	assert_lt(with - without, COST_MS, "the void's cost")
+	assert_lt(least, COST_MS, "the void's cost")
