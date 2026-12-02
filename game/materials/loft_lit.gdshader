@@ -1,5 +1,6 @@
 shader_type spatial;
-// The loft cut, lit: the film's material colour by tone, painted in strokes (paint.gdshaderinc), flat faces.
+// The loft cut, lit: the film's material colour by tone, painted in strokes (paint.gdshaderinc) and drawn on
+// (marks.gdshaderinc), flat faces.
 render_mode cull_disabled;
 
 #include "res://addons/fourd/loft_cut.gdshaderinc"
@@ -30,12 +31,20 @@ varying vec4 pair;
 varying float share;
 // The baked lamps' vector in view space and their mean energy.
 varying vec4 lamps;
+// The joints: the triangle's first corner (its planes' texels in marks.gdshaderinc); a rod's own width's share of its
+// drawn one.
+varying flat int tri;
+varying float thin;
 
 #include "res://materials/paint.gdshaderinc"
+#include "res://materials/marks.gdshaderinc"
 
 void vertex() {
+	tri = VERTEX_ID;
 	float g = 0.0;
 	VERTEX = twist_kind == 0 ? loft_cut(VERTEX, CUSTOM0.xy) : loft_bent(VERTEX, CUSTOM0.xy, g);
+	thin = 1.0;
+	if (marked == 2 && CUSTOM3.w > 0.0 && marks > 0.0) VERTEX = rod_wide(VERTEX, CUSTOM3.xyz, MODELVIEW_MATRIX, PROJECTION_MATRIX, VIEWPORT_SIZE, thin);
 	place = VERTEX;
 	gone = g;
 	part = CUSTOM1.x;
@@ -55,6 +64,8 @@ vec3 gloss(vec3 n, vec3 v, vec3 l, float r, vec3 albedo_, float metal_) {
 
 void fragment() {
 	if (loft_gone(place, gone)) discard;
+	// first, so only its one factor lives through the paint
+	float drawn_on = marked == 1 ? joints(tri, place, metres_a_pixel(VERTEX.z, PROJECTION_MATRIX, VIEWPORT_SIZE)) : 1.0;
 	vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	n = dot(n, VERTEX) > 0.0 ? -n : n;
 	vec3 c = albedo;
@@ -84,6 +95,7 @@ void fragment() {
 			n = normalize(n + FACET * (lean.x * tu + lean.y * tv));
 		}
 	}
+	c *= drawn_on;
 	NORMAL = n;
 	ALBEDO = c * UV2.y;
 	ROUGHNESS = clamp(rough + GLOSS * lean.z, 0.05, 1.0);
@@ -104,6 +116,8 @@ void fragment() {
 void light() {
 	float e = max(dot(NORMAL, LIGHT), 0.0) * ATTENUATION;
 	if (share >= 0.0) e = decided(e, share > 0.5 ? pair.xy : pair.zw);
+	// a rod widened past its own width takes only its own share of the light
+	e *= sqrt(thin);
 	DIFFUSE_LIGHT += e * LIGHT_COLOR / PI;
 	SPECULAR_LIGHT += e * LIGHT_COLOR * gloss(NORMAL, VIEW, LIGHT, ROUGHNESS, ALBEDO, METALLIC);
 }

@@ -10,7 +10,7 @@ const WET := [Color(0.016, 0.018, 0.024), Vector3(1.7, 1.7, 0.13), 0.44, 0.6, 0.
 const PALE := [Color(0.36, 0.35, 0.3), Vector3(2.6, 2.6, 0.22), 0.6, 0.72, 0.28]
 const MATERIALS := {
 	"stone": {"color": Color(0.103, 0.112, 0.131), "layers": [WET, PALE]},
-	"step": {"color": Color(0.154, 0.158, 0.169), "layers": [WET, PALE]},
+	"step": {"color": Color(0.154, 0.158, 0.169), "layers": [WET, PALE], "lip": 1.2},
 	"root": {"color": Color(0.042, 0.03, 0.021), "layers": [[Color(0.13, 0.095, 0.06), Vector3(2.5, 2.5, 0.7), 0.5, 0.7, 0.35],
 		[Color(0.012, 0.009, 0.008), Vector3(1.3, 1.3, 1.3), 0.55, 0.72, 0.4]]},
 	"dark": {"color": Color(0.004, 0.005, 0.007), "rough": 1.0, "paint": 0.0},
@@ -47,6 +47,7 @@ static func dress(body: Loft4, material: String) -> void:
 	mat.set_shader_parameter("metal", m.get("metal", 0.0))
 	mat.set_shader_parameter("emission", m.get("emission", 0.0))
 	mat.set_shader_parameter("paint", m.get("paint", 1.0) * paint)
+	mat.set_shader_parameter("lip", m.get("lip", 0.45))
 	var layers: Array = m.get("layers", [])
 	for i in layers.size():
 		var l: Array = layers[i]

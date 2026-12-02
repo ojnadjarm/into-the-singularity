@@ -13,6 +13,17 @@ const TINT := {"stone": Color(0.58, 0.6, 0.64), "step": Color(0.7, 0.64, 0.52), 
 	"root": Color(0.55, 0.38, 0.22), "cloak": Color(0.42, 0.36, 0.5), "wood": Color(0.55, 0.38, 0.2),
 	"dark": Color(0.1, 0.1, 0.12), "sky": Color(0.9, 0.8, 0.6)}
 
+## Marks a material's lofts carry (loft_lit's marks.gdshaderinc): joints along its faces' edges, or its thin parts as rods.
+const JOINTS := 1
+const RODS := 2
+const MARKED := {"stone": JOINTS, "step": JOINTS, "iron": RODS}
+## Two faces meet at a drawn edge past this cosine (40 degrees: a bevel's 35 is no edge, a block's corner is).
+const CREASE := 0.766
+## m from its axis under which a part is a rod.
+const ROD := 0.04
+## Lofts built from now on carry their marks (false: the bench's cost line).
+static var marks := true
+
 ## The w every loft is cut at.
 static var w := 0.0
 ## Its loft's span along w.
@@ -173,6 +184,16 @@ func build(lo: Pack4.Loft) -> void:
 	if baked:
 		arrays[Mesh.ARRAY_CUSTOM2] = light
 		format |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT
+	var drawn: int = MARKED.get(lo.material, 0) if marks else 0
+	# joints on a still loft only: their planes lie in key 0
+	drawn = 0 if drawn == JOINTS and not still else drawn
+	var planes: ImageTexture
+	if drawn == JOINTS:
+		planes = _edges(arrays, lo.tris)
+	elif drawn == RODS:
+		drawn = RODS if _rods(arrays) else 0
+	if drawn == RODS:
+		format |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, format)
 	var mat := ShaderMaterial.new()
@@ -209,5 +230,153 @@ func build(lo: Pack4.Loft) -> void:
 	mat.set_shader_parameter("tint", TINT.get(lo.material, Color(0.6, 0.6, 0.6)))
 	mat.set_shader_parameter("baked", baked)
 	mat.set_shader_parameter("lamp", Vector3(lo.lamp.r, lo.lamp.g, lo.lamp.b))
+	mat.set_shader_parameter("marked", drawn)
+	if planes:
+		mat.set_shader_parameter("joint_planes", planes)
 	am.surface_set_material(0, mat)
 	mesh = am
+
+## Two of each triangle's barycentrics as planes over its corners' places, those of two edges drawn (a crease past
+## CREASE, or no triangle beyond; a plane of 1 for none), never a diagonal inside a face: texels 2i, 2i + 1 of the
+## texture returned, i its first (provoking) corner; a triangle whose corners are all some other's first gets its own
+## copy of one. The vertex stream keeps its size: every pass reads it.
+static func _edges(arrays: Array, tris: PackedInt32Array) -> ImageTexture:
+	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var nt := tris.size() / 3
+	var normal := PackedVector3Array()
+	normal.resize(nt)
+	for t in nt:
+		var a := pos[tris[3 * t]]
+		normal[t] = (pos[tris[3 * t + 1]] - a).cross(pos[tris[3 * t + 2]] - a).normalized()
+	# per corner: 1 where the edge opposite it is drawn
+	var draw := PackedByteArray()
+	draw.resize(3 * nt)
+	draw.fill(1)
+	var seen := {}
+	var n := pos.size()
+	for c in 3 * nt:
+		var t := c / 3
+		var i := tris[3 * t + (c + 1) % 3]
+		var j := tris[3 * t + (c + 2) % 3]
+		var k := mini(i, j) * n + maxi(i, j)
+		var o: int = seen.get(k, -1)
+		if o < 0:
+			seen[k] = c
+		elif o < 3 * nt:
+			var flat := normal[t].dot(normal[o / 3]) > CREASE
+			draw[c] = 0 if flat else 1
+			draw[o] = 0 if flat else 1
+			seen[k] = 3 * nt
+	var ab: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+	var part: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
+	var light: Variant = arrays[Mesh.ARRAY_CUSTOM2]
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var uv2: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var out := tris.duplicate()
+	var first := PackedByteArray()
+	first.resize(n)
+	var planes := PackedFloat32Array()
+	for t in nt:
+		var k := 0
+		while k < 3 and first[out[3 * t + k]]:
+			k += 1
+		var corner: Array[int] = [out[3 * t + k % 3], out[3 * t + (k + 1) % 3], out[3 * t + (k + 2) % 3]]
+		var bits := draw[3 * t + k % 3] | draw[3 * t + (k + 1) % 3] << 1 | draw[3 * t + (k + 2) % 3] << 2
+		if k == 3:
+			var v: int = corner[0]
+			corner[0] = pos.size()
+			pos.append(pos[v])
+			uv.append(uv[v])
+			uv2.append(uv2[v])
+			ab.append_array([ab[2 * v], ab[2 * v + 1]])
+			part.append(part[v])
+			if light != null:
+				light.append_array([light[4 * v], light[4 * v + 1], light[4 * v + 2], light[4 * v + 3]])
+			first.append(0)
+		first[corner[0]] = 1
+		for e in 3:
+			out[3 * t + e] = corner[e]
+		var p3 := [pos[corner[0]], pos[corner[1]], pos[corner[2]]]
+		var nn: Vector3 = (p3[1] - p3[0]).cross(p3[2] - p3[0])
+		var q := nn.length_squared()
+		var two := [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+		var at := 0
+		for x in 3:
+			if at < 2 and bits & (1 << x) and q > 0.0:
+				# b_x: 0 on the edge opposite corner x, 1 at x
+				var y: Vector3 = p3[(x + 1) % 3]
+				var g: Vector3 = nn.cross(p3[(x + 2) % 3] - y) / q
+				two[4 * at] = g.x
+				two[4 * at + 1] = g.y
+				two[4 * at + 2] = g.z
+				two[4 * at + 3] = -g.dot(y)
+				at += 1
+		planes.append(corner[0])
+		planes.append_array(two)
+	var texels := PackedFloat32Array()
+	texels.resize(ceili(2.0 * pos.size() / ROW) * ROW * 4)
+	for t in nt:
+		var v := int(planes[9 * t])
+		for e in 8:
+			texels[8 * v + e] = planes[9 * t + 1 + e]
+	arrays[Mesh.ARRAY_VERTEX] = pos
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	arrays[Mesh.ARRAY_CUSTOM0] = ab
+	arrays[Mesh.ARRAY_CUSTOM1] = part
+	arrays[Mesh.ARRAY_CUSTOM2] = light
+	arrays[Mesh.ARRAY_INDEX] = out
+	return ImageTexture.create_from_image(Image.create_from_data(ROW, texels.size() / 4 / ROW, false, Image.FORMAT_RGBAF, texels.to_byte_array()))
+
+## A thin part (a rod, a chain, a cage's bar: under ROD m from its own axis) holds in CUSTOM3 each vertex's offset
+## from its axis and 1, so the cut can draw it no thinner than a pixel and a half; false when the loft has none.
+static func _rods(arrays: Array) -> bool:
+	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var part: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
+	var of := {}
+	for v in pos.size():
+		if not of.has(part[v]):
+			of[part[v]] = []
+		of[part[v]].append(v)
+	var off := PackedFloat32Array()
+	off.resize(4 * pos.size())
+	var any := false
+	for vs: Array in of.values():
+		var c := Vector3.ZERO
+		for v in vs:
+			c += pos[v]
+		c /= vs.size()
+		# the axis: from the vertex farthest from the centre to the one farthest from it
+		var a := c
+		for v in vs:
+			a = pos[v] if pos[v].distance_squared_to(c) > a.distance_squared_to(c) else a
+		var b := a
+		for v in vs:
+			b = pos[v] if pos[v].distance_squared_to(a) > b.distance_squared_to(a) else b
+		# then from the mean of its half about a to the mean of the half about b
+		var ends := [Vector3.ZERO, Vector3.ZERO]
+		var count := [0, 0]
+		for v in vs:
+			var e := int((pos[v] - c).dot(b - a) > 0.0)
+			ends[e] += pos[v]
+			count[e] += 1
+		var d := (b - a).normalized()
+		if count[0] and count[1]:
+			d = (ends[1] / count[1] - ends[0] / count[0]).normalized()
+		var r := PackedVector3Array()
+		var thin := true
+		for v in vs:
+			var p := pos[v] - c
+			r.append(p - d * p.dot(d))
+			thin = thin and r[-1].length() < ROD
+		if not thin:
+			continue
+		any = true
+		for i in vs.size():
+			off[4 * vs[i]] = r[i].x
+			off[4 * vs[i] + 1] = r[i].y
+			off[4 * vs[i] + 2] = r[i].z
+			off[4 * vs[i] + 3] = 1.0
+	if any:
+		arrays[Mesh.ARRAY_CUSTOM3] = off
+	return any

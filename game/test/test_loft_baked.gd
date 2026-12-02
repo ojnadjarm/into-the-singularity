@@ -15,8 +15,12 @@ func test_a_baked_loft_carries_its_light_and_the_lamps_pass_it_by() -> void:
 	add_child_autofree(body)
 	add_child_autofree(plain)
 	var custom: PackedFloat32Array = body.mesh.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM2]
-	assert_eq(custom.size(), 32)
-	assert_eq(Vector4(custom[4], custom[5], custom[6], custom[7]), Vector4(0.5, 0.0, 0.0, 2.0))
+	# the box's 8 corners and the copies the joints give their triangles (Loft4._edges), each with its light
+	var corners := PackedVector3Array(body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+	assert_gte(corners.size(), 8)
+	assert_eq(custom.size(), 4 * corners.size())
+	for v in corners.size():
+		assert_eq(Vector4(custom[4 * v], custom[4 * v + 1], custom[4 * v + 2], custom[4 * v + 3]), Vector4(0.5, 0.0, 0.0, 2.0))
 	var mat: ShaderMaterial = body.mesh.surface_get_material(0)
 	assert_true(mat.get_shader_parameter("baked"))
 	assert_eq(mat.get_shader_parameter("lamp"), Vector3(1.0, 0.56, 0.2))

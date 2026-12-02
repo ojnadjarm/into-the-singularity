@@ -4,7 +4,8 @@ extends Node3D
 ## BENCH_NO_PAINT: without the strokes (with them, a BENCH paint_ms line: their cost at rest, on and off by turns in one run;
 ## BENCH_AB=points: the rig's lamp omnis on and off by turns instead, a BENCH points_ms line; BENCH_AB=bake: the lamps'
 ## light baked into the still stone, or the omnis on it, by turns; BENCH_AB=pack: BENCH_PACK and BENCH_PACK_B by turns;
-## BENCH_AB=roots: the roots drawn by distance, those ending under BENCH_ROOTS_UNDER m, shown or not; BENCH_AB_SECONDS:
+## BENCH_AB=roots: the roots drawn by distance, those ending under BENCH_ROOTS_UNDER m, shown or not; BENCH_AB=marks: the
+## hall built with its marks (Loft4.marks) and without, by turns; BENCH_NO_MARKS: built without them; BENCH_AB_SECONDS:
 ## the turns' length); BENCH_UNBAKE: the omnis light the still stone, the bake off (the picture before T2180); BENCH_PACK: another pack than res://pack/hall.glb; BENCH_MOVE walk, turn, slide or tour: the camera moves so over BENCH_SECONDS, then quit (for --write-movie);
 ## BENCH_TWINS n: n stone blocks hung in the shaft beside the rest w, cast into it as far shadows (Shade4); BENCH_TWINS_OFF:
 ## their twins cast nothing, for the twins' cost), from BENCH_VIEW (default the approved camera): frame ms at rest and sliding (BENCH lines), or STILL_DIR: one picture a w
@@ -46,11 +47,16 @@ func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
 	if OS.has_environment("BENCH_NO_PAINT"):
 		Look4.paint = 0.0
+	Loft4.marks = not OS.has_environment("BENCH_NO_MARKS")
 	var stage := Node3D.new()
 	stage.basis = Pack4.TO_GODOT
 	var tris := _lofts(OS.get_environment("BENCH_PACK") if OS.has_environment("BENCH_PACK") else "res://pack/hall.glb", stage)
 	if ab_what == "pack":
 		_lofts(OS.get_environment("BENCH_PACK_B"), stage)
+	elif ab_what == "marks":
+		Loft4.marks = false
+		_lofts(OS.get_environment("BENCH_PACK") if OS.has_environment("BENCH_PACK") else "res://pack/hall.glb", stage)
+		Loft4.marks = true
 	for i in int(OS.get_environment("BENCH_TWINS")) if OS.has_environment("BENCH_TWINS") else 0:
 		# on the shaft's axis from the breach toward where it lands, a block a step, beside the rest w
 		var at := Vector3(2.0, 5.0, 21.0).lerp(Vector3(-1.65, -2.6, 3.5), 0.45 + 0.06 * i) + Vector3(0.7 * (i % 2) - 0.35, 0, 0)
@@ -95,7 +101,7 @@ func _ready() -> void:
 		for c in stage.get_child(0).get_children():
 			if c is Loft4 and c.baked:
 				_bake(c, false)
-	if ab_what == "pack":
+	if ab_what in ["pack", "marks"]:
 		stage.get_child(1).visible = false
 	print("BENCH hall %d triangles a cut, built in %d ms, %s, %s" % [tris, Time.get_ticks_msec() - t0, get_viewport().size, RenderingServer.get_video_adapter_name()])
 	if still_dir:
@@ -155,7 +161,7 @@ func _process(delta: float) -> void:
 			for c in get_child(0).get_child(0).get_children() if ab_what == "roots" else []:
 				if c is Loft4 and c.visibility_range_end > 0.0 and c.visibility_range_end < float(OS.get_environment("BENCH_ROOTS_UNDER") if OS.has_environment("BENCH_ROOTS_UNDER") else "1e9"):
 					c.visible = not on
-			if ab_what == "pack":
+			if ab_what in ["pack", "marks"]:
 				get_child(0).get_child(0).visible = not on
 				get_child(0).get_child(1).visible = on
 		if t < WARM + seconds + AB_SECONDS:
