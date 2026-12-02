@@ -38,19 +38,38 @@ uniform vec3 hub = vec3(0.0);
 uniform vec2 veil_r = vec2(200.0, 450.0);
 uniform vec2 veil_drift = vec2(25.0, 10.0);
 uniform vec3 drift = vec3(0.8, 0.0, 0.6);
-// Its nearer stars (tools/sky_paint.py): a shell a channel, r the farthest, each a sphere about hub of star_r m sliding
-// star_drift m a w of the slice along a way of its own: the near shift against the far as he moves and slides.
+// Its stars (T2245): crisp points, the brightest with a soft glow, each twinkling of its own, laid where
+// tools/sky_paint.py's density says they crowd (r: 0..2 as 0..1); two layers at the sky's own distance and one on a
+// sphere about hub of star_r m sliding star_drift m a w of the slice along STAR_WAY: a drift as he slides through w.
 uniform sampler2D stars : hint_default_black, filter_linear_mipmap, repeat_disable;
 uniform sampler2D stars_under : hint_default_black, filter_linear_mipmap, repeat_disable;
-uniform vec3 star_r = vec3(260.0, 105.0, 44.0);
-uniform vec3 star_drift = vec3(16.0, 11.0, 7.0);
-const vec3 STAR_WAY[3] = {vec3(-0.6, 0.64, 0.48), vec3(0.3, -0.5, 0.81), vec3(0.7, 0.6, -0.39)};
-const vec3 STAR_TINT[3] = {vec3(0.7, 0.82, 1.0), vec3(0.86, 0.92, 1.0), vec3(1.0, 0.9, 0.76)};
+uniform float star_r = 260.0;
+uniform float star_drift = 16.0;
+const vec3 STAR_WAY = vec3(-0.6, 0.64, 0.48);
+// A layer: cells along a cube face's edge, stars a cell where they crowd most, the light of its faintest and brightest;
+// and its cube's turn (so no two layers share a seam).
+const vec4 STAR_LAYER[3] = {vec4(256.0, 0.5, 0.1, 0.55), vec4(64.0, 0.32, 0.45, 2.6), vec4(144.0, 0.4, 0.12, 0.7)};
+const mat3 STAR_TURN[3] = {mat3(vec3(-0.1562, -0.7486, -0.6444), vec3(-0.2739, -0.5940, 0.7564), vec3(-0.9490, 0.2947, -0.1123)),
+	mat3(vec3(-0.2222, 0.8543, -0.4700), vec3(-0.5536, 0.2862, 0.7821), vec3(0.8026, 0.4340, 0.4093)),
+	mat3(vec3(-0.0238, -0.7636, 0.6452), vec3(0.9413, 0.2003, 0.2717), vec3(-0.3367, 0.6138, 0.7140))};
+// cold blue, warm white, blue-white, rose, amber
+const vec3 STAR_TINT[5] = {vec3(0.72, 0.83, 1.0), vec3(1.0, 0.92, 0.8), vec3(0.88, 0.92, 1.0), vec3(1.0, 0.75, 0.85), vec3(1.0, 0.82, 0.6)};
+// The gas's flow (s a cycle of two shifted reads, each fading out as it shifts most), its swirls about the blooms
+// (way, rad a s) and about a hole (rad a s at its rim, as the disk turns).
+const float GAS_CYCLE = 14.0;
+const vec4 SWIRL[5] = {vec4(0.334, 0.387, -0.859, 0.012), vec4(-0.702, -0.551, 0.451, -0.01), vec4(0.199, 0.845, 0.497, 0.009),
+	vec4(-0.242, 0.167, 0.956, -0.011), vec4(0.756, -0.605, -0.252, 0.01)};
+const float PULL = 0.006;
 // Its black holes (tools/sky_paint.py's canvas: light, a what it hides): hole_at the way to each and the half of its
 // canvas in radians, hole_x the canvas's x on the sky and the cos of how far its bending reaches (none: 2).
 uniform sampler2D hole : source_color, hint_default_transparent, filter_linear_mipmap, repeat_disable;
-uniform vec4 hole_at[3];
-uniform vec4 hole_x[3];
+uniform vec4 hole_at[2];
+uniform vec4 hole_x[2];
+// How its disk moves on the canvas (rg: 0.5 + canvas widths a s / 2 FLOW; tools/sky_paint.py), read over a cycle of
+// HOLE_CYCLE s as the gas's.
+uniform sampler2D hole_flow : hint_default_black, filter_linear, repeat_disable;
+const float FLOW = 0.03;
+const float HOLE_CYCLE = 5.0;
 uniform float hole_level = 2.2;
 // A hole by the half of its canvas: its shadow's edge, how far the light about it bends, how far that reaches.
 const float SHADOW = 0.1732;
@@ -113,10 +132,100 @@ float clear(vec3 d) {
 	return exp(-veil_hide * lit);
 }
 
-// A star's light by its dab's paint v: the brightest over white.
-float shine(float v) {
-	v *= v;
-	return v * (1.0 + 6.0 * max(v - 0.5, 0.0));
+// A unit hash of p, four of them.
+vec4 hash4(vec3 p) {
+	vec4 q = fract(p.xyzx * vec4(0.1031, 0.103, 0.0973, 0.1099));
+	q += dot(q, q.wzxy + 33.33);
+	return fract((q.xxyz + q.yzzw) * q.zywx);
+}
+
+// Layer k's stars about q (a unit direction), qx and qy its step a pixel across and down (fp the longer), dens how they
+// crowd there: their light, each star round on the screen however the hole bends the light.
+vec3 star_layer(int k, vec3 q, vec3 qx, vec3 qy, float fp, float dens) {
+	vec4 l = STAR_LAYER[k];
+	q = STAR_TURN[k] * q;
+	qx = STAR_TURN[k] * qx;
+	qy = STAR_TURN[k] * qy;
+	// a way on the sky as pixels across and down
+	float gxx = dot(qx, qx);
+	float gxy = dot(qx, qy);
+	float gyy = dot(qy, qy);
+	mat2 to_px = inverse(mat2(vec2(gxx, gxy), vec2(gxy, gyy)) + mat2(1e-12));
+	vec3 a = abs(q);
+	float f = a.x >= a.y && a.x >= a.z ? (q.x > 0.0 ? 0.0 : 1.0) : (a.y >= a.z ? (q.y > 0.0 ? 2.0 : 3.0) : (q.z > 0.0 ? 4.0 : 5.0));
+	vec2 uv = f < 2.0 ? q.yz / a.x : (f < 4.0 ? q.xz / a.y : q.xy / a.z);
+	// cells of near one angle over the face
+	vec2 x = (atan(uv) * (2.0 / PI) + 0.5) * l.x;
+	float cell = 0.5 * PI / l.x;
+	// a cell wider than a few pixels, or none: its stars fade rather than break
+	float fade = 1.0 - smoothstep(0.3, 0.6, fp / cell);
+	vec3 light = vec3(0.0);
+	if (fade <= 0.0) {
+		return light;
+	}
+	float sg = mod(f, 2.0) < 0.5 ? 1.0 : -1.0;
+	vec2 base = floor(x - 0.5);
+	for (int i = 0; i < 4; i++) {
+		vec2 c = base + vec2(float(i & 1), float(i >> 1));
+		if (c.x < 0.0 || c.y < 0.0 || c.x >= l.x || c.y >= l.x) {
+			continue;
+		}
+		vec4 h = hash4(vec3(c, f * 1013.0 + float(k) * 7919.0));
+		float take = clamp((l.y * dens - h.z) * 40.0 + 0.5, 0.0, 1.0);
+		if (take <= 0.0) {
+			continue;
+		}
+		vec2 t = tan(((c + 0.15 + 0.7 * h.xy) / l.x - 0.5) * (0.5 * PI));
+		vec3 s = normalize(f < 2.0 ? vec3(sg, t) : (f < 4.0 ? vec3(t.x, sg, t.y) : vec3(t, sg)));
+		vec3 off = q - s;
+		vec2 o = to_px * vec2(dot(off, qx), dot(off, qy));
+		float r2 = dot(o, o);
+		vec4 e = hash4(vec3(c, f * 1013.0 + float(k) * 7919.0 + 0.5));
+		// most small and faint, a few large and bright
+		float rare = e.x * e.x * e.x * e.x;
+		// in pixels
+		float size = max(0.6, rare * cell * (k == 1 ? 0.07 : 0.0) / fp);
+		float core = exp(-0.5 * r2 / (size * size)) * 0.36 / (size * size);
+		float gw = max(2.5, 3.0 * size);
+		float glow = k == 1 ? 0.12 * rare * exp(-0.5 * r2 / (gw * gw)) : 0.0;
+		// twinkling, slow and of its own
+		float w = 0.7 + 2.0 * e.z;
+		float ph = 6.2832 * e.w;
+		float tw = 1.0 + (0.2 + 0.35 * e.y) * (0.6 * sin(TIME * w + ph) + 0.4 * sin(TIME * w * 1.73 + 2.0 * ph));
+		vec3 tint = h.w < 0.4 ? STAR_TINT[0] : (h.w < 0.7 ? STAR_TINT[1] : (h.w < 0.85 ? STAR_TINT[2] : (h.w < 0.94 ? STAR_TINT[3] : STAR_TINT[4])));
+		light += tint * mix(l.z, l.w, rare) * tw * take * (core + glow);
+	}
+	return light * fade;
+}
+
+// The gas's way at b, radians a s: slow swirls about the blooms, and about each hole a whirl falling in.
+vec3 gas(vec3 b) {
+	vec3 v = vec3(0.0);
+	for (int k = 0; k < 5; k++) {
+		vec3 c = SWIRL[k].xyz;
+		v += SWIRL[k].w * exp((dot(b, c) - 1.0) * 6.0) * cross(c, b);
+	}
+	for (int i = 0; i < 2; i++) {
+		vec3 at = hole_at[i].xyz;
+		float ext = hole_at[i].w;
+		vec3 off = b - at * dot(b, at);
+		float sn = max(length(off), 1e-4);
+		float pull = PULL * ext / 0.6 * (1.0 - smoothstep(0.2 * ext, 1.8 * ext, sn)) * step(hole_x[i].w, 1.5);
+		v += pull * (cross(at, b) / sn - 0.35 * off / sn);
+	}
+	return v;
+}
+
+// The gas at b flowing: two reads of the painted sphere shifted along its way, each faded out as it shifts most, their
+// cycles staggered over the sky so it never breathes as one.
+vec3 flowing(vec3 b, float crowd) {
+	vec3 v = gas(b) * GAS_CYCLE;
+	float ph = TIME / GAS_CYCLE + 0.5 * sin(2.3 * b.x + 1.1) * sin(1.9 * b.y + 0.3) + 0.25 * sin(1.7 * b.z + 2.0);
+	float p0 = fract(ph);
+	float p1 = fract(ph + 0.5);
+	vec3 a = painted(dome, dome_under, normalize(b - v * (p0 - 0.5)), dome_px, crowd).rgb;
+	vec3 c = painted(dome, dome_under, normalize(b - v * (p1 - 0.5)), dome_px, crowd).rgb;
+	return mix(c, a, 1.0 - abs(2.0 * p0 - 1.0));
 }
 
 // The void at d: one quiet dark, a cold glow from far below; a far view's painted sphere, its veils in front, or its
@@ -129,7 +238,7 @@ vec3 night(vec3 d) {
 		vec3 b = d;
 		vec4 h = vec4(0.0);
 		float crowd = 0.0;
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < 2; i++) {
 			vec3 at = hole_at[i].xyz;
 			float ext = hole_at[i].w;
 			float c = dot(d, at);
@@ -144,21 +253,27 @@ vec3 night(vec3 d) {
 				crowd = log2(1.0 + fade * LENS * ext * tc / (x * (x - tc)));
 				if (th < 1.42 * ext) {
 					vec2 uv = 0.5 + th * vec2(dot(t, hole_x[i].xyz), dot(t, cross(at, hole_x[i].xyz))) / (2.0 * ext);
-					h = textureLod(hole, uv, max(-log2(ext) - 0.3, 0.0));
+					// its disk turns and falls in: two reads along its flow, as the gas's
+					vec2 f = (textureLod(hole_flow, uv, 0.0).rg * 2.0 - 1.0) * FLOW * HOLE_CYCLE;
+					float p0 = fract(TIME / HOLE_CYCLE);
+					float lod = max(-log2(ext) - 0.3, 0.0);
+					h = mix(textureLod(hole, uv - f * (fract(p0 + 0.5) - 0.5), lod), textureLod(hole, uv - f * (p0 - 0.5), lod), 1.0 - abs(2.0 * p0 - 1.0));
 				}
 			}
 		}
-		vec3 p = painted(dome, dome_under, b, dome_px, crowd).rgb;
-		// a star's dab is light, the paint about it is not; the farthest a little dimmer and colder
-		p *= vec3(0.86, 0.9, 1.0) * (1.0 + 6.0 * max(dot(p, vec3(0.33)) - 0.5, 0.0));
+		// the stars' size against a pixel's, by how the light is bent
+		vec3 bx = dFdx(b);
+		vec3 by = dFdy(b);
+		float fp = max(length(bx), length(by));
+		vec3 p = flowing(b, crowd);
+		float dens = 2.0 * painted(stars, stars_under, b, 0.0, 0.0).r;
+		p += star_layer(0, b, bx, by, fp, dens) + star_layer(1, b, bx, by, fp, dens);
 		vec4 v = painted(veil_far, veil_far_under, veil_at(b, veil_r.y, drift * veil_drift.y * slice_w), 0.0, crowd);
 		p = p * (1.0 - v.a) + v.rgb;
-		vec3 far_stars = painted(stars, stars_under, veil_at(b, star_r.x, STAR_WAY[0] * star_drift.x * slice_w), 0.0, crowd).rgb;
-		p += STAR_TINT[0] * shine(far_stars.r);
+		vec3 q = veil_at(b, star_r, STAR_WAY * star_drift * slice_w);
+		p += star_layer(2, q, bx, by, fp, 2.0 * painted(stars, stars_under, q, 0.0, 0.0).r);
 		v = painted(veil_near, veil_near_under, veil_at(b, veil_r.x, drift * veil_drift.x * slice_w), 0.0, crowd);
 		p = p * (1.0 - v.a) + v.rgb;
-		p += STAR_TINT[1] * shine(painted(stars, stars_under, veil_at(b, star_r.y, STAR_WAY[1] * star_drift.y * slice_w), 0.0, crowd).g);
-		p += STAR_TINT[2] * shine(painted(stars, stars_under, veil_at(b, star_r.z, STAR_WAY[2] * star_drift.z * slice_w), 0.0, crowd).b);
 		// the hole before them all: its disk's light, the hottest over white
 		p = p * (1.0 - h.a) + h.rgb * hole_level * (1.0 + 3.0 * max(dot(h.rgb, vec3(0.33)) - 0.45, 0.0));
 		c += p * dome_level * clear(d);

@@ -17,12 +17,14 @@ static var sky := OS.get_environment("FOURD_SKY").to_lower() if OS.has_environme
 
 ## Its veils (near, far), each in two halves.
 const VEIL := "res://pack/void/veil-%s-%s-%s.png"
-## Its nearer stars, a shell a channel, in two halves.
+## Where its stars crowd (void.gdshader lays them), in two halves.
 const STARS := "res://pack/void/stars-%s-%s.png"
-## The black holes (T2241; tools/sky_paint.py's designs: a the halo, b the maelstrom, c the gyre; FOURD_HOLE=a|b|c|none)
-## and where they hang: yaw and pitch (pack), the half of its canvas (radians), its roll.
+## The black holes (T2241; tools/sky_paint.py's designs: a the halo, b the maelstrom, c the gyre; FOURD_HOLE=a|b|c|none),
+## each with how its disk moves, and where they hang: yaw and pitch (pack), the half of its canvas (radians), its roll.
+## None under the raft (T2245): among the structures it read as near.
 const HOLE := "res://pack/void/hole-%s.png"
-const HOLES := [[1.15, 0.56, 0.6, 0.5], [1.9, -1.05, 0.16, 2.4], [3.1, 0.3, 0.1, -1.0]]
+const HOLE_FLOW := "res://pack/void/hole-%s-flow.png"
+const HOLES := [[1.15, 0.56, 0.6, 0.5], [3.1, 0.3, 0.1, -1.0]]
 ## How far a hole bends the light about it, by the half of its canvas (void.gdshader's REACH).
 const HOLE_REACH := 2.5
 static var hole := OS.get_environment("FOURD_HOLE").to_lower() if OS.has_environment("FOURD_HOLE") else "a"
@@ -74,7 +76,7 @@ static func veils() -> Dictionary:
 				_veils["veil_%s%s" % [name, "" if half == "over" else "_under"]] = ImageTexture.create_from_image(img)
 	return _veils
 
-## The painted sky's nearer stars and black holes on mat; none without the pack's.
+## The painted sky's stars and black holes on mat; none without the pack's.
 static func deepen(mat: ShaderMaterial) -> void:
 	if _deep.is_empty():
 		for half in ["over", "under"]:
@@ -82,6 +84,7 @@ static func deepen(mat: ShaderMaterial) -> void:
 				_deep["stars" if half == "over" else "stars_under"] = _read(STARS % [sky, half])
 		if FileAccess.file_exists(HOLE % hole):
 			_deep["hole"] = _read(HOLE % hole)
+			_deep["hole_flow"] = _read(HOLE_FLOW % hole)
 	for k: String in _deep:
 		mat.set_shader_parameter(k, _deep[k])
 	var at: Array[Vector4] = []
@@ -135,6 +138,8 @@ static func hang(env: Environment) -> void:
 	env.sky = Sky.new()
 	env.sky.sky_material = mat
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_32
+	# it moves of its own (TIME): its light on the room taken over frames, never each frame whole
+	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.background_mode = Environment.BG_SKY
 	# a shaft's mist shows against it; what the room's haze takes of the void is given back
 	env.volumetric_fog_sky_affect = 1.0

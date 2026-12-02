@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # cosmos_sheet.sh OUT.jpg BEFORE_DIR [DIR]: T2241's sheet under REF (a picture for the mood, if given): the hall, the
 # slide, the raft, straight up and straight down (tools/art_cams) beside BEFORE_DIR's stills of them, the great black
-# hole close, then the three designs (FOURD_HOLE a, b, c) close; the stills kept in DIR
+# hole close, then the three designs (FOURD_HOLE a, b, c) close; the stills kept in DIR; BEFORE, AFTER: the columns'
+# labels
 set -euo pipefail
 game=$(cd "$(dirname "$0")/.." && pwd)
 tmp=${3:-$(mktemp -d)}
@@ -28,7 +29,7 @@ if ref:
     d.text(((sheet.width - im.width) // 2, H + 8), "his reference: mood, palette and depth only", fill=ink, font=font)
 y = top
 for f, r in rows:
-    for i, (src, label) in enumerate([(before, "before (T2240)"), (tmp + "/after", "after (T2241)")]):
+    for i, (src, label) in enumerate([(before, os.environ.get("BEFORE", "before (T2240)")), (tmp + "/after", os.environ.get("AFTER", "after (T2241)"))]):
         sheet.paste(Image.open("%s/%s.png" % (src, f)).convert("RGB").resize((W, H), Image.LANCZOS), (i * W, y))
         d.text((i * W + 14, y + H + 8), "%s   %s" % (label, r), fill=ink, font=font)
     y += H + CAP

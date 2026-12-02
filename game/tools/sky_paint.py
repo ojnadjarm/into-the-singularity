@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """sky_paint.py [a d] [stars] [holes]: the void's painted skies (T2237, T2239) as pack/void/sky-<k>-{over,under}.jpg: a whole sphere
-of night, nebula and stars, no level in it, oil strokes (the oil-paint skill's engine) over a source drawn on the
-sphere and the farthest stars touched in after as dabs; the nearer stars as shells of their own (stars-<k>-*.png, T2241) and
-the black holes (hole-<a|b|c>.png). A canvas is half the sphere seen from inside, stereographic
+of night and nebula, no level in it, smooth gas drawn on the sphere (T2245: no strokes, no stars: the shader lays
+them by the density map stars-<k>-*.png); its veils; and the black holes
+(hole-<a|b|c>.png, each with its disk's flow, hole-<a|b|c>-flow.png). A canvas is half the sphere seen from inside, stereographic
 (void.gdshader reads it by xz / (1 + y)), DIP past the halves' seam; the sphere's axis leans by LEAN.
 Run with ~/.local/opt/inkwash/bin/python.
 """
@@ -13,17 +13,15 @@ import sys
 import numpy as np
 import cv2
 
-sys.path.insert(0, os.path.expanduser("~/.claude/skills/oil-paint/scripts"))
-import oilpaint as op  # noqa: E402
-
 N = 3072
 # a canvas ends this far past the seam, degrees; void.gdshader's dome_reach is 2 tan((90 + DIP) / 2)
 DIP = 10.0
 REACH = 2.0 * math.tan(math.radians(90.0 + DIP) / 2.0)
 # the sphere's axis off upright, about x, radians; void.gdshader's LEAN is its cos and sin
 LEAN = 0.95
-SRC = 4
+SRC = 2
 CHROMA = 0.62
+LUMA = np.array([0.299, 0.587, 0.114], np.float32)
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pack", "void")
 # where the rooms' cameras mostly look (pack yaw 1.2), as a Godot direction's xz
 AHEAD = np.array([math.cos(1.2), -math.sin(1.2)])
@@ -157,6 +155,10 @@ def blooms(d):
     col = night(d, 3)
     dust = smooth(0.46, 0.74, warped(d, 1.7, 51, 0.8, 2))
     fil = (1 - np.abs(2 * warped(d, 2.2, 23, 0.8, 2) - 1)) ** 3
+    # the gas's own grain (T2245, no strokes): billows, bright threads and dark wisps finer than the blooms
+    fine = warped(d, 6.0, 777, 0.7, 5)
+    thread = (1 - np.abs(2 * warped(d, 4.5, 787, 0.9, 4) - 1)) ** 5
+    wisp = smooth(0.55, 0.8, warped(d, 5.0, 797, 0.8, 4))
     lit = np.zeros(d.shape[:-1], np.float32)
     for k, (at, reach, lum, warm) in enumerate(BLOOMS):
         # torn: its middle wanders, its body comes and goes
@@ -165,7 +167,8 @@ def blooms(d):
         dd = dd / np.linalg.norm(dd, axis=-1, keepdims=True)
         g = np.exp(-(np.arccos(np.clip(dd @ at, -1, 1)) / reach) ** 2 * 2.2)
         t = 1.15 * lum * g * (0.32 + 0.68 * smooth(0.28, 0.72, warped(d, 1.8, 300 + 10 * k, 0.9, 3))) * (1 - 0.8 * dust)
-        t = np.clip(t + 0.22 * fil * fil * t, 0, 1)
+        t = t * (0.5 + 0.9 * fine) * (1 - 0.5 * wisp)
+        t = np.clip(t + 0.22 * fil * fil * t + 0.4 * thread * t, 0, 1)
         col = col * (1 - 0.7 * smooth(0.0, 0.6, t))[..., None] + ramp(t, WARM if warm else COLD)
         lit = np.maximum(lit, t)
     band, cut = structure(d)
@@ -189,75 +192,16 @@ def structure(d):
     middle and wide voids away from it."""
     off = d @ BAND + 0.1 * (fbm(d, 1.3, 71, 3) - 0.5)
     band = np.exp(-(off / 0.2) ** 2) * (0.55 + 0.45 * smooth(0.3, 0.7, warped(d, 2.4, 73, 0.8, 3)))
-    lane = (1 - np.abs(2 * warped(d, 2.8, 131, 0.7, 3) - 1)) ** 6 * np.exp(-(off / 0.12) ** 2)
+    # broad and broken, never a crack
+    lane = (1 - np.abs(2 * warped(d, 2.8, 131, 0.7, 3) - 1)) ** 2.5 * np.exp(-(off / 0.12) ** 2) * smooth(0.35, 0.65, fbm(d, 3.5, 141, 3))
     void = smooth(0.58, 0.72, fbm(d, 1.1, 151, 3)) * (1 - band)
-    return band, np.clip(1 - 1.6 * lane, 0, 1) * (1 - 0.8 * void)
+    return band, np.clip(1 - 0.9 * lane, 0, 1) * (1 - 0.8 * void)
 
 
-# a star's light: cold blue, warm white, blue-white, rose, amber
-TINTS = np.array([(0.72, 0.83, 1.0), (1.0, 0.92, 0.8), (0.88, 0.92, 1.0), (1.0, 0.75, 0.85), (1.0, 0.82, 0.6)], np.float32)
-# the dome's own, the farthest: candidates, the least half width and what the largest add (radians), light from and to
-FAR = (165000, 0.0006, 0.0013, 0.3, 0.75)
-# the nearer, a shell each (void.gdshader's star_r), far to near: fewer and larger the nearer
-SHELLS = [(52000, 0.0008, 0.002, 0.4, 0.9), (20000, 0.0011, 0.003, 0.45, 1.0), (6500, 0.0016, 0.0046, 0.5, 1.0)]
-SHELL = 2048
-# half a star's width (radians) over which it has a scumble of light about it: the brightest few
-HALO = 0.0028
+# the stars' density maps (px a half), void.gdshader's star layers reading them: 0..2 as 0..1
+DENSE = 512
 
 
-def stars(seed, sky, kind, clusters=()):
-    """A depth's stars over the sphere, the same on both halves: direction, half its width (radians), light, tint; they
-    crowd as sky's second field says, and about clusters."""
-    count, w0, w1, l0, l1 = kind
-    rng = np.random.default_rng(seed)
-    d = rng.normal(size=(count, 3)).astype(np.float32)
-    d /= np.linalg.norm(d, axis=1, keepdims=True)
-    d = d[rng.random(count) < sky(d)[1]]
-    for at, r in clusters:
-        k = int(20 + 160 * rng.random() ** 2)
-        c = at + r * rng.normal(size=(k, 3)).astype(np.float32)
-        d = np.concatenate([d, c / np.linalg.norm(c, axis=1, keepdims=True)])
-    n = len(d)
-    # most small and faint, a few large and bright
-    big = rng.random(n) ** 10
-    return d, w0 + w1 * big ** 0.7, l0 + (l1 - l0) * big, TINTS[rng.choice(len(TINTS), n, p=[0.38, 0.32, 0.15, 0.09, 0.06])], rng
-
-
-def touch(img, found, under):
-    """The stars found (stars()) touched into a half's canvas: each a dab of its own turn and length, a scumble of light
-    about the large."""
-    d, wid, lum, tint, rng = found
-    N = img.shape[0]
-    ang = rng.random(len(d)) * math.pi
-    asp = 1.0 + 0.6 * rng.random(len(d)) ** 2
-    x, y, grow = cast(d, under, N)
-    px = grow * N / (2 * REACH)
-    for i in np.flatnonzero((x > -8) & (x < N + 8) & (y > -8) & (y < N + 8)):
-        b = wid[i] * px[i]
-        a = b * asp[i]
-        halo = wid[i] > HALO
-        m = int(math.ceil(4 * b if halo else a + 1.5))
-        x0, y0 = int(round(x[i])), int(round(y[i]))
-        xa, xb, ya, yb = max(x0 - m, 0), min(x0 + m + 1, N), max(y0 - m, 0), min(y0 + m + 1, N)
-        if xa >= xb or ya >= yb:
-            continue
-        gx, gy = np.meshgrid(np.arange(xa, xb) - x[i], np.arange(ya, yb) - y[i])
-        u = gx * math.cos(ang[i]) + gy * math.sin(ang[i])
-        v = -gx * math.sin(ang[i]) + gy * math.cos(ang[i])
-        # the brush came down at one end and lifted off the other
-        e = np.sqrt((u / a) ** 2 + (v / (b * (1 - 0.3 * u / a))) ** 2)
-        cov = np.clip((1 - e) * b / 0.8 + 0.5, 0, 1) * lum[i]
-        part = img[ya:yb, xa:xb]
-        if halo:
-            part += (0.16 * lum[i] * np.exp(-(gx * gx + gy * gy) / (2 * (1.6 * b) ** 2)))[..., None] * tint[i]
-        # a heap of paint: its lit side a little over, its far side under
-        body = tint[i] * (1.0 + 0.12 * np.clip(-(gx + gy) / (b + a), -1, 1))[..., None]
-        part += cov[..., None] * (body - part)
-    return np.clip(img, 0, 1)
-
-
-# a layer of strokes: half its width at the top of a canvas (px), the detail it wants, length by width, opacity
-LAYERS = [(22.0, 0.0, 3.4, 1.0), (10.0, 0.3, 3.2, 0.9)]
 SKIES = {"a": nebula, "d": blooms}
 # the veils' canvases (px), each half; the hall's light raking their paint
 VEIL = 1536
@@ -276,7 +220,7 @@ def near_veil(d, key):
     body = warped(d, 1.6, 401, 0.9, 4)
     cloud = smooth(0.5, 0.64, body) * smooth(0.2, 0.5, fbm(d, 0.6, 405, 2))
     fil = (1 - np.abs(2 * warped(d, 3.4, 411, 0.8, 3) - 1)) ** 5 * smooth(0.45, 0.6, body)
-    behind = SKIES[key](d)[0] @ op.LUMA
+    behind = SKIES[key](d)[0] @ LUMA
     # most of it before the blooms
     a = np.clip(0.95 * cloud * (0.86 + 0.14 * fbm(d, 4.0, 421, 2)) + 0.5 * fil, 0, 0.95) * (0.3 + 0.7 * smooth(0.04, 0.2, behind))
     # a lane of it across the bloom the rooms mostly look at, torn along its length
@@ -289,54 +233,17 @@ def near_veil(d, key):
     return light, a
 
 
-def lay(srcs, size, seed, under, layers, tag, jitter=0.9):
-    """The same strokes laying each of srcs (n, n, 3, sRGB; the first leads them) on a half's canvas size px: its frames."""
-    n = srcs[0].shape[0]
-    p, q, _ = dome(n, under)
-    src = srcs[0]
-    scale = size / n
-    rng = np.random.default_rng(seed)
-    bank = op.BrushBank(seed=7)
-    loose = op.angle_noise(n, n, rng, 0.4, 1.2, 4)
-    lin = op.Linen(size, size)
-    lin.height[:] = 0.0
-    frames = [op.Frame(lin, bank, base=cv2.resize(s, (size, size), interpolation=cv2.INTER_CUBIC)) for s in srcs]
-    r = np.sqrt(p * p + q * q)
-    grow = 1.0 + r * r / 4.0
-    blur = cv2.GaussianBlur(src, (0, 0), 10.0)
-    detail = np.abs(src - blur).sum(-1)
-    detail = cv2.GaussianBlur(detail / (np.percentile(detail, 96) + 1e-6), (0, 0), 3.0)
-    # a canvas's scale grows outward: strokes of one width in the sky, in rings by the canvas's stretch
-    rings = [(1.0, 1.25), (1.25, 1.6), (1.6, 2.05), (2.05, 9.0)]
-    for radius, thresh, aspect, opacity in layers:
-        for lo, hi in rings:
-            mask = ((grow >= lo) & (grow < hi)).astype(np.float32)
-            s = op.seed_strokes(src, scale, radius * size / N * 0.5 * (lo + min(hi, 2.45)), rng, mask=mask, detail=detail if thresh else None,
-                                thresh=thresh, angle_field=loose, aspect=aspect, spacing=0.5, coh_min=0.2, bank=bank)
-            for f, sc in zip(frames, srcs):
-                c1 = op.broken(op.sample(sc, scale, s["x"], s["y"]), s["jit"], jitter, tints=0)
-                c2 = op.broken(op.sample(sc, scale, s["x"] + s["len"] * 0.4 * np.cos(s["ang"]), s["y"] + s["len"] * 0.4 * np.sin(s["ang"])), s["jit"], 0.6 * jitter,
-                               tints=0)
-                f.paint(s["x"], s["y"], s["ang"], s["len"], s["wid"], s["var"], c1, c2, op=opacity, hs=0.8)
-            print("SKY %s %s radius=%.0f ring=%.2f strokes=%d" % (tag, HALVES[under], radius, lo, len(s["x"])), flush=True)
-    return frames
-
-
 def keep(path):
     with open(path + ".import", "w") as f:
         f.write('[remap]\n\nimporter="keep"\n')
 
 
 def paint(key, under):
-    n = N // SRC
-    src = SKIES[key](dome(n, under)[2])[0]
-    src = cv2.GaussianBlur(src, (0, 0), 1.2)
+    """A half of the sky, smooth gas (T2245: no strokes), drawn at a half its size and grown."""
+    src = SKIES[key](dome(N // SRC, under)[2])[0]
     # the game's grade raises chroma in the dark: laid in under it
-    src = (src @ op.LUMA)[..., None] * (1 - CHROMA) + src * CHROMA
-    frame = lay([src], N, 2237 + ord(key) + under, under, LAYERS, key, 0.5)[0]
-    # wet into wet: the strokes' edges give a little; the stars over them stay crisp
-    img = cv2.GaussianBlur(frame.finish(relief=0.35, gloss=0.0, vignette=0.0), (0, 0), 0.9)
-    img = touch(img.astype(np.float32) / 255.0, stars(2239 + ord(key), SKIES[key], FAR, CLUSTERS), under)
+    src = (src @ LUMA)[..., None] * (1 - CHROMA) + src * CHROMA
+    img = np.clip(cv2.resize(src, (N, N), interpolation=cv2.INTER_CUBIC), 0, 1)
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "sky-%s-%s.jpg" % (key, HALVES[under]))
     cv2.imwrite(path, (img[..., ::-1] * 255.0 + 0.5).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
@@ -346,28 +253,29 @@ def paint(key, under):
 
 
 def veils(key, under):
-    """The veils in front of the sky as pack/void/veil-<key>-{near,far}-<half>.png: light (premultiplied) and cover;
-    the far one soft (broad strokes only), the near one with body."""
+    """The veils in front of the sky as pack/void/veil-<key>-{near,far}-<half>.png: light (premultiplied) and cover,
+    smooth."""
     d = dome(VEIL // SRC, under)[2]
-    for name, (light, a), layers, relief in [("far", far_veil(d), LAYERS[:1], 0.0), ("near", near_veil(d, key), LAYERS, 0.5)]:
-        light, a = cv2.GaussianBlur(light, (0, 0), 1.2), cv2.GaussianBlur(a, (0, 0), 1.2)
-        fl, fa = lay([light, np.repeat(a[..., None], 3, -1)], VEIL, 2240 + ord(key) + under, under, layers, "veil-" + name)
-        img = np.dstack([fl.finish(relief=relief, gloss=0.0, vignette=0.0), fa.finish(relief=0.0, gloss=0.0, vignette=0.0)[..., :1]])
+    for name, (light, a) in [("far", far_veil(d)), ("near", near_veil(d, key))]:
+        light, a = (cv2.resize(m.astype(np.float32), (VEIL, VEIL), interpolation=cv2.INTER_CUBIC) for m in (light, a))
+        img = np.clip(np.dstack([light, a]), 0, 1)
         path = os.path.join(OUT, "veil-%s-%s-%s.png" % (key, name, HALVES[under]))
-        cv2.imwrite(path, img[..., [2, 1, 0, 3]])
+        cv2.imwrite(path, (img[..., [2, 1, 0, 3]] * 255.0 + 0.5).astype(np.uint8))
         keep(path)
         print("SKY %s" % os.path.realpath(path), flush=True)
 
 
-def shells(key, under):
-    """The nearer stars as pack/void/stars-<key>-<half>.png: a shell a channel (r the farthest), each star's light."""
-    out = np.zeros((SHELL, SHELL, 3), np.float32)
-    for k, kind in enumerate(SHELLS):
-        out[..., k] = touch(np.zeros((SHELL, SHELL, 3), np.float32), stars(2241 + 7 * k + ord(key), SKIES[key], kind), under)[..., 1]
+def density(key, under):
+    """Where the stars crowd as pack/void/stars-<key>-<half>.png (grey, 0..2 as 0..1): the sky's own field and its
+    clusters; void.gdshader lays its stars by it."""
+    d = dome(DENSE, under)[2]
+    k = SKIES[key](d)[1]
+    for at, r in CLUSTERS:
+        k = k + 0.9 * np.exp(-(np.arccos(np.clip(d @ at, -1, 1)) / r) ** 2)
     path = os.path.join(OUT, "stars-%s-%s.png" % (key, HALVES[under]))
-    cv2.imwrite(path, (out[..., ::-1] * 255.0 + 0.5).astype(np.uint8))
+    cv2.imwrite(path, (np.clip(k / 2.0, 0, 1) * 255.0 + 0.5).astype(np.uint8))
     keep(path)
-    print("SKY %s" % os.path.realpath(path), flush=True)
+    print("SKY %s mean=%.3f" % (os.path.realpath(path), k.mean()), flush=True)
 
 
 # A black hole's canvas (px) and the half of it in the hole's own lengths (M); its shadow's edge (M): void.gdshader's
@@ -377,6 +285,11 @@ REACH_M = 30.0
 CRIT = 5.196
 FIRE = [(0.0, (0.0, 0.0, 0.0)), (0.12, (0.2, 0.03, 0.12)), (0.3, (0.62, 0.12, 0.1)), (0.5, (0.95, 0.38, 0.08)), (0.72, (1.0, 0.68, 0.26)), (1.0, (1.0, 0.95, 0.8))]
 ICE = [(0.0, (0.0, 0.0, 0.0)), (0.12, (0.08, 0.04, 0.26)), (0.3, (0.2, 0.14, 0.6)), (0.5, (0.2, 0.42, 0.8)), (0.72, (0.4, 0.78, 0.86)), (1.0, (0.92, 1.0, 0.98))]
+# the disk's matter round per s at its inner edge (rad), falling off as r^-1.5; how fast it falls in, by its way round;
+# the most a canvas's flow holds (its width a s): void.gdshader's FLOW
+SPIN = 2.0 * math.pi / 50.0
+INFALL = 0.06
+FLOW = 0.03
 ROSE = [(0.0, (0.0, 0.0, 0.0)), (0.15, (0.2, 0.03, 0.2)), (0.4, (0.66, 0.14, 0.42)), (0.7, (0.98, 0.45, 0.5)), (1.0, (1.0, 0.86, 0.78))]
 
 
@@ -442,8 +355,25 @@ def trace(n, disks):
     return hits, taken, b, x, y
 
 
+def image_flow(r, az, lo):
+    """How a disk's matter seen at each px moves on the canvas (px a s): round at SPIN (lo / r)^1.5 and falling in."""
+    ok = cv2.erode((r > 0).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    ry, rx = np.gradient(r)
+    e = np.exp(1j * az)
+    ey, ex = np.gradient(e)
+    ax, ay = (np.conj(e) * ex).imag, (np.conj(e) * ey).imag
+    w = SPIN * (lo / np.maximum(r, lo)) ** 1.5
+    dr = -INFALL * w * r
+    det = rx * ay - ry * ax
+    ok &= np.abs(det) > 1e-6
+    det = np.where(ok, det, 1.0)
+    v = np.stack([(ay * dr - ry * w) / det, (-ax * dr + rx * w) / det], -1) * ok[..., None]
+    return v.astype(np.float32)
+
+
 def hole_src(key, n):
-    """A design's picture before the brush: its light (premultiplied) and what it hides, 0..1."""
+    """A design's picture: its light (premultiplied), what it hides, 0..1, the shadow, and the disk's flow (canvas widths
+    a s)."""
     spec = HOLES[key]
     hits, taken, b, x, y = trace(n, spec["disks"])
     layers = []
@@ -464,17 +394,23 @@ def hole_src(key, n):
         col = ramp(np.clip(heat * light, 0, 1), colours)
         if arms:
             col = np.where((t > 0.82)[..., None], ramp(np.clip(0.55 + 0.3 * streak, 0, 1), ROSE), col)
-        layers.append((at, col, np.clip(dens * (0.45 + 0.9 * heat), 0, 1)))
+        layers.append((at, col, np.clip(dens * (0.45 + 0.9 * heat), 0, 1), image_flow(r, az, lo) / n))
     # nearest first along each path
     order = np.argsort(np.stack([l[0] for l in layers], -1), -1)
     cols = np.stack([l[1] for l in layers], -2)
     covs = np.stack([l[2] for l in layers], -1)
+    flows = np.stack([l[3] for l in layers], -2)
     light, through = np.zeros(b.shape + (3,), np.float32), np.ones(b.shape, np.float32)
+    flow, seen = np.zeros(b.shape + (2,), np.float32), np.zeros(b.shape, np.float32)
     for k in range(len(layers)):
         i = order[..., k]
         a = np.take_along_axis(covs, i[..., None], -1)[..., 0]
         light += (through * a)[..., None] * np.take_along_axis(cols, i[..., None, None], -2)[..., 0, :]
+        flow += (through * a)[..., None] * np.take_along_axis(flows, i[..., None, None], -2)[..., 0, :]
+        seen += through * a
         through *= 1 - a
+    # what is seen moves as the matter seen most there
+    flow = flow / np.maximum(seen, 1e-3)[..., None]
     front = 1 - through
     # the ring of light that went round the hole: thin, broken
     d = np.stack([x, y, b * 0], -1) / REACH_M
@@ -489,40 +425,23 @@ def hole_src(key, n):
             0.45 + 0.55 * smooth(0.3, 0.7, fbm(np.stack([along * 0.5, off * 2.0, b * 0], -1), 0.5, 660, 3))) * (b > CRIT)
         light += (through * 0.75 * jet)[..., None] * np.array([0.62, 0.8, 1.0], np.float32)
         cover = np.clip(cover + through * 0.5 * jet, 0, 1)
-    return np.clip(light, 0, 1), cover, np.where(taken, through, 0.0)
+    return np.clip(light, 0, 1), cover, np.where(taken, through, 0.0), flow
 
 
 def hole(key):
-    """A black hole as pack/void/hole-<key>.png: its disk's light (premultiplied) laid in strokes that go round it, what
-    it hides, the shadow kept black and whole."""
-    n = HOLE // 2
-    light, cover, core = hole_src(key, 384)
-    light, cover, core = (cv2.resize(m.astype(np.float32), (n, n), interpolation=cv2.INTER_LINEAR) for m in (light, cover, core))
-    c = (np.arange(n, dtype=np.float32) + 0.5) - n / 2
-    x, y = np.meshgrid(c, c)
-    round_it = (np.arctan2(y, x) + math.pi / 2).astype(np.float32)
-    rng = np.random.default_rng(2241 + ord(key))
-    bank = op.BrushBank(seed=7)
-    lin = op.Linen(HOLE, HOLE)
-    lin.height[:] = 0.0
-    srcs = [light, np.repeat(cover[..., None], 3, -1)]
-    frames = [op.Frame(lin, bank, base=cv2.resize(s, (HOLE, HOLE), interpolation=cv2.INTER_CUBIC)) for s in srcs]
-    lit = (cv2.GaussianBlur(cover, (0, 0), 6.0) > 0.02).astype(np.float32)
-    for radius, aspect, opacity in [(11.0, 3.8, 1.0), (5.0, 3.4, 0.9), (2.6, 3.0, 0.85)]:
-        s = op.seed_strokes(light, 2.0, radius, rng, mask=lit, angle_field=round_it, aspect=aspect, spacing=0.5, coh_min=0.3, bank=bank)
-        for f, sc in zip(frames, srcs):
-            c1 = op.broken(op.sample(sc, 2.0, s["x"], s["y"]), s["jit"], 0.8 if sc is light else 0.0, tints=0)
-            c2 = op.broken(op.sample(sc, 2.0, s["x"] + s["len"] * 0.4 * np.cos(s["ang"]), s["y"] + s["len"] * 0.4 * np.sin(s["ang"])), s["jit"],
-                           0.5 if sc is light else 0.0, tints=0)
-            f.paint(s["x"], s["y"], s["ang"], s["len"], s["wid"], s["var"], c1, c2, op=opacity, hs=0.9)
-        print("SKY hole-%s radius=%.0f strokes=%d" % (key, radius, len(s["x"])), flush=True)
-    rgb = frames[0].finish(relief=0.5, gloss=0.0, vignette=0.0).astype(np.float32) / 255.0
-    a = frames[1].finish(relief=0.0, gloss=0.0, vignette=0.0)[..., 0].astype(np.float32) / 255.0
-    # the shadow: no paint strays into it, its edge a clean one; nothing at the canvas's rim
+    """A black hole as pack/void/hole-<key>.png: its disk's light (premultiplied) smooth with a glow about it, what it
+    hides, the shadow kept black and whole; and as hole-<key>-flow.png how its disk moves (rg: 0.5 + flow / 2 FLOW)."""
+    n = 3 * HOLE // 4
+    light, cover, core, flow = hole_src(key, n)
+    light, cover, core = (cv2.resize(m.astype(np.float32), (HOLE, HOLE), interpolation=cv2.INTER_CUBIC) for m in (light, cover, core))
+    # the disk's light spills soft into the dark about it
+    light = light + 0.35 * cv2.GaussianBlur(light, (0, 0), HOLE / 90.0) + 0.2 * cv2.GaussianBlur(light, (0, 0), HOLE / 25.0)
+    rgb, a = np.clip(light, 0, 1), np.clip(cover, 0, 1)
+    # the shadow: no light strays into it, its edge a clean one; nothing at the canvas's rim
     c = ((np.arange(HOLE, dtype=np.float32) + 0.5) / HOLE - 0.5) * 2.0 * REACH_M
     x, y = np.meshgrid(c, c)
     b = np.hypot(x, y)
-    dark = (1 - smooth(CRIT - 0.3, CRIT - 0.05, b)) * cv2.resize(core, (HOLE, HOLE), interpolation=cv2.INTER_LINEAR)
+    dark = (1 - smooth(CRIT - 0.3, CRIT - 0.05, b)) * np.clip(core, 0, 1)
     rgb *= (1 - dark)[..., None]
     a = np.maximum(a, 1 - smooth(CRIT - 0.3, CRIT - 0.05, b))
     edge = 1 - smooth(0.9, 0.99, np.maximum(np.abs(x), np.abs(y)) / REACH_M)
@@ -530,6 +449,12 @@ def hole(key):
     path = os.path.join(OUT, "hole-%s.png" % key)
     cv2.imwrite(path, (np.clip(img[..., [2, 1, 0, 3]], 0, 1) * 255.0 + 0.5).astype(np.uint8))
     keep(path)
+    f = cv2.resize(flow, (HOLE // 4, HOLE // 4), interpolation=cv2.INTER_AREA)
+    print("SKY flow p50=%.4f p99=%.4f max=%.4f canvas/s" % tuple(np.percentile(np.hypot(f[..., 0], f[..., 1]), [50, 99, 100])), flush=True)
+    f = np.clip(0.5 + f / (2.0 * FLOW), 0, 1)
+    fpath = os.path.join(OUT, "hole-%s-flow.png" % key)
+    cv2.imwrite(fpath, (np.dstack([np.full(f.shape[:2], 0.5), f[..., 1], f[..., 0]]) * 255.0 + 0.5).astype(np.uint8))
+    keep(fpath)
     print("SKY %s shadow=%.4f" % (os.path.realpath(path), CRIT / REACH_M), flush=True)
 
 
@@ -540,8 +465,9 @@ if __name__ == "__main__":
             for h in sorted(HOLES):
                 hole(h)
         elif k == "stars":
-            for under in (0, 1):
-                shells("d", under)
+            for key in sorted(SKIES):
+                for under in (0, 1):
+                    density(key, under)
         else:
             for under in (0, 1):
                 paint(k, under)

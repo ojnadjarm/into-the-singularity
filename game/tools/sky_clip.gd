@@ -1,7 +1,8 @@
 extends Node
 ## T2237's clip for --write-movie: the free camera walking and turning under the painted sky, the hall then the raft,
 ## CLIP_FRAMES frames each; CLIP_DEPTH=1: T2240's one shot sliding along w past the sky's veils; CLIP_COSMOS=1: T2241's, walking
-## and sliding under the great black hole; then quit.
+## and sliding under the great black hole; CLIP_STILL=f (T2245): the shot held still its first f of the frames (the sky
+## moving of its own) before it walks and slides; then quit.
 
 const MAIN := preload("res://main.tscn")
 ## A room's shot: its hub id, the eye's start (pack), m walked, yaw and pitch from and to.
@@ -15,6 +16,7 @@ const WARM := 60
 var main: Node
 var free := Camera3D.new()
 var frames := int(OS.get_environment("CLIP_FRAMES"))
+var still := int(frames * float(OS.get_environment("CLIP_STILL"))) if OS.has_environment("CLIP_STILL") else 0
 
 func _ready() -> void:
 	main = MAIN.instantiate()
@@ -28,7 +30,7 @@ func _ready() -> void:
 		main.player._place()
 		# WARM frames still first (the room's exposure settles): sky_clip.sh cuts them
 		for i in range(-WARM, frames):
-			var t := smoothstep(0.0, 1.0, maxf(i, 0.0) / frames)
+			var t := smoothstep(0.0, 1.0, maxf(i - still, 0.0) / (frames - still))
 			var yaw: float = lerpf(s[3], s[4], t)
 			var pitch: float = lerpf(s[5], s[6], t)
 			var way: float = s[9] if s.size() > 9 else 1.2
