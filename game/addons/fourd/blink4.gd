@@ -7,18 +7,23 @@ extends Mechanic4
 const DIAL := 2.4
 const DIAL_MAX := 3.0
 const NOTCH := 0.25
-## The rim about his view while held, an arm ahead (half-width, half-height, thickness): open, shut.
-const OPEN := Color(0.55, 1.0, 0.75)
-const SHUT := Color(1.0, 0.3, 0.25)
+## The rim about his view while held, an arm ahead, a ring (half-width, half-height, band width). Open: a whole ring of
+## DUST motes in the colour of the side dialled (Slide4.ANA, KATA); shut: a stone-grey band with a GAP (rad) at the top.
+const SHUT := Color(0.24, 0.25, 0.27)
 const ARM := 1.0
-const RIM := Vector3(1.15, 0.62, 0.03)
+const RIM := Vector3(1.15, 0.62, 0.008)
+const DUST := 160
+const GAP := 0.3
+const SHADER := preload("res://addons/fourd/rim.gdshader")
 
 var held := false
 ## How far along w from his the held blink lands.
 var dial := 0.0
 var _mesh: ImmediateMesh
-var _mat: StandardMaterial3D
+var _mat: ShaderMaterial
 var _drawn := false
+## Seconds held (the dust drifts round).
+var _t := 0.0
 
 func _init() -> void:
 	id = "blink"
@@ -56,37 +61,50 @@ func step(w: Walker4, _i: Intent) -> void:
 
 func view() -> Node3D:
 	_mesh = ImmediateMesh.new()
-	_mat = StandardMaterial3D.new()
-	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat.vertex_color_use_as_albedo = true
-	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mat.no_depth_test = true
+	_mat = ShaderMaterial.new()
+	_mat.shader = SHADER
 	var n := MeshInstance3D.new()
 	n.mesh = _mesh
 	n.transform = Transform3D(Pack4.TO_GODOT, Vector3.ZERO)
 	return n
 
-## A thin rim about his view an arm ahead, coloured by whether the held blink lands.
+## A ring about his view an arm ahead: whole dust where the held blink lands, a dark band with a gap where it does not.
 func _draw(w: Walker4) -> void:
 	_mesh.clear_surfaces()
 	_drawn = held
 	if not held:
+		_t = 0.0
 		return
+	_t += Walker4.DT
 	var b := w.basis()
 	var r := Vector3(b[0].x, b[0].y, b[0].z)
 	var u := Vector3(b[1].x, b[1].y, b[1].z)
 	var e := w.eye()
 	var c := Vector3(e.x, e.y, e.z) + Vector3(b[2].x, b[2].y, b[2].z) * ARM
-	var x := r * RIM.x
-	var y := u * RIM.y
-	var t := RIM.z
+	var at := func(a: float, out: float) -> Vector3: return c + r * cos(a) * (RIM.x + out) + u * sin(a) * (RIM.y + out)
 	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _mat)
-	_mesh.surface_set_color(OPEN if open(w, dial) else SHUT)
-	for q in [[c - x - y, c + x - y, u * t], [c - x + y - u * t, c + x + y - u * t, u * t], [c - x - y, c - x + y, -r * t],
-			[c + x - y, c + x + y, r * t]]:
-		var a: Vector3 = q[0]
-		var d: Vector3 = q[1]
-		var h: Vector3 = q[2]
-		for v in [a, d, d + h, a, d + h, a + h]:
-			_mesh.surface_add_vertex(v)
+	if open(w, dial):
+		var col := (Slide4.ANA if dial > 0.0 else Slide4.KATA).srgb_to_linear()
+		for k in DUST:
+			var h := fposmod(sin(k * 12.9898) * 43758.5453, 1.0)
+			var g := fposmod(h * 7.31, 1.0)
+			var p: Vector3 = at.call(TAU * (k + h) / DUST + 0.15 * _t * (1.0 if k % 2 == 0 else -0.6), RIM.z * 2.0 * (g - 0.5))
+			var s := RIM.z * (0.35 + 0.5 * h)
+			col.a = 0.55 + 0.45 * sin(_t * (2.0 + 3.0 * g) + TAU * h)
+			_mesh.surface_set_color(col)
+			for q in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
+				_mesh.surface_set_uv(Vector2(q[0] * 0.5 + 0.5, q[1] * 0.5 + 0.5))
+				_mesh.surface_set_uv2(Vector2(1, 0))
+				_mesh.surface_add_vertex(p + (r * q[0] + u * q[1]) * s)
+	else:
+		_mesh.surface_set_color(SHUT.srgb_to_linear())
+		var n := 96
+		for k in n:
+			var a0 := PI / 2 + GAP + (TAU - 2.0 * GAP) * k / n
+			var a1 := PI / 2 + GAP + (TAU - 2.0 * GAP) * (k + 1) / n
+			var h := RIM.z * 0.5
+			for v in [at.call(a0, -h), at.call(a1, -h), at.call(a1, h), at.call(a0, -h), at.call(a1, h), at.call(a0, h)]:
+				_mesh.surface_set_uv(Vector2.ZERO)
+				_mesh.surface_set_uv2(Vector2.ZERO)
+				_mesh.surface_add_vertex(v)
 	_mesh.surface_end()

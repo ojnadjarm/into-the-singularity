@@ -38,6 +38,7 @@ const FLAME := 2
 ## His lamp from his eye along his up and forward (main.gd's hand).
 const HAND := Vector2(-0.35, 0.3)
 const SHADER := preload("res://addons/fourd/moth.gdshader")
+const MOTE := preload("res://addons/fourd/mote.gdshader")
 
 ## A seal in a flue's mouth: a moth within WAKE of it (4D) wakes it, and its door steps aside along w while it is
 ## awake and HOLD s after, never onto him.
@@ -472,14 +473,34 @@ static func mesh() -> ArrayMesh:
 				st.add_vertex(q)
 	return st.commit()
 
-## The swarm drawn at the slice: each moth its mesh at its cut's share, its weak light at its middle, each seal's glow.
+## The swarm drawn at the slice: each moth its mesh at its cut's share (a steady point under POINT of it), the motes it
+## sheds, its weak light at its middle, each seal's glow.
 class View extends Node3D:
+	## Under this share of its span a moth is drawn as one point; its least pixels across, radius (m) and light (linear).
+	const POINT := 0.3
+	const POINT_PX := 2.0
+	const POINT_R := 0.0015
+	const POINT_LIGHT := Color(0.5, 0.44, 0.33)
+	## Motes a moth sheds, one each DROP s (each hangs 0.3 s: mote.gdshader), their least pixels, radius (m) and light.
+	const MOTES := 4
+	const DROP := 0.075
+	const MOTE_PX := 2.0
+	const MOTE_R := 0.004
+	const MOTE_LIGHT := Color(0.75, 0.6, 0.38)
+
 	var swarm: Swarm:
 		set(s):
 			if s != swarm:
 				swarm = s
 				_build()
 	var _mm: MultiMeshInstance3D
+	var _mat: ShaderMaterial
+	## The motes and points: moth i's motes at i * MOTES + k, its point at count * MOTES + i.
+	var _dust: MultiMeshInstance3D
+	var _dust_mat: ShaderMaterial
+	var _clock := 0.0
+	var _drop := PackedFloat32Array()
+	var _shed := PackedInt32Array()
 	var _light: OmniLight3D
 	var _light4: Light4
 	var _glows: Array = []
@@ -493,18 +514,44 @@ class View extends Node3D:
 		_glows.clear()
 		if swarm == null:
 			return
+		var n := swarm.p.size()
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.mesh = Moth4.mesh()
-		mm.instance_count = swarm.p.size()
+		mm.instance_count = n
 		_mm = MultiMeshInstance3D.new()
 		_mm.multimesh = mm
-		var mat := ShaderMaterial.new()
-		mat.shader = SHADER
-		_mm.material_override = mat
+		_mat = ShaderMaterial.new()
+		_mat.shader = SHADER
+		_mm.material_override = _mat
 		_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_mm)
+		var dm := MultiMesh.new()
+		dm.transform_format = MultiMesh.TRANSFORM_3D
+		dm.use_colors = true
+		dm.use_custom_data = true
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2, 2)
+		dm.mesh = quad
+		dm.instance_count = n * (MOTES + 1)
+		var none := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO)
+		for k in dm.instance_count:
+			dm.set_instance_transform(k, none)
+			dm.set_instance_color(k, Color.BLACK)
+			dm.set_instance_custom_data(k, Color(MOTE_PX, -1e3, 0.0, 0.0) if k < n * MOTES else Color(POINT_PX, 0.0, 0.0, 1.0))
+		_dust = MultiMeshInstance3D.new()
+		_dust.multimesh = dm
+		_dust_mat = ShaderMaterial.new()
+		_dust_mat.shader = MOTE
+		_dust.material_override = _dust_mat
+		_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_dust.custom_aabb = AABB(Vector3(-1e4, -1e4, -1e4), Vector3(2e4, 2e4, 2e4))
+		add_child(_dust)
+		_drop.resize(n)
+		_shed.resize(n)
+		for i in n:
+			_drop[i] = fposmod(swarm._phase[i], DROP)
 		_light = OmniLight3D.new()
 		_light.light_color = Color(0.92, 0.86, 0.72)
 		_light.omni_range = 2.5
@@ -527,24 +574,44 @@ class View extends Node3D:
 		visible = swarm != null
 		if swarm == null:
 			return
+		_clock += delta
 		var f := Engine.get_physics_interpolation_fraction()
 		var sw := Loft4.w
 		var mm := _mm.multimesh
-		for i in swarm.p.size():
+		var dm := _dust.multimesh
+		var n := swarm.p.size()
+		var mote := Basis.from_scale(Vector3.ONE * MOTE_R)
+		var point := Basis.from_scale(Vector3.ONE * POINT_R)
+		var none := Basis.from_scale(Vector3.ZERO)
+		for i in n:
 			var q := swarm.was[i].lerp(swarm.p[i], f)
+			var at := Vector3(q.x, q.y, q.z)
+			if _clock >= _drop[i]:
+				_drop[i] = _clock + DROP
+				_shed[i] += 1
+				var k := i * MOTES + _shed[i] % MOTES
+				dm.set_instance_transform(k, Transform3D(mote, at))
+				dm.set_instance_color(k, MOTE_LIGHT)
+				dm.set_instance_custom_data(k, Color(MOTE_PX, _clock, q.w, 0.0))
 			var s := Moth4.shown(q.w - sw)
-			if s <= 0.0:
-				mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(q.x, q.y, q.z)))
+			var pi := n * MOTES + i
+			if s < POINT:
+				mm.set_instance_transform(i, Transform3D(none, at))
+				dm.set_instance_transform(pi, Transform3D(point if s > 0.0 else none, at))
+				dm.set_instance_color(pi, POINT_LIGHT)
 				continue
+			dm.set_instance_transform(pi, Transform3D(none, at))
 			var v := swarm.v[i]
 			var fwd := Vector3(v.x, v.y, v.z)
 			fwd = fwd / fwd.length() if fwd.length() > 0.05 else Vector3(1, 0, 0)
 			var right := Vector3(0, 0, 1).cross(fwd)
 			right = right.normalized() if right.length() > 0.1 else Vector3(0, 1, 0)
 			var up := fwd.cross(right)
-			var b := Basis(right, up, fwd) * (s * SIZE)
-			mm.set_instance_transform(i, Transform3D(b, Vector3(q.x, q.y, q.z)))
-			mm.set_instance_custom_data(i, Color(swarm._phase[i], 7.0 + 4.0 * fposmod(swarm._phase[i] * 1.7, 1.0), s, 0.0))
+			mm.set_instance_transform(i, Transform3D(Basis(right, up, fwd) * (s * SIZE), at))
+			mm.set_instance_custom_data(i, Color(swarm._phase[i], 10.0 + 4.0 * fposmod(swarm._phase[i] * 1.7, 1.0), s, 0.0))
+		var a := swarm._aim
+		_mat.set_shader_parameter("aim", to_global(Vector3(a.x, a.y, a.z)))
+		_dust_mat.set_shader_parameter("now", _clock)
 		var m := swarm.mid
 		_light.position = Vector3(m.x, m.y, m.z)
 		_light4.w = m.w
