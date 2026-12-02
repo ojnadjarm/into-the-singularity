@@ -52,11 +52,12 @@ func walker() -> Walker4:
 	w.sea = -5.0
 	return w
 
-## A flame on the pillar behind him, a moon on the far ledge (the way on, faint from his start) and its bounce.
+## A cage lantern under the first arch behind him, a moon down the nave onto the far ledge's door (the way on: from
+## his start it lights the far arches) and its bounce.
 func lights() -> Array[Room4.Lit]:
-	var moon := Room4.Lit.new("moon", Vector3(X0 + 2.0, -0.8, 4.5), 2.4, 700.0, 2.6, RoomRig4.COLD,
-		Vector3(X0 + 3.6, 0.0, 0.0), 45.0)
-	return [Room4.Lit.new("flame", Vector3(X0 - 2.35, 1.5, RoomRig4.FLAME_Z), 0.0, 40.0, RoomRig4.FLAME_REACH), moon,
+	var moon := Room4.Lit.new("moon", Vector3(X0 + 0.6, -0.8, 4.2), 2.4, 2500.0, 4.0, RoomRig4.COLD,
+		Vector3(X0 + 4.8, 0.1, 1.0), 60.0)
+	return [Room4.Lit.new("flame", Vector3(X0 - 2.35, 0.0, 3.4), 0.0, 400.0, RoomRig4.FLAME_REACH), moon,
 		RoomRig4.bounce_of(moon, space())]
 
 ## On the far ledge.

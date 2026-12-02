@@ -1,7 +1,8 @@
 extends "res://rooms/chamber.gd"
 ## Hold fast's room, the barred door: a cell on the chamber's floor before its door, its front wall pierced by a doorway
-## that is open only on w -0.4..0.4, a banded stone bar across it on the same w. Slid, the bar is gone and so is the
-## doorway; held and slid 0.7, the bar comes along; let go and slid back, the doorway is open and out to the gallery.
+## that is open only on w -0.4..0.4, a bar across it (one oak beam, three iron bands) on the same w. Slid, the bar is
+## gone and so is the doorway; held and slid 0.7, the bar comes along; let go and slid back, the doorway is open and out
+## to the gallery.
 
 ## The cell's sides, back and front wall about the doorway on every w; the doorway's fill off its w.
 const WALLS := [
@@ -17,8 +18,12 @@ const WALLS := [
 ## The bar, against the wall across the doorway and both jambs, and its three iron bands.
 const BAR := [Vector4(-2.2, -6.9, 0.55, -0.4), Vector4(-0.8, -6.9 + 0.16, 0.8, 0.4)]
 const BANDS := [-1.95, -1.5, -1.05]
-const BAND := Vector3(0.05, 0.015, 0.015)
+const BAND := Vector3(0.035, 0.012, 0.012)
+## The oak's tone over the wood's colour.
+const OAK := 1.3
 const FLOOR := -0.00038
+## The cage lantern under the vault's boss, behind and over his start.
+const LANTERN := Vector3(-1.5, -4.75, 3.25)
 
 var bar: Body4
 var _s: Space4
@@ -37,7 +42,8 @@ func space() -> Space4:
 		_s = Space4.read("res://pack/chamber.json")
 		for b in WALLS:
 			_s.add(Space4.Box.new(b[0], b[1]))
-		var lofts: Array[Pack4.Loft] = [box_loft("bar", "stone", BAR[0], BAR[1])]
+		var lofts: Array[Pack4.Loft] = [box_loft("bar", "wood", BAR[0], BAR[1])]
+		lofts[0].uv2.fill(Vector2(0, OAK))
 		for x in BANDS:
 			var lo := Vector4(x - BAND.x, BAR[0].y, BAR[0].z - BAND.z, BAR[0].w)
 			var hi := Vector4(x + BAND.x, BAR[1].y + BAND.y, BAR[1].z + BAND.z, BAR[1].w)
@@ -54,11 +60,12 @@ func walker() -> Walker4:
 		mech().let_go()
 	return super()
 
-## A flame behind him, a moon beyond the doorway shining in under the bar, its bounce; on the hall's rig, so none thick.
+## A cage lantern hung behind and over him (his shadow leads, the vault is warm), a moon beyond the doorway in under
+## its lintel, the bar's shadow across it, and its bounce; on the hall's rig, so none thick.
 func lights() -> Array[Room4.Lit]:
-	var moon := Room4.Lit.new("moon", Vector3(-1.5, -8.6, 3.0), 0.0, 300.0, RoomRig4.FLAME_REACH, RoomRig4.COLD,
-		Vector3(-1.5, -6.0, 0.0), 30.0)
-	return [flame_behind(15.0), moon, RoomRig4.bounce_of(moon, space())]
+	var moon := Room4.Lit.new("moon", Vector3(-2.4, -8.4, 3.3), 0.0, 1000.0, RoomRig4.FLAME_REACH, RoomRig4.COLD,
+		Vector3(-1.2, -6.15, 0.0), 40.0)
+	return [Room4.Lit.new("flame", LANTERN, 0.0, 22.0, RoomRig4.FLAME_REACH), moon, RoomRig4.bounce_of(moon, space())]
 
 ## On the gallery beyond the chamber's door, as the slide room's.
 func out(w: Walker4) -> bool:

@@ -1,40 +1,14 @@
 {
  "room": "raft",
  "place": [
-  30.9,
+  28.5,
   0.0,
   0.0,
-  2.4
+  0.0
  ],
  "yaw": 0.0,
- "pitch": -0.35,
+ "pitch": 0.12,
  "lamp": "lit",
- "state": [
-  [
-   {
-    "fwd": 1.0
-   },
-   60
-  ],
-  [
-   {
-    "pitch": -1.2
-   },
-   1
-  ],
-  [
-   {
-    "use": true
-   },
-   1
-  ],
-  [
-   {
-    "use": true,
-    "slide": 1.0
-   },
-   120
-  ]
- ],
+ "state": [],
  "target": "~/drop/T2175/concept/7-bent.png"
 }

@@ -14,6 +14,8 @@ const WALLS := [
 ]
 const QUAD := [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
 
+## The bounce's share of the rule's, inside four walls 2 m apart.
+const SHUT := 0.1
 ## The floor's top under the cell.
 const FLOOR := -0.00038
 
@@ -35,12 +37,14 @@ func space() -> Space4:
 			_cell.add(Space4.Box.new(b[0], b[1]))
 	return _cell
 
-## A flame behind him, a moon down into the open cell at its shut front wall, its bounce; on the hall's rig, so none
-## thick.
+## A flame behind him, a moon down through the ceiling's break onto the walled-up doorway, its bounce (the cell is
+## shut round it: a share of the rule's); on the hall's rig, so none thick.
 func lights() -> Array[Room4.Lit]:
-	var moon := Room4.Lit.new("moon", Vector3(-1.5, -5.6, 6.0), 0.0, 300.0, RoomRig4.FLAME_REACH, RoomRig4.COLD,
-		Vector3(-1.5, -6.6, 0.0), 25.0)
-	return [flame_behind(15.0), moon, RoomRig4.bounce_of(moon, space())]
+	var moon := Room4.Lit.new("moon", Vector3(-1.9, -4.2, 6.0), 0.0, 3000.0, RoomRig4.FLAME_REACH, RoomRig4.COLD,
+		Vector3(-1.8, -6.9, 1.3), 25.0)
+	var bounce := RoomRig4.bounce_of(moon, space())
+	bounce.watts *= SHUT
+	return [flame_behind(15.0), moon, bounce]
 
 ## On the gallery beyond the door, as the slide room's.
 func out(w: Walker4) -> bool:
