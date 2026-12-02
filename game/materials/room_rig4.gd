@@ -1,0 +1,183 @@
+class_name RoomRig4
+extends Node3D
+## A room's light (art plan rule 1: black, one cold key, one warm flame, one bounce) in pack coordinates: the lights it
+## declares hung on load, and air(): the hall's haze, a mist and motes in each shaft that follow its light along w.
+
+const DUST := preload("res://materials/dust.gdshader")
+const COLD := Color(0.34, 0.5, 1.0)
+## A bounce's watts as a share of its key's, and how far it sits off the first solid on the key's axis.
+const BOUNCE := 0.05
+const OFF := 0.3
+## m over the floor a flame hangs, and the reach along w of a flame no rule placed (never thick).
+const FLAME_Z := 1.9
+const FLAME_REACH := 1.2
+const MOTES := 300
+## A shaft's half angle (degrees): a pool on the floor, not a room lit wall to wall.
+const SHAFT_ANGLE := 30.0
+## The hall's haze factor of its shaft (rig.json), for a cold key's beam.
+const BEAM_HAZE := 8.0
+## A mist's density in a shaft at the light's own w, over the room's haze.
+const MIST := 0.06
+## m across a mist at the far end, a share of the cone's own width there.
+const MIST_SHARE := 0.6
+
+## [mist FogVolume or motes, its Light4, density or gain at its own w].
+var _air: Array = []
+var _seen := NAN
+
+func _init(room: Room4 = null) -> void:
+	if room == null:
+		return
+	var ls := room.lights()
+	for i in ls.size():
+		add_child(hang(ls[i], i))
+
+func _process(_delta: float) -> void:
+	if Loft4.w == _seen:
+		return
+	_seen = Loft4.w
+	for a in _air:
+		var g := Light4.gain(a[1].w - Loft4.w, a[1].reach)
+		if a[0] is FogVolume:
+			(a[0].material as FogMaterial).density = a[2] * g
+		else:
+			(a[0].multimesh.mesh.material as ShaderMaterial).set_shader_parameter("gain", a[2] * g)
+
+## A room's light as hung: a flame (with its small fire), a lamp (a lantern, no shadow), a bounce (no shadow, no air),
+## a fill omni; a shaft a spot down, a moon a cold spot at its aim; the hall's reach by the root of its watts.
+static func hang(l: Room4.Lit, i: int) -> Light3D:
+	var out: Light3D
+	if l.kind in ["shaft", "moon"]:
+		var s := SpotLight3D.new()
+		s.shadow_enabled = true
+		if l.kind == "moon":
+			var way := (l.aim - l.at).normalized()
+			s.basis = Basis.looking_at(way, Vector3.RIGHT if absf(way.x) < 0.9 else Vector3.UP)
+			s.spot_angle = l.cone / 2.0
+			s.spot_range = maxf(2.0 * Rig4.REACH * sqrt(l.watts), l.at.distance_to(l.aim) * 1.5)
+			s.spot_attenuation = 2.0
+		else:
+			s.spot_range = 12.0
+			s.spot_angle = SHAFT_ANGLE
+		s.light_volumetric_fog_energy = BEAM_HAZE * Rig4.HAZE
+		out = s
+	else:
+		var o := OmniLight3D.new()
+		o.omni_range = 16.0 if l.kind == "fill" else Rig4.REACH * sqrt(l.watts)
+		o.omni_attenuation = 2.0
+		o.shadow_enabled = l.kind == "flame"
+		o.light_volumetric_fog_energy = 0.0 if l.kind == "bounce" else 0.25 * Rig4.HAZE
+		out = o
+	out.add_child(Light4.new(l.w, Light4.energy_of(l.watts), l.reach))
+	if l.kind in ["flame", "lamp"]:
+		out.add_child(_fire())
+	out.name = "%s%d" % [l.kind, i]
+	out.position = l.at
+	out.light_color = Look4.shown(l.color)
+	out.add_to_group(Room4.LIGHTS)
+	return out
+
+## A key's bounce: a shadowless omni of BOUNCE of its watts, its colour times the stone's, OFF back up its axis from the
+## first solid the axis meets (at the key's w) past skip m of it (a shaft above its oculus skips the ceiling).
+static func bounce_of(key: Room4.Lit, space: Space4, skip := 0.0) -> Room4.Lit:
+	var axis := (key.aim - key.at).normalized()
+	var p := key.at + axis * skip
+	for k in 600:
+		if space.solid(Vector4(p.x, p.y, p.z, key.w)):
+			break
+		p += axis * 0.05
+	var stone: Color = Look4.MATERIALS.stone.color
+	var hue := stone / maxf(stone.r, maxf(stone.g, stone.b))
+	return Room4.Lit.new("bounce", p - axis * OFF, key.w, key.watts * BOUNCE, key.reach,
+		Color(key.color.r * hue.r, key.color.g * hue.g, key.color.b * hue.b))
+
+## The hall's haze in env; in each cold key's beam a mist down to its bounce (or the first solid) and MOTES motes, both as
+## thick as its light at the slice's w.
+func air(env: Environment, room: Room4) -> void:
+	var a: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://pack/rig.json")).air
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = a.haze
+	env.volumetric_fog_albedo = Look4.shown(Color(a.haze_color[0], a.haze_color[1], a.haze_color[2]))
+	env.volumetric_fog_anisotropy = a.anisotropy
+	env.volumetric_fog_length = 64.0
+	env.volumetric_fog_ambient_inject = 0.0
+	env.volumetric_fog_gi_inject = 0.0
+	var space := room.space()
+	for c in get_children():
+		if not (c is SpotLight3D):
+			continue
+		var l4: Light4 = c.get_child(0)
+		var top: Vector3 = c.position
+		var way: Vector3 = c.basis * Vector3.FORWARD
+		var end := top
+		for b in get_children():
+			var d: Vector3 = b.position - top
+			if String(b.name).begins_with("bounce") and d.dot(way) > 0.0 and (d - way * d.dot(way)).length() < 0.01:
+				end = b.position + way * OFF
+		for k in 600 if end == top else 0:
+			end += way * 0.05
+			if space and space.solid(Vector4(end.x, end.y, end.z, l4.w)):
+				break
+		var length := top.distance_to(end)
+		var r := maxf(0.15, length * tan(deg_to_rad(c.spot_angle)) * MIST_SHARE)
+		var up := Vector3.RIGHT if absf(way.x) < 0.9 else Vector3.UP
+		var turn := Basis.looking_at(way, up) * Basis(Vector3.RIGHT, PI / 2.0)
+		var mist := FogVolume.new()
+		mist.shape = RenderingServer.FOG_VOLUME_SHAPE_CONE
+		mist.size = Vector3(2.0 * r, length, 2.0 * r)
+		# the cone's tip up its local y: at the light
+		mist.transform = Transform3D(turn, (top + end) / 2.0)
+		var fog := FogMaterial.new()
+		fog.albedo = c.light_color
+		fog.density = MIST
+		mist.material = fog
+		add_child(mist)
+		_air.append([mist, l4, MIST])
+		var motes := _motes(top, end, r, c.light_color)
+		add_child(motes)
+		_air.append([motes, l4, 0.2])
+	_seen = NAN
+
+## MOTES motes in the cone from top to end (r across there).
+static func _motes(top: Vector3, end: Vector3, r: float, tint: Color) -> MultiMeshInstance3D:
+	var axis := end - top
+	var side := axis.cross(Vector3.RIGHT if absf(axis.normalized().x) < 0.9 else Vector3.UP).normalized()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2181
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.012, 0.012)
+	var mat := ShaderMaterial.new()
+	mat.shader = DUST
+	mat.set_shader_parameter("tint", tint)
+	quad.material = mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = quad
+	mm.instance_count = MOTES
+	for i in MOTES:
+		var t := rng.randf_range(0.05, 1.0)
+		var p := top + axis * t + (side * r * t * sqrt(rng.randf())).rotated(axis.normalized(), rng.randf() * TAU)
+		mm.set_instance_transform(i, Transform3D(Basis(), p))
+	var out := MultiMeshInstance3D.new()
+	out.name = "motes"
+	out.multimesh = mm
+	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return out
+
+## A flame's small fire, standing up pack z.
+static func _fire() -> MeshInstance3D:
+	var fire := MeshInstance3D.new()
+	var m := SphereMesh.new()
+	m.radius = 0.035
+	m.height = 0.16
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color.BLACK
+	mat.emission_enabled = true
+	mat.emission = Look4.shown(Look4.WARM)
+	mat.emission_energy_multiplier = Rig4.FLAME
+	m.material = mat
+	fire.mesh = m
+	# the mesh stands along y: pack up is z
+	fire.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, 0, 0.1))
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return fire

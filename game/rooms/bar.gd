@@ -54,6 +54,12 @@ func walker() -> Walker4:
 		mech().let_go()
 	return super()
 
+## A flame behind him, a moon beyond the doorway shining in under the bar, its bounce; on the hall's rig, so none thick.
+func lights() -> Array[Room4.Lit]:
+	var moon := Room4.Lit.new("moon", Vector3(-1.5, -8.6, 3.0), 0.0, 300.0, RoomRig4.FLAME_REACH, RoomRig4.COLD,
+		Vector3(-1.5, -6.0, 0.0), 30.0)
+	return [flame_behind(15.0), moon, RoomRig4.bounce_of(moon, space())]
+
 ## On the gallery beyond the chamber's door, as the slide room's.
 func out(w: Walker4) -> bool:
 	return w.feet.x > -6.8 and w.feet.x < -0.5 and w.feet.y > -12.5 and w.feet.y < -11.3 and absf(w.feet.z) < 0.05

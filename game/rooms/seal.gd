@@ -126,9 +126,11 @@ func mech() -> Mechanic4:
 		_mech = b
 	return _mech
 
-## The moonlight down the oculus and a flame by the far door; no fill.
+## The moonlight down the oculus, a flame by the far door, the moon's bounce; no fill.
 func lights() -> Array[Room4.Lit]:
-	return [Room4.Lit.new("shaft", SHAFT[0], SHAFT[1], SHAFT[2], SHAFT[3], SHAFT[4]), Room4.Lit.new("flame", FLAME[0], FLAME[1], FLAME[2], FLAME[3])]
+	var moon := Room4.Lit.new("shaft", SHAFT[0], SHAFT[1], SHAFT[2], SHAFT[3], SHAFT[4])
+	return [moon, Room4.Lit.new("flame", FLAME[0], FLAME[1], FLAME[2], FLAME[3]),
+		RoomRig4.bounce_of(moon, space(), SHAFT[0].z - CEIL + 0.1)]
 
 ## In the corridor past the door.
 func out(w: Walker4) -> bool:

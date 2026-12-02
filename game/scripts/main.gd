@@ -1,14 +1,16 @@
 extends Node3D
 ## Composition root: a room (the chamber by default, SMOKE_ROOM picks one) cut at the player's w with the look
-## (materials, the dark; in the chamber the rig and its air; the room's own lights; his lamp, lit or hooded as the room
-## says, and the dust it finds beside the cut), the player at the room's start, a w readout, its key card; Esc opens the
-## hub; SMOKE lines and quit when SMOKE_SECONDS is set (SMOKE_STILL: the last frame saved there as a png).
+## (materials, the dark; in the chamber the rig and its air; the room's own lights and air, RoomRig4; his lamp, lit or
+## hooded as the room says, and the dust it finds beside the cut), the player at the room's start, a w readout, its key
+## card; Esc opens the hub; SMOKE lines and quit when SMOKE_SECONDS is set (SMOKE_STILL: the last frame saved there as a
+## png).
 
 const RING := 8192
 ## His lamp from his eye: in his right hand, so shadows show.
 const HAND := Vector3(0.3, -0.35, -0.3)
-## His lamp's watts in the hand: the film's 250 burn out all that is near an eye beside it.
-const HAND_WATTS := 60.0
+## His lamp's watts in the hand: the film's 250 burn out all that is near an eye beside it; over 10 a passage is lit
+## wall to wall and the room's own light reads no more (T2181).
+const HAND_WATTS := 10.0
 const CHAMBER := preload("res://rooms/chamber.gd")
 
 var smoke_seconds := float(OS.get_environment("SMOKE_SECONDS")) if OS.has_environment("SMOKE_SECONDS") else 0.0
@@ -97,9 +99,9 @@ func play(r: Room4) -> void:
 		_stage.add_child(rig)
 		rig.air(_env.environment)
 		Rig4.share(lamp)
-	var ls := r.lights()
-	for i in ls.size():
-		_stage.add_child(_hang(ls[i], i))
+	var lit := RoomRig4.new(r)
+	_stage.add_child(lit)
+	lit.air(_env.environment, r)
 	add_child(_stage)
 	move_child(_stage, 0)
 	add_child(_env)
@@ -122,44 +124,6 @@ func play(r: Room4) -> void:
 	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_card.add_child(card)
 	_resume()
-
-## A room's light as hung on its stage: a fill or flame an omni (a flame with its small fire), a shaft a spot down.
-static func _hang(l: Room4.Lit, i: int) -> Light3D:
-	var out: Light3D
-	if l.kind == "shaft":
-		var s := SpotLight3D.new()
-		s.spot_range = 12.0
-		s.spot_angle = 40.0
-		s.shadow_enabled = true
-		out = s
-	else:
-		var o := OmniLight3D.new()
-		o.omni_range = 16.0 if l.kind == "fill" else 12.0
-		o.omni_attenuation = 2.0
-		o.shadow_enabled = l.kind == "flame"
-		out = o
-	out.add_child(Light4.new(l.w, Light4.energy_of(l.watts), l.reach))
-	if l.kind == "flame":
-		var fire := MeshInstance3D.new()
-		var m := SphereMesh.new()
-		m.radius = 0.035
-		m.height = 0.16
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color.BLACK
-		mat.emission_enabled = true
-		mat.emission = Look4.shown(Look4.WARM)
-		mat.emission_energy_multiplier = Rig4.FLAME
-		m.material = mat
-		fire.mesh = m
-		# the mesh stands along y: pack up is z
-		fire.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, 0, 0.1))
-		fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		out.add_child(fire)
-	out.name = "%s%d" % [l.kind, i]
-	out.position = l.at
-	out.light_color = Look4.shown(l.color)
-	out.add_to_group(Room4.LIGHTS)
-	return out
 
 func _process(delta: float) -> void:
 	readout.text = "w %.2f" % player.walker.feet.w

@@ -48,6 +48,11 @@ func space() -> Space4:
 			_space.add(Space4.Box.new(b[0], b[1]))
 	return _space
 
+## A flame on the wall behind him, a moon on the floor before the alcoves (the way on) and its bounce.
+func lights() -> Array[Room4.Lit]:
+	var moon := Room4.Lit.new("moon", Vector3(3.5, -1.6, 2.7), 3.0, 500.0, 2.6, RoomRig4.COLD, Vector3(5.5, 0.4, 0.0), 70.0)
+	return [flame_behind(), moon, RoomRig4.bounce_of(moon, space())]
+
 ## In the gold's alcove.
 func out(w: Walker4) -> bool:
 	return w.feet.x > IN_X and w.feet.w > ALCOVE_W[2] - 1.0

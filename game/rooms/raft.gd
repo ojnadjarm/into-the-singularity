@@ -52,6 +52,13 @@ func walker() -> Walker4:
 	w.sea = -5.0
 	return w
 
+## A flame on the pillar behind him, a moon on the far ledge (the way on, faint from his start) and its bounce.
+func lights() -> Array[Room4.Lit]:
+	var moon := Room4.Lit.new("moon", Vector3(X0 + 2.0, -0.8, 4.5), 2.4, 700.0, 2.6, RoomRig4.COLD,
+		Vector3(X0 + 3.6, 0.0, 0.0), 45.0)
+	return [Room4.Lit.new("flame", Vector3(X0 - 2.35, 1.5, RoomRig4.FLAME_Z), 0.0, 40.0, RoomRig4.FLAME_REACH), moon,
+		RoomRig4.bounce_of(moon, space())]
+
 ## On the far ledge.
 func out(w: Walker4) -> bool:
 	return w.feet.x > X0 + 2.5 and w.feet.w > 1.9 and w.feet.w < 2.9 and absf(w.feet.z) < 0.05

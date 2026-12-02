@@ -81,7 +81,7 @@ func test_a_room_gets_the_lights_it_declares_on_load_and_loses_them_on_leave() -
 	var placed := get_tree().get_nodes_in_group(Room4.LIGHTS)
 	var kinds := placed.map(func(n: Node) -> String: return String(n.name).rstrip("0123456789"))
 	kinds.sort()
-	assert_eq(kinds, ["flame", "flame", "shaft"])
+	assert_eq(kinds, ["bounce", "flame", "flame", "shaft"])
 	for i in placed.size():
 		var l: Room4.Lit = thicket.lights()[i]
 		var l4: Light4 = placed[i].get_child(0)
@@ -91,7 +91,7 @@ func test_a_room_gets_the_lights_it_declares_on_load_and_loses_them_on_leave() -
 	for n in placed:
 		assert_false(is_instance_valid(n), "the thicket's lights gone")
 	var bowl := get_tree().get_nodes_in_group(Room4.LIGHTS)
-	assert_eq(bowl.map(func(n: Node) -> String: return n.name), ["fill0"])
+	assert_eq(bowl.map(func(n: Node) -> String: return n.name), ["flame0", "moon1", "bounce2"])
 
 ## T2167: a room that declares the lamp hooded starts hooded (and stays so as he plays); the others start lit.
 func test_a_room_that_declares_the_lamp_hooded_starts_hooded() -> void:

@@ -62,6 +62,7 @@ func lights() -> Array[Room4.Lit]:
 	var out: Array[Room4.Lit] = [Room4.Lit.new("shaft", MOON[0], MOON[1], MOON[2], MOON[3], MOON[4])]
 	for f in FLAMES:
 		out.append(Room4.Lit.new("flame", f[0], f[1], f[2], f[3]))
+	out.append(RoomRig4.bounce_of(out[0], space()))
 	return out
 
 ## Stone (floor, walls about the high doorway, the passage past it, the ceiling, the gallery) and the bed: [lo, hi, material].

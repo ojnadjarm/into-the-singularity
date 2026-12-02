@@ -67,11 +67,10 @@ func walker() -> Walker4:
 func out(w: Walker4) -> bool:
 	return w.feet.x > WALL + 0.5 and absf(w.feet.z - PIT) < 0.05 and w.up == Vector3(0, 0, 1)
 
-## A flame in the low passage past the door, the moon over the flight, a low fill by the wheel.
+## A flame behind him, the moon over the flight and its bounce.
 func lights() -> Array[Room4.Lit]:
-	return [Room4.Lit.new("flame", Vector3(WALL + 1.6, -0.9, PIT + 1.8), 0.0, 170.0),
-		Room4.Lit.new("shaft", Vector3(EDGE + 1.2, -0.8, CEIL - 0.3), 0.0, 380.0, 100.0, Color(0.34, 0.5, 1.0)),
-		Room4.Lit.new("fill", Vector3(X0 + 1.5, 0.8, 2.6), 0.0, 30.0)]
+	var moon := Room4.Lit.new("shaft", Vector3(EDGE + 1.2, -0.8, CEIL - 0.3), 0.0, 380.0, 100.0, RoomRig4.COLD)
+	return [flame_behind(), moon, RoomRig4.bounce_of(moon, space())]
 
 ## Stone: the ledge, the pit's floor running on through the door, the walls, the blank wall with its low doorway, the
 ## low passage, the ceiling, the wheel's post.

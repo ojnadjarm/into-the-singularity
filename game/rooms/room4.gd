@@ -16,8 +16,9 @@ var _mech: Mechanic4
 ## The group of the lights the hub hangs for a room.
 const LIGHTS := "room_lights"
 
-## A light the room hangs (pack coordinates): a flame (a small fire you see), a shaft (a spot shining down) or a fill
-## (warm, no fire); its w, watts, reach along w, colour.
+## A light the room hangs (pack coordinates, RoomRig4.hang): a flame (a small fire you see), a lamp (a hanging lantern,
+## no shadow), a shaft (a spot shining down), a moon (a cold shadowed spot at its aim, its cone the whole angle in
+## degrees), a bounce (RoomRig4.bounce_of) or a fill (no fire; no room uses it); its w, watts, reach along w, colour.
 class Lit:
 	var kind: String
 	var at: Vector3
@@ -25,14 +26,19 @@ class Lit:
 	var watts: float
 	var reach: float
 	var color: Color
+	var aim: Vector3
+	var cone: float
 
-	func _init(kind_: String, at_: Vector3, w_: float, watts_: float, reach_ := 100.0, color_ := Look4.WARM) -> void:
+	func _init(kind_: String, at_: Vector3, w_: float, watts_: float, reach_ := 100.0, color_ := Look4.WARM,
+			aim_ := Vector3.INF, cone_ := 40.0) -> void:
 		kind = kind_
 		at = at_
 		w = w_
 		watts = watts_
 		reach = reach_
 		color = color_
+		aim = at_ - Vector3(0, 0, 1) if aim_ == Vector3.INF else aim_
+		cone = cone_
 
 func space() -> Space4:
 	return null
@@ -41,9 +47,21 @@ func space() -> Space4:
 func turns() -> Array:
 	return []
 
-## Its lights, hung on load and gone on leave: by default a 40 W fill over his start on every w.
+## Its lights, hung on load and gone on leave: by default a flame behind his start.
 func lights() -> Array[Lit]:
-	return [Lit.new("fill", Vector3(start.x, start.y, start.z + 2.4), start.w, 40.0)]
+	return [flame_behind()]
+
+## A flame 2 m behind his start (short of a wall), at a sconce's height, never thick.
+func flame_behind(watts := 40.0) -> Lit:
+	var back := -Vector3(cos(heading), sin(heading), 0.0)
+	var at := Vector3(start.x, start.y, start.z + RoomRig4.FLAME_Z)
+	var s := space()
+	for k in 40:
+		var p := at + back * 0.05
+		if s and s.solid(Vector4(p.x, p.y, p.z, start.w) + Vector4(back.x, back.y, back.z, 0.0) * 0.15):
+			break
+		at = p
+	return Lit.new("flame", at, start.w, watts, RoomRig4.FLAME_REACH)
 
 func out(_w: Walker4) -> bool:
 	return false

@@ -55,6 +55,11 @@ func space() -> Space4:
 				2 * BORE_H, BORE_Z, MOUTH_W + side * (BORE_HW + 50.0), FAR_W - MOUTH_W, 50.0))
 	return _space
 
+## A flame on the wall behind him, a moon on the bore's mouth (the way on) and its bounce.
+func lights() -> Array[Room4.Lit]:
+	var moon := Room4.Lit.new("moon", Vector3(2.0, 1.6, 2.7), 2.5, 300.0, 2.6, RoomRig4.COLD, Vector3(3.2, 0.0, 0.0), 40.0)
+	return [flame_behind(), moon, RoomRig4.bounce_of(moon, space())]
+
 func out(w: Walker4) -> bool:
 	return w.feet.x > EXIT_X
 

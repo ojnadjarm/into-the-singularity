@@ -69,9 +69,8 @@ const FLAME := [Vector3(X0 + 3.8, 6.4, 1.2), 1.6, 60.0, 1.0]
 const SEAL := [Vector4(X0 + 3.8, 1.75, 1.15, 0.0), 0.22]
 ## The door in the doorway, on its w; a little gap about it.
 const DOOR := [Vector4(X0 + 6.02, -0.58, 0.0, -0.5), Vector4(X0 + 6.28, 0.58, 2.18, 0.5)]
-## A faint cold light high in the cell, cold light in the corridor past the door: where, w, watts, colour.
+## Cold light in the corridor past the door: where, w, watts, colour.
 const COLD := Color(0.34, 0.5, 1.0)
-const GLOOM := [Vector3(X0 + 3.0, 0.0, 1.6), 0.0, 14.0]
 const BEYOND := [Vector3(X0 + 8.2, 0.0, 2.45), 0.0, 260.0]
 
 var swarm: Moth4.Swarm
@@ -130,11 +129,10 @@ func mech() -> Mechanic4:
 		_mech = b
 	return _mech
 
-## The flame the moths live by (unseen from his w), a faint cold light in the cell, the cold corridor past the door.
+## The flame the moths live by (unseen from his w), the cold corridor past the door and its bounce.
 func lights() -> Array[Room4.Lit]:
-	return [Room4.Lit.new("flame", FLAME[0], FLAME[1], FLAME[2], FLAME[3]),
-		Room4.Lit.new("fill", GLOOM[0], GLOOM[1], GLOOM[2], 100.0, COLD),
-		Room4.Lit.new("shaft", BEYOND[0], BEYOND[1], BEYOND[2], 100.0, COLD)]
+	var key := Room4.Lit.new("shaft", BEYOND[0], BEYOND[1], BEYOND[2], 100.0, COLD)
+	return [Room4.Lit.new("flame", FLAME[0], FLAME[1], FLAME[2], FLAME[3]), key, RoomRig4.bounce_of(key, space())]
 
 ## In the corridor past the door.
 func out(w: Walker4) -> bool:

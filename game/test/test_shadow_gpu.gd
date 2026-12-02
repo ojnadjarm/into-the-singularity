@@ -4,7 +4,6 @@ extends GutTest
 ## (GPU only: tools/gpu-test.sh res://test/test_shadow_gpu.gd).
 
 const SEAL := preload("res://rooms/seal.gd")
-const MAIN := preload("res://scripts/main.gd")
 const SIZE := Vector2i(960, 540)
 ## A box darker than this share of the lit one is shaded.
 const DARK := 0.5
@@ -44,7 +43,7 @@ func before_all() -> void:
 			stage.add_child(n)
 			b.show(n)
 	for l in room.lights():
-		stage.add_child(MAIN._hang(l, 0))
+		stage.add_child(RoomRig4.hang(l, 0))
 	view.add_child(stage)
 	add_child(view)
 

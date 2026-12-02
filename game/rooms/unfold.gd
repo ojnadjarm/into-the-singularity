@@ -67,11 +67,10 @@ func walker() -> Walker4:
 func out(w: Walker4) -> bool:
 	return w.feet.x > GAP.y + 0.5 and absf(w.feet.z) < 0.05
 
-## The moon down into the gap, a flame by the far doorway, a low fill by the wheel.
+## The moon down into the gap and its bounce, a flame behind him.
 func lights() -> Array[Room4.Lit]:
-	return [Room4.Lit.new("shaft", Vector3(X0 + 4.5, -0.6, CEIL - 0.3), 0.0, 380.0, 100.0, Color(0.34, 0.5, 1.0)),
-		Room4.Lit.new("flame", Vector3(END - 0.25, -1.2, 1.9), 0.0, 150.0),
-		Room4.Lit.new("fill", Vector3(X0 + 1.0, 0.8, 2.6), 0.0, 30.0)]
+	var moon := Room4.Lit.new("shaft", Vector3(X0 + 4.5, -0.6, CEIL - 0.3), 0.0, 380.0, 100.0, RoomRig4.COLD)
+	return [moon, flame_behind(), RoomRig4.bounce_of(moon, space())]
 
 ## Stone: the two ledges, the pit's floor, the walls and the doorway, the ceiling, the wheel's post.
 static func _stone() -> Array:
