@@ -1,6 +1,7 @@
 class_name Hub
 extends CanvasLayer
-## The play hub: every room in rooms/ with a path, the chamber first; pick one to play it; each with its key card.
+## The play hub: every room in rooms/ with a path, the chamber first; pick one to play it; each with its key card;
+## the settings under them.
 
 signal picked(room: Room4)
 
@@ -20,7 +21,12 @@ const USE := {"hold": "hold it", "seal": "hold it", "sow": "plant / take back",
 	"overturn": "hold at the wheel: E / Q turn it"}
 
 var list: Array[Room4] = []
+## The player's settings, shown and changed in the panel.
+var settings := Settings.new()
+var settings_button := Hub._button("settings")
+var panel := SettingsPanel.new()
 var _card: Control
+var _list: Control
 var _buttons := {}
 
 ## The rooms with a path, by the mechanics' order, then by id.
@@ -131,6 +137,25 @@ static func _label(t: String, px: int, c: Color) -> Label:
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return l
 
+## A button in the hub's style: stone, ochre when hovered or chosen.
+static func _button(t: String, px := 22) -> Button:
+	var b := Button.new()
+	b.text = t
+	_style(b, px)
+	return b
+
+static func _style(b: Button, px: int) -> void:
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", px)
+	b.add_theme_color_override("font_color", STONE)
+	b.add_theme_color_override("font_hover_color", OCHRE)
+	b.add_theme_color_override("font_focus_color", OCHRE)
+	b.add_theme_stylebox_override("normal", _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 4, 8))
+	b.add_theme_stylebox_override("hover", _box(Color(0.1, 0.11, 0.14), Color(0, 0, 0, 0), 0, 4, 8))
+	b.add_theme_stylebox_override("focus", _box(Color(0.1, 0.11, 0.14), OCHRE, 1, 4, 8))
+	b.add_theme_stylebox_override("pressed", _box(Color(0.14, 0.15, 0.18), OCHRE, 1, 4, 8))
+	b.mouse_entered.connect(b.grab_focus)
+
 static func _box(bg: Color, edge: Color, border: int, radius: int, pad: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
@@ -170,6 +195,7 @@ func _init() -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 72)
 	m.add_child(h)
+	_list = h
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	col.custom_minimum_size.x = 300
@@ -182,33 +208,46 @@ func _init() -> void:
 	var all: Array[Room4] = [CHAMBER.new()]
 	all.append_array(list)
 	for r in all:
-		var b := Button.new()
-		b.text = title(r) + ("" if r.mechanic in ["", r.id] else "   ·  " + Mechanic4.find(r.mechanic).name.to_lower())
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_font_size_override("font_size", 22)
-		b.add_theme_color_override("font_color", STONE)
-		b.add_theme_color_override("font_hover_color", OCHRE)
-		b.add_theme_color_override("font_focus_color", OCHRE)
-		b.add_theme_stylebox_override("normal", _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 4, 8))
-		b.add_theme_stylebox_override("hover", _box(Color(0.1, 0.11, 0.14), Color(0, 0, 0, 0), 0, 4, 8))
-		b.add_theme_stylebox_override("focus", _box(Color(0.1, 0.11, 0.14), OCHRE, 1, 4, 8))
-		b.add_theme_stylebox_override("pressed", _box(Color(0.14, 0.15, 0.18), OCHRE, 1, 4, 8))
+		var b := _button(title(r) + ("" if r.mechanic in ["", r.id] else "   ·  " + Mechanic4.find(r.mechanic).name.to_lower()))
 		b.pressed.connect(func() -> void: picked.emit(r))
 		b.focus_entered.connect(_show.bind(r))
-		b.mouse_entered.connect(b.grab_focus)
 		col.add_child(b)
 		_buttons[title(r)] = b
+	var low := ColorRect.new()
+	low.color = DIM
+	low.custom_minimum_size = Vector2(300, 1)
+	col.add_child(low)
+	settings_button.pressed.connect(_settings)
+	col.add_child(settings_button)
 	_card = Control.new()
 	h.add_child(_card)
+	panel.closed.connect(_settings_closed)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(panel)
+	root.add_child(center)
 
 ## Shown, the focus and the card on the room he is in.
 func open(room: Room4) -> void:
 	visible = true
+	panel.visible = false
+	_list.visible = true
 	_buttons[title(room)].grab_focus()
 	_show(room)
 
 func close() -> void:
 	visible = false
+	panel.visible = false
+
+## The settings panel over the list.
+func _settings() -> void:
+	_list.visible = false
+	panel.open(settings)
+
+func _settings_closed() -> void:
+	_list.visible = true
+	settings_button.grab_focus()
 
 ## Plays the i-th room of the list.
 func pick(i: int) -> void:

@@ -2,8 +2,8 @@ extends Node3D
 ## Composition root: a room (the chamber by default, SMOKE_ROOM picks one) cut at the player's w with the look
 ## (materials, the dark; in the chamber the rig and its air; the room's own lights and air, RoomRig4; his lamp, lit or
 ## hooded as the room says, and the dust it finds beside the cut), the player at the room's start, a w readout, its key
-## card; Esc opens the hub; SMOKE lines and quit when SMOKE_SECONDS is set (SMOKE_STILL: the last frame saved there as a
-## png).
+## card; Esc opens the hub; the player's display settings (F11 or Alt+Enter fullscreen), read and kept only when the game
+## itself is launched; SMOKE lines and quit when SMOKE_SECONDS is set (SMOKE_STILL: the last frame saved there as a png).
 
 const RING := 8192
 ## His lantern's flame from his eye: in his right hand, low at the right of his view, so shadows show.
@@ -45,6 +45,9 @@ var _card := CanvasLayer.new()
 ## A pad was the last thing he touched; the card's hand row.
 var _pad := false
 var _use: Control
+var settings := Settings.new()
+## Launched as the game (not under the tests, a tool or a smoke run): its settings file, its window, the brightness card.
+var _game := false
 static var _chamber: Array[Pack4.Loft]
 
 func _ready() -> void:
@@ -56,12 +59,39 @@ func _ready() -> void:
 	readout.position = Vector2(16, 12)
 	add_child(readout)
 	add_child(_card)
+	_game = get_tree().current_scene == self and smoke_seconds == 0.0
+	if _game:
+		settings = Settings.load_from()
+		print("SETTINGS fullscreen=%s size=%s scale=%.2f brightness=%.2f" % [settings.fullscreen, settings.size, settings.scale,
+			settings.brightness])
+	_settle()
+	hub.settings = settings
+	hub.panel.changed.connect(_settle)
 	hub.picked.connect(play)
 	add_child(hub)
 	var first := Hub.find(OS.get_environment("SMOKE_ROOM"))
 	assert(first != null, "no room %s" % OS.get_environment("SMOKE_ROOM"))
 	play(first)
 	print("SMOKE room=%s rooms=%s" % [Hub.title(room), ",".join(hub.list.map(func(r: Room4) -> String: return r.id))])
+	if _game and not settings.seen:
+		_ask_brightness()
+
+## The settings on the game (its window only when launched as the game), kept.
+func _settle() -> void:
+	settings.apply(get_viewport(), _game)
+	settings.save()
+
+## The first launch's brightness card; he waits until it ends.
+func _ask_brightness() -> void:
+	var card := BrightnessCard.new(settings)
+	card.changed.connect(_settle)
+	card.done.connect(func() -> void:
+		settings.seen = true
+		_settle()
+		_resume())
+	add_child(card)
+	_hold(true)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 ## The room built and played from its start: the stage as child 0, the dark, him, his lamp, its key card.
 func play(r: Room4) -> void:
@@ -162,6 +192,13 @@ func _deal() -> void:
 	_use = card.find_child("use", true, false)
 
 func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and (e.keycode == KEY_F11 or (e.keycode in [KEY_ENTER, KEY_KP_ENTER] and e.alt_pressed)):
+		settings.fullscreen = not settings.fullscreen
+		_settle()
+		if hub.panel.visible:
+			hub.panel.open(settings)
+		get_viewport().set_input_as_handled()
+		return
 	var pad := e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.5)
 	if pad != _pad and (pad or e is InputEventKey or e is InputEventMouseButton):
 		_pad = pad

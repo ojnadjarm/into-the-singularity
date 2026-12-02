@@ -97,21 +97,47 @@ static func grade(c: Color) -> Color:
 	return Color(_srgb(3.2404542 * xyz.x - 1.5371385 * xyz.y - 0.4985314 * xyz.z), _srgb(-0.969266 * xyz.x + 1.8760108 * xyz.y + 0.041556 * xyz.z),
 		_srgb(0.0556434 * xyz.x - 0.2040259 * xyz.y + 1.0572252 * xyz.z))
 
-## The grade as the environment's colour table, made once.
+## The grade as the environment's colour table, made once, lifted by the player's brightness.
 static func table() -> ImageTexture3D:
 	if _table == null:
-		var slices: Array[Image] = []
-		for b in LUT:
-			var img := Image.create(LUT, LUT, false, Image.FORMAT_RGB8)
-			for g in LUT:
-				for r in LUT:
-					img.set_pixel(r, g, grade(Color(r + 0.5, g + 0.5, b + 0.5) / LUT))
-			slices.append(img)
 		_table = ImageTexture3D.new()
-		_table.create(Image.FORMAT_RGB8, LUT, LUT, LUT, false, slices)
+		_table.create(Image.FORMAT_RGB8, LUT, LUT, LUT, false, _slices())
 	return _table
 
+## The player's brightness on every frame: the colour table drawn again in place.
+static func brighten(b: float) -> void:
+	if b == brightness:
+		return
+	brightness = b
+	if _table:
+		_table.update(_slices())
+
+## A graded colour lifted by a gamma b: over 1 the darks rise, under 1 they fall; black and white stay.
+static func lifted(c: Color, b: float) -> Color:
+	if b == 1.0:
+		return c
+	return Color(pow(c.r, 1.0 / b), pow(c.g, 1.0 / b), pow(c.b, 1.0 / b))
+
+static func _slices() -> Array[Image]:
+	if _graded.is_empty():
+		for b in LUT:
+			for g in LUT:
+				for r in LUT:
+					_graded.append(grade(Color(r + 0.5, g + 0.5, b + 0.5) / LUT))
+	var slices: Array[Image] = []
+	for b in LUT:
+		var img := Image.create(LUT, LUT, false, Image.FORMAT_RGB8)
+		for g in LUT:
+			for r in LUT:
+				img.set_pixel(r, g, lifted(_graded[(b * LUT + g) * LUT + r], brightness))
+		slices.append(img)
+	return slices
+
 static var _table: ImageTexture3D
+## The grade at every step of the table, before the brightness.
+static var _graded := PackedColorArray()
+## The player's gamma after the grade (Settings.brightness).
+static var brightness := 1.0
 
 static func _lin(v: float) -> float:
 	return v / 12.92 if v < 0.04045 else pow((v + 0.055) / 1.055, 2.4)
