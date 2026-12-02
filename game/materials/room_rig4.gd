@@ -26,7 +26,7 @@ const WALL := 3.6
 ## m across a flame's glow.
 const HALO := 0.5
 
-## [mist FogVolume or motes, its Light4, density or gain at its own w].
+## [mist FogVolume, motes or painted card, its Light4, density, gain or share at its own w].
 var _air: Array = []
 var _seen := NAN
 
@@ -46,8 +46,10 @@ func _process(_delta: float) -> void:
 		var g := Light4.gain(a[1].w - Loft4.w, a[1].reach)
 		if a[0] is FogVolume:
 			(a[0].material as FogMaterial).density = a[2] * g
-		else:
+		elif a[0] is MultiMeshInstance3D:
 			(a[0].multimesh.mesh.material as ShaderMaterial).set_shader_parameter("gain", a[2] * g)
+		else:
+			(a[0].mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("here", g)
 
 ## A room's light as hung: a flame (in its sconce or cage, Lantern4.hung in space), a lamp (a cage lantern, no shadow), a
 ## bounce (no shadow, no air), a fill omni; a shaft a spot down, a moon a cold spot at its aim; the hall's reach by the
@@ -66,7 +68,7 @@ static func hang(l: Room4.Lit, i: int, space: Space4 = null) -> Light3D:
 		else:
 			s.spot_range = 12.0
 			s.spot_angle = SHAFT_ANGLE
-		s.light_volumetric_fog_energy = BEAM_HAZE * Rig4.HAZE
+		s.light_volumetric_fog_energy = BEAM_HAZE * Rig4.HAZE * (1.0 if l.kind == "moon" else Rig4.HAZE_SHARE)
 		out = s
 	else:
 		var o := OmniLight3D.new()
@@ -153,6 +155,9 @@ func air(env: Environment, room: Room4) -> void:
 		mist.material = fog
 		add_child(mist)
 		_air.append([mist, l4, MIST])
+		var card := Rig4.beam(c, l4.energy, 0.3, length, tan(deg_to_rad(c.spot_angle)), Rig4.STROKES)
+		c.add_child(card)
+		_air.append([card, l4, 1.0])
 		var motes := _motes(top, end, r, c.light_color)
 		add_child(motes)
 		_air.append([motes, l4, 0.2])

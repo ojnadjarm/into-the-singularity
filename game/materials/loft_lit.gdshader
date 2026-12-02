@@ -69,7 +69,14 @@ void fragment() {
 	float line = SEAM_PX * length(vec2(dFdx(over), dFdy(over)));
 	if (over > SEAM_PEEL) discard;
 	// first, so only its one factor lives through the paint
-	float drawn_on = marked == 1 ? joints(tri, place, metres_a_pixel(VERTEX.z, PROJECTION_MATRIX, VIEWPORT_SIZE)) : 1.0;
+	float drawn_on = 1.0;
+	bool bare = false;
+	float mpp = metres_a_pixel(VERTEX.z, PROJECTION_MATRIX, VIEWPORT_SIZE);
+	if (marked == 1 && marks > 0.0 && mpp < FADE.y) {
+		float d = edge_px(tri, place);
+		if (d < BITE_PX && over <= -SEAM_SWEEP) bare = d < bite(place, mpp);
+		drawn_on = joints(d, place, mpp);
+	}
 	vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	n = dot(n, VERTEX) > 0.0 ? -n : n;
 	vec3 c = albedo;
@@ -107,7 +114,13 @@ void fragment() {
 	ROUGHNESS = clamp(rough + GLOSS * lean.z, 0.05, 1.0);
 	METALLIC = metal;
 	EMISSION = albedo * emission + SEAM_EMBER * (1.0 - left) * (1.0 - left) * (end > 0.0 ? ANA : KATA);
-	if (over <= 0.0 && over > -line) {
+	if (bare) {
+		// the dark ground the brush left bare: a hole there would cost a room 5 ms
+		ALBEDO = vec3(0.0);
+		ROUGHNESS = 1.0;
+		SPECULAR = 0.0;
+		EMISSION = vec3(0.0);
+	} else if (over <= 0.0 && over > -line) {
 		// the seam's line: its own light and no other
 		ALBEDO = vec3(0.0);
 		ROUGHNESS = 1.0;

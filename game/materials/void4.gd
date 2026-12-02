@@ -1,13 +1,11 @@
 class_name Void4
 extends RefCounted
-## The void (A16): the sky where nothing else is drawn, the rest of the Well hanging in ochre haze, changing with the
+## The void (A16): the sky where nothing else is drawn, the rest of the Well hanging under a false night sky, changing with the
 ## slice's w (materials/void.gdshader over the faces tools/void_bake.gd shot of the game's own hall).
 
 const SHADER := preload("res://materials/void.gdshader")
 const FACES := "res://pack/void/w%d.png"
 const LAYERS := 3
-## The haze's colour, linear: the hall's air (pack/rig.json).
-const HAZE := Color(0.62, 0.45, 0.24)
 
 ## A face's side in the baked sheet (3 x 2 faces, each in a gutter), px.
 const FACE := 1024
@@ -42,7 +40,6 @@ static func hang(env: Environment) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
 	mat.set_shader_parameter("far", far())
-	mat.set_shader_parameter("haze", Look4.shown(HAZE))
 	env.sky = Sky.new()
 	env.sky.sky_material = mat
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_32

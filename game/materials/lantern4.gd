@@ -44,13 +44,18 @@ var _shutter: MeshInstance3D
 class Iron:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
+	## A bar's face: across it (-1..1) and m along it; a plate's: 0.
+	var uv := PackedVector2Array()
 
-	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, along := 0.0) -> void:
 		# the side Godot calls its front
 		var f := (d - a).cross(b - a).normalized()
+		var bar := 1.0 if along > 0.0 else 0.0
+		var at := {a: Vector2(-bar, 0), b: Vector2(bar, 0), c: Vector2(bar, along), d: Vector2(-bar, along)}
 		for p in [a, b, c, a, c, d]:
 			v.append(p)
 			n.append(f)
+			uv.append(at[p])
 
 	## A bar from a to b, t by t2 across.
 	func rod(a: Vector3, b: Vector3, t: float, t2 := 0.0) -> void:
@@ -60,7 +65,7 @@ class Iron:
 		u *= t / 2.0
 		var k := [u + s, u - s, -u - s, -u + s]
 		for i in 4:
-			quad(a + k[i], a + k[(i + 1) % 4], b + k[(i + 1) % 4], b + k[i])
+			quad(a + k[i], a + k[(i + 1) % 4], b + k[(i + 1) % 4], b + k[i], a.distance_to(b))
 		quad(a + k[0], a + k[3], a + k[2], a + k[1])
 		quad(b + k[0], b + k[1], b + k[2], b + k[3])
 
@@ -81,6 +86,7 @@ class Iron:
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = v
 		arrays[Mesh.ARRAY_NORMAL] = n
+		arrays[Mesh.ARRAY_TEX_UV] = uv
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var mat := ShaderMaterial.new()

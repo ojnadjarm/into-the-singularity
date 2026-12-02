@@ -1,5 +1,6 @@
 shader_type spatial;
-// A lantern's iron: lit by the world as any iron, and by its own flame (at its origin) in three flat tones.
+// A lantern's iron: lit by the world as any iron, and by its own flame (at its origin) in three flat tones; a bar is a
+// dragged brush line, wider and thinner by turns, here and there lifted (UV: across it, m along it).
 render_mode cull_disabled;
 
 uniform vec3 albedo : source_color = vec3(0.03, 0.03, 0.034);
@@ -18,6 +19,10 @@ void vertex() {
 }
 
 void fragment() {
+	// dabs along the bar, each its own width; one in twelve the brush left out
+	vec3 d = floor(vec3(UV.y * 140.0, at.x * 55.0, at.z * 55.0));
+	float w = fract(sin(dot(d, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	if (abs(UV.x) > (w < 0.08 ? 0.0 : 0.6 + 0.4 * w)) discard;
 	vec3 n = FRONT_FACING ? face : -face;
 	float k = max(dot(normalize(n), normalize(-at)), 0.0) * min(1.0, near * near / dot(at, at));
 	// dabs a centimetre wide, three long, along the iron: each takes the flame its own way and its own warmth
