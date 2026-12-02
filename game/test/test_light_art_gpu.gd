@@ -1,6 +1,6 @@
 extends GutTest
 ## A12 (T2184): living light on the GPU. A cage lantern's bars fall as shadows on a wall 2 m off; nothing but a flame
-## is brighter than the grade's flame line; the seal awake is brighter than asleep; fittings, flames, projectors and
+## is brighter than the grade's flame line, nor a sconce's wall; the seal awake is brighter than asleep; fittings, flames, projectors and
 ## the seal cost a room little (GPU only: tools/gpu-test.sh res://test/test_light_art_gpu.gd).
 
 const SEAL := preload("res://rooms/seal.gd")
@@ -109,6 +109,32 @@ func test_only_a_flame_is_brighter_than_the_flame_line() -> void:
 	gut.p("over L %.0f: %d flame pixels, %d others (their brightest L %.1f)" % [FLAME_L, bright, stray, most])
 	assert_gt(bright, 20, "the flame's core is over the line")
 	assert_eq(stray, 0, "nothing else is")
+
+## T2199: a sconce's light is held by its wall's distance (RoomRig4.WALL).
+func test_a_sconce_leaves_its_wall_under_the_flame_line() -> void:
+	if view == null:
+		pending("needs a GPU: tools/gpu-test.sh res://test/test_light_art_gpu.gd")
+		return
+	_room(SEAL.new())
+	var s: Vector3 = SEAL.FLAME[0]
+	cam.fov = 40.0
+	cam.look_at_from_position(Pack4.TO_GODOT * (s + Vector3(-0.85, 0.45, -0.1)), Pack4.TO_GODOT * (s + Vector3(0, 0, -0.02)), Vector3.UP)
+	var img := await _shot("sconce")
+	var a := cam.unproject_position(Pack4.TO_GODOT * (s + Vector3(0, 0, Lantern4.RIM.y)))
+	var b := cam.unproject_position(Pack4.TO_GODOT * (s + Vector3(0, 0, Lantern4.RIM.y + 1.2 * Lantern4.CARD)))
+	var card := Rect2(a, Vector2.ZERO).expand(b).grow_individual(0.6 * a.distance_to(b), 3.0, 0.6 * a.distance_to(b), 3.0)
+	var bright := 0
+	var stray := 0
+	for y in SIZE.y:
+		for x in SIZE.x:
+			if _lightness(img.get_pixel(x, y)) > FLAME_L:
+				if card.has_point(Vector2(x, y)):
+					bright += 1
+				else:
+					stray += 1
+	gut.p("sconce, over L %.0f: %d flame pixels, %d on the wall" % [FLAME_L, bright, stray])
+	assert_gt(bright, 20, "the flame's heart is over the line")
+	assert_eq(stray, 0, "its wall is not")
 
 func test_the_seal_awake_is_three_times_the_seal_asleep() -> void:
 	if view == null:

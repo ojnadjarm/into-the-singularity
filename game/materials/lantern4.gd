@@ -24,8 +24,9 @@ const PRONG := 0.006
 const TIP := Vector2(0.06, 0.1)
 ## Its plate on the wall behind the flame: half across, m under and over the flame.
 const PLATE := Vector3(0.11, -0.17, 0.16)
-## A flame's card: m high, its foot under the light.
+## A flame: m high, its foot under the light; its glow's card, flames across.
 const CARD := 0.15
+const GLOW := 3.0
 const FOOT := -0.055
 ## m a wall may be from a flame for a sconce's arm to reach it.
 const ARM := 0.6
@@ -161,15 +162,32 @@ static func _part(mesh: Mesh) -> MeshInstance3D:
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return n
 
-## A flame's card, its foot at its origin.
-static func flame_mesh() -> QuadMesh:
-	var q := QuadMesh.new()
-	q.size = Vector2(0.6, 1.0) * CARD
-	q.center_offset = Vector3(0, q.size.y / 2.0, 0)
+## A flame's two cards, its foot at their origin: the flame, and before it its glow (flame.gdshader).
+static func flame_mesh() -> ArrayMesh:
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	# flame heights: left, foot, right, top
+	for card in [Rect2(-0.6, -0.05, 1.2, 1.2), Rect2(-GLOW / 2.0, 0.5 - GLOW / 2.0, GLOW, GLOW)]:
+		var a: Vector2 = card.position
+		var b: Vector2 = card.end
+		for p in [a, Vector2(b.x, a.y), b, a, b, Vector2(a.x, b.y)]:
+			v.append(Vector3(p.x, p.y, 0) * CARD)
+			uv.append(p)
+			uv2.append(Vector2(float(card.size.x == GLOW), 0))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mat := ShaderMaterial.new()
 	mat.shader = FLAME
-	q.material = mat
-	return q
+	mat.set_shader_parameter("tall", CARD)
+	mat.set_shader_parameter("card", GLOW)
+	mesh.surface_set_material(0, mat)
+	return mesh
 
 ## A flame's glow: a soft disc facing the eye.
 static func halo_mesh(across: float) -> QuadMesh:
@@ -178,7 +196,7 @@ static func halo_mesh(across: float) -> QuadMesh:
 	var mat := ShaderMaterial.new()
 	mat.shader = DUST
 	mat.set_shader_parameter("tint", Look4.shown(Look4.WARM))
-	mat.set_shader_parameter("gain", 0.5)
+	mat.set_shader_parameter("gain", 0.22)
 	mat.set_shader_parameter("drift", 0.0)
 	mat.set_shader_parameter("soft", 3.0)
 	q.material = mat

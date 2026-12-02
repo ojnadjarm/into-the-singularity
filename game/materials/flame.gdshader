@@ -1,70 +1,98 @@
 shader_type spatial;
-// A painted flame on a card that faces the eye about its own up: five strokes, each one tone (a blue root, three
-// orange tongues, a white core), new shapes 8 times a second; the card's foot is its origin.
-render_mode unshaded, cull_disabled, fog_disabled, skip_vertex_transform;
+// A painted flame on two cards that face the eye about their own up: a warm white heart in an amber body laid in four
+// soft-edged tones, tongues rising through it, and before it its glow, which lies over its cage's iron; UV: flame
+// heights from the foot, at the cards' origin; UV2.x: 1 the glow's card.
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, fog_disabled, skip_vertex_transform;
 
-// Strokes a second.
-uniform float rate = 8.0;
-// The card's width over its height.
-uniform float aspect = 0.6;
-// Pixels high it never falls under.
+// m high the flame, and the glow's card over it.
+uniform float tall = 0.15;
+uniform float card = 3.0;
+// Pixels high the flame never falls under.
 uniform float least = 5.0;
-uniform vec3 core : source_color = vec3(1.0, 0.97, 0.86);
-uniform vec3 body : source_color = vec3(0.96, 0.56, 0.14);
-uniform vec3 flank : source_color = vec3(0.82, 0.3, 0.07);
-uniform vec3 root : source_color = vec3(0.2, 0.4, 0.86);
-// Over 1 the core burns past white.
-uniform float gain = 1.6;
+// m before the flame its glow stands: over its own cage.
+uniform float before = 0.11;
+uniform vec3 heart : source_color = vec3(1.0, 0.95, 0.82);
+uniform vec3 pale : source_color = vec3(1.0, 0.8, 0.5);
+uniform vec3 body : source_color = vec3(1.0, 0.68, 0.3);
+uniform vec3 rim : source_color = vec3(0.82, 0.4, 0.13);
+uniform vec3 air : source_color = vec3(0.9, 0.58, 0.26);
+// Over 1 the heart burns past white.
+uniform float gain = 1.5;
+// The glow's light at the flame.
+uniform float halo = 0.4;
+// Flame heights a second its tongues rise.
+uniform float rise = 1.5;
 instance uniform float seed = 0.0;
 
-varying flat float beat;
+varying flat float own;
 
-float rnd(float n) {
-	return fract(sin(n * 127.1 + beat * 311.7) * 43758.5453);
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
-// A brush dab from its foot at o: h high, w half across (side: its left's share of that), leaning, with a kink half
-// way up; its outline is flats, not a curve.
-float stroke(vec2 p, vec2 o, float h, float w, float side, float lean, float kink) {
-	float t = (p.y - o.y) / h;
-	float x = p.x - o.x - lean * t - kink * max(t - 0.45, 0.0);
-	float half = w * min(t / 0.14, 1.0) * (t < 0.5 ? 1.0 - 0.5 * t : 1.5 * (1.0 - t));
-	return step(0.0, t) * step(t, 1.0) * step(-half * side, x) * step(x, half * (2.0 - side));
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 
 void vertex() {
-	float own = seed + fract(float(INSTANCE_ID) * 0.6180340);
-	beat = floor(TIME * rate + own * 8.0) + own * 57.0;
+	own = (seed + fract(float(INSTANCE_ID) * 0.6180340)) * 61.0;
 	vec3 at = MODEL_MATRIX[3].xyz;
 	float size = length(MODEL_MATRIX[1].xyz);
 	vec3 up = MODEL_MATRIX[1].xyz / size;
 	vec3 eye = INV_VIEW_MATRIX[3].xyz - at;
 	vec3 right = normalize(cross(up, eye));
-	float px = size * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y * 0.5 / length(eye);
-	size *= max(1.0, least / px);
-	// a little toward the eye: before its own glow, behind its cage's near bars
-	VERTEX = (VIEW_MATRIX * vec4(at + (right * VERTEX.x + up * VERTEX.y) * size + normalize(eye) * 0.03 * size, 1.0)).xyz;
+	float px = size * tall * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y * 0.5 / length(eye);
+	float grown = size * max(1.0, least / px);
+	VERTEX = (VIEW_MATRIX * vec4(at + (right * VERTEX.x + up * VERTEX.y) * grown + normalize(eye) * (UV2.x > 0.5 ? before : 0.03 * tall) * size, 1.0)).xyz;
 	NORMAL = (VIEW_MATRIX * vec4(normalize(eye), 0.0)).xyz;
 }
 
+// How far inside a drop p is (1 its axis, 0 its edge, under 0 outside): foot at 0, tip at 1, half across at its widest.
+float drop(vec2 p, float across) {
+	float up = clamp(p.y, 0.0, 1.0);
+	float wide = across * 2.05 * pow(up, 0.6) * pow(1.0 - up, 0.8);
+	return p.y < 0.0 || p.y > 1.0 ? -1.0 : max(1.0 - abs(p.x) / max(wide, 1e-4), -1.0);
+}
+
 void fragment() {
-	vec2 p = vec2((UV.x - 0.5) * aspect, 1.0 - UV.y);
-	float lean = (rnd(1.0) - 0.5) * 0.22;
-	float kink = (rnd(2.0) - 0.5) * 0.4;
-	float high = 0.7 + 0.24 * rnd(3.0);
-	float side = 0.7 + 0.6 * rnd(13.0);
-	vec3 c;
-	if (stroke(p, vec2(lean * 0.3, 0.14), high * (0.4 + 0.16 * rnd(4.0)), 0.034, side, lean * 0.7, kink * 0.5) > 0.5) {
-		c = core * gain;
-	} else if (stroke(p, vec2(0.0, 0.05), high, 0.075, side, lean, kink) > 0.5) {
-		c = body;
-	} else if (stroke(p, vec2(-0.09, 0.04), 0.34 + 0.3 * rnd(5.0), 0.045, 1.3, -0.04 + (rnd(6.0) - 0.5) * 0.14, (rnd(7.0) - 0.5) * 0.3)
-			+ stroke(p, vec2(0.09, 0.04), 0.32 + 0.32 * rnd(8.0), 0.045, 0.7, 0.04 + (rnd(9.0) - 0.5) * 0.14, (rnd(10.0) - 0.5) * 0.3) > 0.5) {
-		c = flank;
-	} else if (stroke(p, vec2((rnd(11.0) - 0.5) * 0.03, 0.0), 0.24 + 0.07 * rnd(12.0), 0.1, 1.0, 0.0, 0.0) > 0.5) {
-		c = root;
+	// flame heights: x from its axis, y from its foot
+	vec2 p = UV;
+	float t = TIME;
+	// its breath: slow, never the same twice
+	float high = 0.8 + 0.09 * sin(t * 1.7 + own) + 0.05 * sin(t * 4.3 + own * 1.7) + 0.12 * (noise(vec2(t * 2.2, own)) - 0.5);
+	float up = clamp(p.y / high, 0.0, 1.0);
+	float lean = (0.1 * sin(t * 1.1 + own * 2.3) + 0.05 * sin(t * 2.9 + own)) * up * up;
+	if (UV2.x > 0.5) {
+		vec2 g = (p - vec2(lean * 0.4, 0.4 * high)) / vec2(1.0, 1.3);
+		float r = dot(g, g);
+		ALBEDO = air * halo * (0.9 + 0.1 * high / 0.8) * (0.7 * exp(-r * 14.0) + 0.3 * exp(-r * 3.0)) * smoothstep(0.5 * card, 0.3 * card, length(p - vec2(0.0, 0.5)));
+		ALPHA = 0.0;
 	} else {
-		discard;
+		// tongues rising through it bend it more the higher
+		vec2 flow = vec2(p.x * 4.0 + own, p.y * 2.2 - t * rise);
+		float lick = noise(flow) - 0.5 + 0.5 * (noise(flow * 2.3 + 3.0) - 0.5);
+		float x = p.x - lean - lick * 0.2 * up;
+		// the brush: long dabs that rise with it
+		float dab = noise(vec2(p.x * 26.0 + own, p.y * 6.0 - t * rise * 0.7)) - 0.5;
+		float f = drop(vec2(x, p.y / high), 0.19);
+		// a second tongue beside the first, coming and going
+		float side = sin(t * 0.7 + own) > 0.0 ? 1.0 : -1.0;
+		float second = 0.45 + 0.3 * noise(vec2(t * 1.3, own + 9.0));
+		f = max(f, drop(vec2(x - side * (0.02 + 0.07 * up + 0.1 * lick * up), p.y / (high * second)), 0.13) - 0.12);
+		f += (noise(flow * vec2(1.7, 1.4) + 7.0) - 0.5) * 0.65 * up + dab * 0.2 * step(-0.9, f);
+		// hot low about the wick, cooler up the tongues and out to the edge
+		float heat = f * (1.0 - 0.62 * up) * smoothstep(-0.02, 0.16, up) + dab * 0.06;
+		float e = min(fwidth(heat), 0.1) + 0.03;
+		vec3 c = mix(rim, body, smoothstep(0.1 - e, 0.1 + e, heat));
+		c = mix(c, pale, smoothstep(0.26 - e, 0.26 + e, heat));
+		c = mix(c, heart * gain, smoothstep(0.45 - e, 0.45 + 3.0 * e, heat));
+		float a = smoothstep(-0.12, 0.1, f) * smoothstep(0.0, 0.12, up);
+		// thin at the foot, where the wick shows
+		a *= 0.5 + 0.5 * smoothstep(0.0, 0.25, up);
+		ALBEDO = c * a;
+		ALPHA = a;
 	}
-	ALBEDO = c;
 }

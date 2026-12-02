@@ -22,6 +22,9 @@ const MIST := 0.06
 const MIST_SHARE := 0.6
 ## Flames a room whose iron throws its shadow.
 const PROJECTED := 2
+## A sconce's light: its falloff's power, and the most shown on its wall (energy over the m to it to that power).
+const NEAR := 1.5
+const WALL := 4.0
 ## m across a flame's glow.
 const HALO := 0.5
 
@@ -85,15 +88,20 @@ static func hang(l: Room4.Lit, i: int, space: Space4 = null) -> Light3D:
 			o.omni_attenuation = 0.5
 		out = o
 	out.add_child(Light4.new(l.w, Light4.energy_of(l.watts), l.reach))
+	var held := 1.0
 	if l.kind in ["flame", "lamp"]:
 		var fitting := Lantern4.hung(l.at, l.w, space) if l.kind == "flame" else Lantern4.cage()
+		if not fitting.caged():
+			# its wall is near: a slower falloff, and shown no brighter than leaves the stone under the flame line
+			out.omni_attenuation = NEAR
+			held = minf(1.0, WALL * pow(fitting.wall.length(), NEAR) / Light4.energy_of(l.watts))
 		fitting.glow(HALO)
 		out.add_child(fitting)
 		# the fitting stands along y, and its light with it (its projector): pack up is z
 		out.basis = Basis(Vector3.RIGHT, PI / 2.0)
 	out.name = "%s%d" % [l.kind, i]
 	out.position = l.at
-	out.light_color = Look4.shown(l.color)
+	out.light_color = (Look4.shown(l.color).srgb_to_linear() * held).linear_to_srgb()
 	out.add_to_group(Room4.LIGHTS)
 	return out
 
