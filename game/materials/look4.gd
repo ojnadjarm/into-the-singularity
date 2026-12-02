@@ -15,6 +15,7 @@ const MATERIALS := {
 		[Color(0.012, 0.009, 0.008), Vector3(1.3, 1.3, 1.3), 0.55, 0.72, 0.4]]},
 	"dark": {"color": Color(0.004, 0.005, 0.007), "rough": 1.0, "paint": 0.0},
 	"wood": {"color": Color(0.07, 0.04, 0.022), "rough": 0.7},
+	"bone": {"color": Color(0.42, 0.4, 0.35), "rough": 0.55},
 	"iron": {"color": Color(0.03, 0.03, 0.034), "rough": 0.45, "metal": 0.8},
 	"cloak": {"color": Color(0.022, 0.024, 0.032), "rough": 0.75},
 	"sky": {"color": Color(1.0, 0.86, 0.64), "emission": 0.6, "paint": 0.0},
