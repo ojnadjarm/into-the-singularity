@@ -1,12 +1,11 @@
 class_name Lantern4
 extends Node3D
 ## A light's fitting in iron by code, standing up its local y about the flame at its origin: a cage lantern on a chain or
-## a bail, or a wall sconce, its painted flame inside; bars(): the shadows of its iron as a light's projector.
+## a bail, or a wall sconce, its painted flame inside; its iron casts its bars' shadows.
 
 const FLAME := preload("res://materials/flame.gdshader")
 const IRON := preload("res://materials/lantern.gdshader")
 const DUST := preload("res://materials/dust.gdshader")
-enum {CAGE, SCONCE}
 ## The cage: m to its bars, its floor and eave from the flame, its uprights (every third a post), their thickness.
 const R := 0.075
 const LOW := -0.1
@@ -33,8 +32,6 @@ const ARM := 0.6
 ## The longest chain, and a lantern's with no ceiling found.
 const CHAIN := 6.0
 const LOOSE := 0.6
-## Pixels down a sconce's projector, half its pixels across.
-const SIDE := 256
 
 var hooded := false
 ## A sconce's wall from its flame (its own frame).
@@ -150,6 +147,8 @@ func glow(across: float) -> void:
 
 func _build(iron: ArrayMesh, foot := FOOT) -> void:
 	_iron = _part(iron)
+	# its bars' shadows from its own flame: the iron in the light's shadow map (plates one-sided)
+	_iron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	add_child(_iron)
 	_flame = _part(flame_mesh())
 	_flame.set_instance_shader_parameter("seed", randf())
@@ -259,70 +258,3 @@ static func sconce_mesh(to_wall: Vector3) -> ArrayMesh:
 		s.quad(at, rim[i], rim[(i + 1) % rim.size()], at)
 		s.rod(rim[i], rim[(i + 1) % rim.size()], 0.01)
 	return s.mesh()
-
-## The shadows of a fitting's iron about its flame (a sconce's with its plate on the wall at wall_), for a light standing
-## as the fitting does (Light3D.light_projector, which only a shadowed light shows): white where the light passes. The
-## engine reads it as a panorama about the light's y: across, the turn from z toward x; down the rows, from straight
-## down to straight up.
-static func bars(kind := CAGE, wall_ := Vector3.ZERO) -> ImageTexture:
-	var key := [kind, wall_.snappedf(0.02)]
-	if _bars.has(key):
-		return _bars[key]
-	var side := SIDE
-	var data := PackedByteArray()
-	data.resize(2 * side * side)
-	for y in side:
-		var el := ((y + 0.5) / side - 0.5) * 180.0
-		for x in 2 * side:
-			# the fitting's angles turn from x toward z
-			var az := 90.0 - ((x + 0.5) / (2 * side) - 0.5) * 360.0
-			data[y * 2 * side + x] = int(255.0 * (1.0 - _iron_at(kind, az, el, wall_)))
-	var img := Image.create_from_data(2 * side, side, false, Image.FORMAT_L8, data)
-	img.generate_mipmaps()
-	_bars[key] = ImageTexture.create_from_image(img)
-	return _bars[key]
-
-## The projector of this fitting.
-func shadows() -> ImageTexture:
-	return bars(CAGE if caged() else SCONCE, wall)
-
-static var _bars := {}
-
-## How much iron stands between the flame and the way az, el (degrees): 0 none, 1 all.
-static func _iron_at(kind: int, az: float, el: float, wall_: Vector3) -> float:
-	if kind == SCONCE:
-		var low := rad_to_deg(atan2(RIM.y, RIM.x))
-		var top := rad_to_deg(atan2(TIP.y, TIP.x))
-		var dark := _band(_off(az, 360.0 / PRONGS), rad_to_deg(asin(PRONG / 2.0 / RIM.x))) * _band(el - (low + top) / 2.0, (top - low) / 2.0)
-		dark = maxf(dark, _band(el + 90.0, 90.0 + low))
-		# the plate: where the way meets the wall's plane
-		var way := round_at(cos(deg_to_rad(el)), sin(deg_to_rad(el)), deg_to_rad(az))
-		var far := wall_.length()
-		var along := way.dot(wall_) / far
-		if along > 0.01:
-			var hit := way * far / along
-			var across := absf(hit.dot(wall_.cross(Vector3.UP))) / far
-			if hit.y > PLATE.y - 0.07 * (1.0 - across / PLATE.x) and hit.y < PLATE.z - 0.04 * clampf((across / PLATE.x - 0.6) / 0.4, 0.0, 1.0):
-				dark = maxf(dark, 1.0 - smoothstep(PLATE.x - 0.004, PLATE.x + 0.004, across))
-		return dark
-	var floor_ := rad_to_deg(atan2(LOW, R))
-	var eave := rad_to_deg(atan2(HIGH, EAVE))
-	var cup := rad_to_deg(atan2(LOW, CUP))
-	var dark := _band(el - 90.0, 90.0 - eave)
-	dark = maxf(dark, _band(el + 90.0, 90.0 + cup))
-	dark = maxf(dark, _band(el - floor_, 2.5))
-	dark = maxf(dark, _band(el - rad_to_deg(atan2(HOOP, R)), rad_to_deg(asin(BAR / 2.0 / R))))
-	if el > floor_:
-		dark = maxf(dark, _band(_off(az, 60.0), rad_to_deg(asin(POST / 2.0 / R))))
-		dark = maxf(dark, _band(_off(az, 360.0 / BARS), rad_to_deg(asin(BAR / 2.0 / R))))
-	else:
-		dark = maxf(dark, _band(_off(az, 120.0), 3.0))
-	return dark
-
-## Degrees from the nearest multiple of pitch.
-static func _off(a: float, pitch: float) -> float:
-	return absf(fposmod(a + pitch / 2.0, pitch) - pitch / 2.0)
-
-## 1 within half of 0, 0 past it, 0.6 degrees soft.
-static func _band(x: float, half: float) -> float:
-	return 1.0 - smoothstep(half - 0.3, half + 0.3, absf(x))

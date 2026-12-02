@@ -46,7 +46,8 @@ static func dress(body: Loft4, material: String) -> void:
 	mat.set_shader_parameter("rough", m.get("rough", 0.8))
 	mat.set_shader_parameter("metal", m.get("metal", 0.0))
 	mat.set_shader_parameter("emission", m.get("emission", 0.0))
-	mat.set_shader_parameter("paint", m.get("paint", 1.0) * paint)
+	# a root drawn by distance is a few pixels across: no stroke fits on it
+	mat.set_shader_parameter("paint", m.get("paint", 1.0) * paint * (0.0 if body.visibility_range_end > 0.0 else 1.0))
 	mat.set_shader_parameter("lip", m.get("lip", 0.45))
 	var layers: Array = m.get("layers", [])
 	for i in layers.size():
@@ -130,7 +131,7 @@ static func lamp(w := 0.0, watts := LAMP_WATTS) -> OmniLight3D:
 	l.omni_range = LAMP_RANGE
 	l.omni_attenuation = 2.0
 	l.shadow_enabled = true
-	# two renders a redraw, not a cube's six
-	l.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+	# a cube: a paraboloid loses his cage's bars on the wall
+	l.omni_shadow_mode = OmniLight3D.SHADOW_CUBE
 	l.add_child(Lamp4.new(w, Light4.energy_of(watts)))
 	return l

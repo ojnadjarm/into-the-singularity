@@ -172,7 +172,6 @@ func test_all_of_it_costs_a_room_under_0_4_ms() -> void:
 	# his lantern in his hand, as main.gd carries it
 	var his := Look4.lamp(0.0, 10.0)
 	his.position = Vector3(0.29, -0.28, -0.5)
-	his.light_projector = Lantern4.bars()
 	var carried := Lantern4.cage(0.0, true)
 	carried.scale = Vector3.ONE * 0.7
 	his.add_child(carried)
@@ -230,7 +229,6 @@ func _lantern() -> Lantern4:
 		stage.add_child(n)
 	var light := RoomRig4.hang(Room4.Lit.new("flame", Vector3.ZERO, 0.0, WATTS, 1.0), 0)
 	var fitting: Lantern4 = light.get_child(1)
-	light.light_projector = fitting.shadows()
 	stage.add_child(light)
 	return fitting
 

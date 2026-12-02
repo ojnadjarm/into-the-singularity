@@ -43,8 +43,19 @@ func _ready() -> void:
 		light.shadow_caster_mask &= ~Shade4.LAYER
 
 func _process(_delta: float) -> void:
-	if (Loft4.w != _seen or stir != _stir) and Engine.get_frames_drawn() % every == turn:
+	if Loft4.w == _seen and stir == _stir:
+		return
+	if Engine.get_frames_drawn() % every == turn:
 		show_at(Loft4.w)
+	elif get_parent() is Light3D:
+		# its light follows the slice each frame, its shadow waits for its turn
+		get_parent().light_energy = energy * gain(w - Loft4.w, reach)
+
+## The shadowed lights in ls take one turn each, one redraw a frame on a slide.
+static func take_turns(ls: Array[Light4]) -> void:
+	for i in ls.size():
+		ls[i].every = ls.size()
+		ls[i].turn = i
 
 ## The light as the slice at slice_w sees it; its shadow drawn again only when a caster in its range has a new cut.
 func show_at(slice_w: float) -> void:

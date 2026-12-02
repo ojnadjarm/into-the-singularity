@@ -128,7 +128,6 @@ func play(r: Room4) -> void:
 	lamp.on = r.lamp_lit
 	add_child(player)
 	his.position = HAND
-	his.light_projector = Lantern4.bars()
 	# beside his light, not under it: hooded, the light is hidden and the iron is not
 	lantern = Lantern4.cage(0.0, true)
 	lantern.position = HAND
@@ -146,6 +145,12 @@ func play(r: Room4) -> void:
 	card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_card.add_child(card)
+	# the rig's, the room's and his lamp's shadows share a slide's frames
+	var shadowed: Array[Light4] = []
+	for n in _stage.find_children("*", "", true, false) + [lamp]:
+		if n is Light4 and n.get_parent() is Light3D and n.get_parent().shadow_enabled:
+			shadowed.append(n)
+	Light4.take_turns(shadowed)
 	_resume()
 
 func _process(delta: float) -> void:

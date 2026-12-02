@@ -137,6 +137,8 @@ func build(lo: Pack4.Loft) -> void:
 		visibility_range_end = lo.far
 		visibility_range_end_margin = FADE
 		visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		# under a texel of a rig light's shadow: drawn, never cast
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	assert(s.ws.size() <= MAX_STACK, "Loft4: %s holds more than %d ws" % [lo.name, MAX_STACK])
 	var n := lo.keys[0].size()
 	var src := sources(lo)

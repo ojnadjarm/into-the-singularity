@@ -20,11 +20,9 @@ const BEAM_HAZE := 8.0
 const MIST := 0.06
 ## m across a mist at the far end, a share of the cone's own width there.
 const MIST_SHARE := 0.6
-## Flames a room whose iron throws its shadow.
-const PROJECTED := 2
 ## A sconce's light: its falloff's power, and the most shown on its wall (energy over the m to it to that power).
 const NEAR := 1.5
-const WALL := 4.0
+const WALL := 3.6
 ## m across a flame's glow.
 const HALO := 0.5
 
@@ -37,14 +35,8 @@ func _init(room: Room4 = null) -> void:
 		return
 	var ls := room.lights()
 	var space := room.space()
-	var barred := 0
 	for i in ls.size():
-		var n := hang(ls[i], i, space)
-		# a projector wants its light's shadow: two a room
-		if ls[i].kind == "flame" and barred < PROJECTED:
-			n.light_projector = n.get_child(1).shadows()
-			barred += 1
-		add_child(n)
+		add_child(hang(ls[i], i, space))
 
 func _process(_delta: float) -> void:
 	if Loft4.w == _seen:
@@ -97,7 +89,7 @@ static func hang(l: Room4.Lit, i: int, space: Space4 = null) -> Light3D:
 			held = minf(1.0, WALL * pow(fitting.wall.length(), NEAR) / Light4.energy_of(l.watts))
 		fitting.glow(HALO)
 		out.add_child(fitting)
-		# the fitting stands along y, and its light with it (its projector): pack up is z
+		# the fitting stands along y, and its light with it: pack up is z
 		out.basis = Basis(Vector3.RIGHT, PI / 2.0)
 	out.name = "%s%d" % [l.kind, i]
 	out.position = l.at

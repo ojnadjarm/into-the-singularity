@@ -60,4 +60,4 @@ func test_his_lamp_takes_the_rigs_last_turn() -> void:
 	assert_eq(l.turn, Rig4.TURNS - 1)
 	assert_eq(Rig4.TURNS, Rig4.SHADOWED.size() + 1)
 	l.free()
-	assert_eq(autofree(Look4.lamp()).omni_shadow_mode, OmniLight3D.SHADOW_DUAL_PARABOLOID, "two renders a redraw")
+	assert_eq(autofree(Look4.lamp()).omni_shadow_mode, OmniLight3D.SHADOW_CUBE, "his cage's bars on the wall")

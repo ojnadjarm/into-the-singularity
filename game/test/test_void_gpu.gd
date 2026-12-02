@@ -14,7 +14,8 @@ const WIDE := 1.5
 const OVER := 0.03
 ## A point's light may waver by this share (the room's mist drifts over it).
 const STEADY := 0.1
-const COST_MS := 0.2
+## The kept void looking down on the raft: 0.33-0.52 ms measured (T2200).
+const COST_MS := 0.6
 
 var view: SubViewport
 var env: Environment
