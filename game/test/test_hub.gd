@@ -124,6 +124,34 @@ func test_the_blink_s_card_is_space_and_space_in_a_room_picks_no_room() -> void:
 	Input.parse_input_event(e)
 	Input.flush_buffered_events()
 
+func test_the_card_on_a_pad_names_the_pad() -> void:
+	var by := {}
+	for r in Hub.rooms():
+		by[r.id] = Hub.keys(r, true).map(func(k: Array) -> String: return k[0])
+	assert_has(by.slide, "RT / LT")
+	assert_has(by.slide, "LS")
+	assert_does_not_have(by.slide, "E / Q")
+	assert_has(by.bar, "RB")
+	assert_has(by.blink, "A")
+	assert_has(by.twist, "Y")
+	assert_has(by.bowl, "LB")
+	assert_has(by.thicket, "X")
+	assert_has(by.bar, "B")
+
+func test_the_hand_s_row_is_dim_until_a_mark_shows() -> void:
+	var bar := Hub.find("bar")
+	main.play(bar)
+	var row: Control = main._card.find_child("use", true, false)
+	assert_not_null(row, "the bar's card has the hand's row")
+	main.player.step()
+	main._process(0.016)
+	assert_almost_eq(row.modulate.a, 0.45, 1e-6, "nothing before him")
+	main.player.walker = bar.play(bar.path.slice(0, 2))
+	main.player.step()
+	main._process(0.016)
+	assert_eq(main.player.hand.now.kind, "hold")
+	assert_almost_eq(row.modulate.a, 1.0, 1e-6, "the bar before him")
+
 static func _esc() -> InputEventAction:
 	var e := InputEventAction.new()
 	e.action = "ui_cancel"

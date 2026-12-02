@@ -12,6 +12,10 @@ const INK := Color(0.05, 0.06, 0.08)
 ## Path verbs as [input actions, word]; "use" takes its word from the room's mechanic.
 const VERBS := {"slide": [["slide_ana", "slide_kata"], "slide"], "use": [["use"], ""], "alt": [["stake"], "stake"],
 	"turn": [["bend"], "hold to tip"], "blink": [["blink"], "hold to blink"]}
+## Pad labels by button and by axis.
+const PAD := {JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y", JOY_BUTTON_LEFT_SHOULDER: "LB",
+	JOY_BUTTON_RIGHT_SHOULDER: "RB"}
+const AXIS := {JOY_AXIS_TRIGGER_LEFT: "LT", JOY_AXIS_TRIGGER_RIGHT: "RT"}
 const USE := {"hold": "hold it", "seal": "hold it", "sow": "plant / take back",
 	"overturn": "hold at the wheel: E / Q turn it"}
 
@@ -41,9 +45,9 @@ static func find(id: String) -> Room4:
 			return r
 	return null
 
-## The keys the room uses as [key, word]: walk and look, then its path's verbs, then Esc.
-static func keys(room: Room4) -> Array:
-	var out := [["W A S D", "walk"], ["Mouse", "look"]]
+## The keys the room uses as [key, word]: walk and look, then its path's verbs, then Esc (on a pad its buttons).
+static func keys(room: Room4, pad := false) -> Array:
+	var out := [["LS", "walk"], ["RS", "look"]] if pad else [["W A S D", "walk"], ["Mouse", "look"]]
 	var used := {}
 	for part in room.path:
 		for v in part[0]:
@@ -57,37 +61,49 @@ static func keys(room: Room4) -> Array:
 		var word: String = VERBS[v][1] if VERBS.has(v) else v
 		if v == "use":
 			word = USE.get(room.mechanic, room.mechanic)
-		out.append([" / ".join(actions.map(func(a: String) -> String: return _key(a))), word])
-	out.append(["Esc", "back to rooms"])
+		out.append([" / ".join(actions.map(func(a: String) -> String: return _key(a, pad))), word])
+	out.append(["B" if pad else "Esc", "back to rooms"])
 	return out
 
-## An action's first key as its label.
-static func _key(action: String) -> String:
+## An action's first key, or on a pad its first button or trigger, as its label.
+static func _key(action: String, pad := false) -> String:
 	for e in InputMap.action_get_events(action):
-		if e is InputEventKey:
+		if not pad and e is InputEventKey:
 			return OS.get_keycode_string(e.physical_keycode)
+		if pad and e is InputEventJoypadButton and PAD.has(e.button_index):
+			return PAD[e.button_index]
+		if pad and e is InputEventJoypadMotion and AXIS.has(e.axis):
+			return AXIS[e.axis]
 	return action
 
 ## A room's title: the chamber's or its id.
 static func title(room: Room4) -> String:
 	return "chamber" if room.id == "" else room.id
 
-## The key card: a keycap or mouse icon and a word a row, under the room's title.
-static func card(room: Room4) -> PanelContainer:
+## The key card: a keycap or mouse icon and a word a row, under the room's title; the slide's caps in the colours of
+## w; the hand's row named "use".
+static func card(room: Room4, pad := false) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", _box(Color(INK, 0.82), DIM, 1, 10, 18))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	p.add_child(v)
 	v.add_child(_label(title(room).to_upper(), 22, OCHRE))
-	for k in keys(room):
+	for k in keys(room, pad):
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		if k[0] == "Mouse":
 			row.add_child(MouseIcon.new())
 		else:
+			var caps := 0
 			for t in k[0].split(" "):
-				row.add_child(_label(t, 18, DIM) if t == "/" else _cap(t))
+				if t == "/":
+					row.add_child(_label(t, 18, DIM))
+				else:
+					row.add_child(_cap(t, [Slide4.ANA, Slide4.KATA][caps] if k[1] == "slide" else STONE))
+					caps += 1
+		if k[0] == _key("use", pad):
+			row.name = "use"
 		var gap := Control.new()
 		gap.custom_minimum_size.x = 10
 		row.add_child(gap)
@@ -97,11 +113,11 @@ static func card(room: Room4) -> PanelContainer:
 		v.add_child(row)
 	return p
 
-static func _cap(t: String) -> PanelContainer:
+static func _cap(t: String, ink := STONE) -> PanelContainer:
 	var c := PanelContainer.new()
-	c.add_theme_stylebox_override("panel", _box(Color(0.12, 0.13, 0.16), STONE, 2, 6, 8))
+	c.add_theme_stylebox_override("panel", _box(Color(0.12, 0.13, 0.16), ink, 2, 6, 8))
 	c.custom_minimum_size = Vector2(maxf(40, 14 * t.length() + 18), 40)
-	var l := _label(t, 18, STONE)
+	var l := _label(t, 18, ink)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	c.add_child(l)

@@ -42,6 +42,9 @@ var hub := Hub.new()
 var _stage: Node3D
 var _env: WorldEnvironment
 var _card := CanvasLayer.new()
+## A pad was the last thing he touched; the card's hand row.
+var _pad := false
+var _use: Control
 static var _chamber: Array[Pack4.Loft]
 
 func _ready() -> void:
@@ -139,12 +142,7 @@ func play(r: Room4) -> void:
 	# no glow in the air about his own eye
 	his.light_volumetric_fog_energy = 0.0
 	player.camera.add_child(his)
-	for c in _card.get_children():
-		c.free()
-	var card := Hub.card(r)
-	card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
-	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_card.add_child(card)
+	_deal()
 	# the rig's, the room's and his lamp's shadows share a slide's frames
 	var shadowed: Array[Light4] = []
 	for n in _stage.find_children("*", "", true, false) + [lamp]:
@@ -153,9 +151,28 @@ func play(r: Room4) -> void:
 	Light4.take_turns(shadowed)
 	_resume()
 
+## The room's card dealt for the device he last touched.
+func _deal() -> void:
+	for c in _card.get_children():
+		c.free()
+	var card := Hub.card(room, _pad)
+	card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_card.add_child(card)
+	_use = card.find_child("use", true, false)
+
+func _input(e: InputEvent) -> void:
+	var pad := e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.5)
+	if pad != _pad and (pad or e is InputEventKey or e is InputEventMouseButton):
+		_pad = pad
+		_deal()
+
 func _process(delta: float) -> void:
 	readout.text = "w %.2f" % player.walker.feet.w
 	lamp.w = Loft4.w
+	# the hand's row lights when its mark shows
+	if _use:
+		_use.modulate.a = 1.0 if player.hand.now.kind != "" else 0.45
 	_carry(delta)
 	if Loft4.w != Tet4.slice.o.w:
 		Tet4.slice_at(CutRef.Slice.make(Loft4.w))
