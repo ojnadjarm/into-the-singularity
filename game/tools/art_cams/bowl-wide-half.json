@@ -1,0 +1,33 @@
+{
+ "room": "bowl",
+ "place": [
+  4.5,
+  -1.0,
+  0,
+  3.0
+ ],
+ "yaw": 0.9,
+ "pitch": 0.1,
+ "lamp": "lit",
+ "state": [
+  [
+   {
+    "turn": true,
+    "slide": -1.0
+   },
+   30
+  ],
+  [
+   {
+    "turn": true,
+    "alt": true
+   },
+   6
+  ],
+  [
+   {},
+   30
+  ]
+ ],
+ "target": "~/drop/T2188/concept/20261202-044503-1.png"
+}

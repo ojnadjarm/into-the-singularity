@@ -1,0 +1,21 @@
+{
+ "room": "twist",
+ "place": [
+  1.5,
+  0,
+  0,
+  1.5
+ ],
+ "yaw": 0.0,
+ "pitch": -0.2,
+ "lamp": "lit",
+ "state": [
+  [
+   {
+    "fwd": 1.0
+   },
+   42
+  ]
+ ],
+ "target": "~/drop/T2188/concept/20261202-044503-1.png"
+}

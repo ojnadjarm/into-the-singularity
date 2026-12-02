@@ -48,9 +48,9 @@ func space() -> Space4:
 			_space.add(Space4.Box.new(b[0], b[1]))
 	return _space
 
-## A flame on the wall behind him, a moon across the floor and up the wall's courses (the bend's read) and its bounce.
+## A flame on the wall behind him, a moon from over his start raking the hall's length of wall and floor (the bend's read) and its bounce.
 func lights() -> Array[Room4.Lit]:
-	var moon := Room4.Lit.new("moon", Vector3(4.0, -1.6, 2.6), 3.0, 700.0, 2.6, RoomRig4.COLD, Vector3(6.5, 1.9, 0.5), 75.0)
+	var moon := Room4.Lit.new("moon", Vector3(0.4, -0.5, 2.4), 3.0, 700.0, 2.6, RoomRig4.COLD, Vector3(7.0, 1.95, 0.9), 50.0)
 	return [flame_behind(), moon, RoomRig4.bounce_of(moon, space())]
 
 ## In the gold's alcove.

@@ -28,3 +28,12 @@ room's own box (a chamber cell's floor is the chamber's). Every bare face needs 
 5. The detail goes above 2.2 m and at the goal; pale against dark at every edge the key touches.
 6. Check: `dress.py <id>`, `python -m unittest test_dress`, `tools/art_sheet.sh out.jpg <id>`: dark 75..88 %,
    sharp >= 0.8, then look at it.
+
+## Bent rooms (`bent.py`, T2205): the bend must be the thing seen
+- The stone is dark and banded: `band=(every, gain, dim)`, one pale course in three (2.6 against 0.3), one pale row of
+  flags in two: the lines the bend curls. Uniform stone hides it.
+- A bowl is a cone of w: a lean a unit of w (`sz`) only tilts the lines, as a slope would. `cz` (m a unit of w squared,
+  `keys` 7) makes the courses rise either way from his w: they curve, the wall reads as a bowl's side.
+- The cold key rakes the whole length the lines run (the bowl: from over his start to the far wall's foot; the twist:
+  over his shoulder down the bore's floor), under the ribs' feet (2.26), 600..700 W; dark stays 75..88 % from his start.
+- The twist's key is thin (reach under 1.5): a thick one is shadowed at the mouth by the bore's rock beside the cut.
