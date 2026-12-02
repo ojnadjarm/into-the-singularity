@@ -11,7 +11,12 @@ const LAYERS := 3
 const FACE := 1024
 const GUTTER := 8
 
+## The painted skies (tools/sky_paint.py) and the one hung (FOURD_SKY=a|b|c).
+const SKY := "res://pack/void/sky-%s.jpg"
+static var sky := OS.get_environment("FOURD_SKY").to_lower() if OS.has_environment("FOURD_SKY") else "c"
+
 static var _far: CubemapArray
+static var _painted: ImageTexture
 
 ## The baked faces as one cube per w, read once; none without the pack's faces.
 static func far() -> CubemapArray:
@@ -32,6 +37,14 @@ static func far() -> CubemapArray:
 		_far = CubemapArray.new()
 		_far.create_from_images(faces)
 	return _far
+
+## The painted sky, read once; none without the pack's.
+static func painted() -> ImageTexture:
+	if _painted == null and FileAccess.file_exists(SKY % sky):
+		var img := Image.new()
+		img.load_jpg_from_buffer(FileAccess.get_file_as_bytes(SKY % sky))
+		_painted = ImageTexture.create_from_image(img)
+	return _painted
 
 ## The void as env's sky (the light on the room stays env's own); nothing without the pack's faces.
 static func hang(env: Environment) -> void:

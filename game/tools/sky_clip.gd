@@ -1,0 +1,33 @@
+extends Node
+## T2237's clip for --write-movie: the free camera walking and turning under the painted sky, the hall then the raft,
+## CLIP_FRAMES frames each; then quit.
+
+const MAIN := preload("res://main.tscn")
+## A room's shot: its hub id, the eye's start (pack), m walked, yaw and pitch from and to.
+const SHOTS := [["", Vector3(7.6, -8.5, -3.0), 2.5, 0.5, 1.7, 0.15, 0.55], ["raft", Vector3(28.5, 0.0, 1.6), 2.5, 1.7, 0.7, 0.1, 0.65]]
+const WARM := 60
+
+var main: Node
+var free := Camera3D.new()
+var frames := int(OS.get_environment("CLIP_FRAMES"))
+
+func _ready() -> void:
+	main = MAIN.instantiate()
+	add_child(main)
+	add_child(free)
+	for s: Array in SHOTS:
+		main.play(Hub.find(s[0]))
+		main.player.set_physics_process(false)
+		main.readout.visible = false
+		main._card.visible = false
+		main.player._place()
+		# WARM frames still first (the room's exposure settles): sky_clip.sh cuts them
+		for i in range(-WARM, frames):
+			var t := smoothstep(0.0, 1.0, maxf(i, 0.0) / frames)
+			var yaw: float = lerpf(s[3], s[4], t)
+			var pitch: float = lerpf(s[5], s[6], t)
+			var eye: Vector3 = s[1] + Vector3(cos(1.2), sin(1.2), 0.0) * s[2] * t
+			free.look_at_from_position(Pack4.TO_GODOT * eye, Pack4.TO_GODOT * (eye + Vector3(cos(pitch) * cos(yaw), cos(pitch) * sin(yaw), sin(pitch))), Vector3.UP)
+			free.make_current()
+			await RenderingServer.frame_post_draw
+	get_tree().quit()

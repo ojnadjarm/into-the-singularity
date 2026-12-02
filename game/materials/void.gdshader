@@ -19,6 +19,10 @@ uniform float level = 0.0025;
 uniform float deep = 0.02;
 // A far view's mist in veils about the level (Vista4); none: black.
 uniform vec3 mist = vec3(0.0);
+// A far view's painted sky (tools/sky_paint.py): the dome from under, xz / (1 + y) over dome_reach; its light; none: 0.
+uniform sampler2D dome : source_color, filter_linear, repeat_disable;
+uniform float dome_reach = 2.3835;
+uniform float dome_level = 0.0;
 // A far view's round breach of cold light in a roof far above, the Well's mouth: xy its middle and z its radius, by
 // the roof's height; w its light; none: 0.
 uniform vec4 mouth = vec4(0.0);
@@ -27,13 +31,18 @@ uniform float lamp_lo = 0.5;
 uniform float lamp = 1.0;
 global uniform float slice_w;
 
-// The void at d: one quiet dark, a cold glow from far below; nothing drawn on it.
+// The void at d: one quiet dark, a cold glow from far below; a far view's painted dome and mist over it.
 vec3 night(vec3 d) {
 	float down = clamp(0.2 - 0.8 * d.y, 0.0, 1.0);
 	vec3 c = indigo * level + haze * deep * down * down * down;
+	// the painted dome, gone into the mist at the level
+	if (dome_level > 0.0 && d.y > -0.12) {
+		c += textureLod(dome, 0.5 + d.xz / ((1.0 + d.y) * dome_reach), 0.0).rgb * dome_level * smoothstep(-0.12, 0.16, d.y);
+	}
 	if (mist.g > 0.0) {
-		float az = atan(d.z, d.x);
-		float veil = 0.5 + 0.5 * sin(d.y * 11.0 + 1.6 * sin(az * 2.0 + 1.0) + 0.8 * sin(az * 3.0));
+		// about the level by its bearing az (h its cos and sin): 1.6 sin(2 az + 1) + 0.8 sin(3 az)
+		vec2 h = d.xz * inversesqrt(dot(d.xz, d.xz) + 1e-9);
+		float veil = 0.5 + 0.5 * sin(d.y * 11.0 + 1.729 * h.x * h.y + 1.346 * (h.x * h.x - h.y * h.y) + 0.8 * h.y * (3.0 - 4.0 * h.y * h.y));
 		float low = (d.y + 0.1) / 0.3;
 		c += mist * exp(-low * low) * mix(0.72, 1.0, veil);
 	}

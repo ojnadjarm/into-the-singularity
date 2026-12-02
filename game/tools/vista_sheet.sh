@@ -5,14 +5,14 @@ set -euo pipefail
 game=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for d in shipped a b c; do
+for d in none a b c; do
 	FOURD_VISTA=$d "$game/tools/void_stills.sh" "$tmp/$d" "$game"/tools/art_cams/vista-{hall,slide,raft}.json
 done
 python3 - "$tmp" "$(realpath -m "$1")" <<'PY'
 import sys
 from PIL import Image, ImageDraw, ImageFont
 tmp, out = sys.argv[1:]
-cols = [("shipped", "shipped: quiet dark"), ("a", "A  Well mouth above"), ("b", "B  Mist veils below"), ("c", "C  Pillar and stair")]
+cols = [("none", "shipped: quiet dark"), ("a", "A  Well mouth above"), ("b", "B  Mist veils below"), ("c", "C  Pillar and stair")]
 rows = ["hall", "slide", "raft"]
 W, H, CAP = 960, 540, 48
 font = ImageFont.load_default(size=30)

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# sky_clip.sh OUT.mp4: T2237's clip under the painted sky (tools/sky_clip.gd), 2 x 12.5 s at 1920x1080, 60 fps, by Godot's movie writer on the GPU
+set -euo pipefail
+game=$(cd "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+weston --backend=headless --renderer=gl --width=1920 --height=1080 --socket=wl-fourd-$$ --idle-time=0 --xwayland > "$tmp/weston.log" 2>&1 &
+wp=$!
+trap 'kill $wp 2>/dev/null; rm -rf "$tmp"' EXIT
+for _ in $(seq 400); do grep -q "listening on display" "$tmp/weston.log" && break; sleep 0.05; done
+CLIP_FRAMES=750 DISPLAY="$(grep -o "listening on display :[0-9]*" "$tmp/weston.log" | grep -o ":[0-9]*")" timeout 540 godot --path "$game" \
+	--display-driver x11 --audio-driver Dummy --resolution 1920x1080 --write-movie "$tmp/clip.avi" --fixed-fps 60 res://tools/sky_clip.tscn 2>&1 | grep -E "ERROR|at: " || true
+ffmpeg -v error -y -i "$tmp/clip.avi" -an -vf "select='gte(n,60)*(lt(n,810)+gte(n,870))',setpts=N/60/TB" -c:v libx264 -crf 16 -pix_fmt yuv420p "$1"
