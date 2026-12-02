@@ -22,7 +22,7 @@ const MATERIALS := {
 }
 ## The look's grade in Lab (atelier oil.grade): value into the dark half, chroma up (by deep more under L dark), the darks
 ## leaning violet-blue (by cool_a, cool_b at most, from the graded black up, cool_l lighter: blue shows darker than it is), flames (L past flame) kept.
-const GRADE := {"l0": -7.0, "lk": 1.25, "a_k": 1.15, "b_k": 1.2, "deep": 0.6, "dark": 45.0, "cool_a": 9.0, "cool_b": -14.0, "cool_l": 0.6, "black": 5.6, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
+const GRADE := {"l0": -7.0, "lk": 1.25, "a_k": 1.15, "b_k": 1.2, "deep": 0.6, "dark": 45.0, "cool_a": 9.0, "cool_b": -14.0, "cool_l": 0.6, "black": 5.6, "flame_warm": 18.0, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
 ## Steps a side of the grade's colour table.
 const LUT := 32
 const WHITE := Vector3(0.95047, 1.0, 1.08883)
@@ -87,7 +87,8 @@ static func grade(c: Color) -> Color:
 		0.0193339 * _lin(c.r) + 0.119192 * _lin(c.g) + 0.9503041 * _lin(c.b)) / WHITE
 	var f := Vector3(_f(t.x), _f(t.y), _f(t.z))
 	var lab := Vector3(116.0 * f.y - 16.0, 500.0 * (f.x - f.y), 200.0 * (f.y - f.z))
-	var fl := smoothstep(g.flame_lo, g.flame_hi, lab.x)
+	# a flame is warm: pale lit haze as bright is not one (it took the flame's yellow in a ring)
+	var fl := smoothstep(g.flame_lo, g.flame_hi, lab.x) * smoothstep(g.flame_warm, 2.0 * g.flame_warm, lab.z)
 	var deep: float = 1.0 + g.deep * (1.0 - smoothstep(0.0, g.dark, lab.x))
 	var cool: float = smoothstep(g.black, 3.0 * g.black, lab.x) * (1.0 - smoothstep(0.5 * g.dark, g.dark, lab.x))
 	lab = Vector3(maxf(lerpf(g.l0 + g.lk * lab.x + g.cool_l * cool, lab.x, fl), 0.0), lerpf(lab.y * g.a_k * deep + g.cool_a * cool, lab.y * g.flame_chroma + g.flame_a, fl),

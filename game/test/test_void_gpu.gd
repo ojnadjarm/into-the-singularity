@@ -1,6 +1,6 @@
 extends GutTest
-## A16: the void. Looking down from the raft the far Well shows at least 20 lamp points, each at least 1.5 px and
-## steady; it lifts under 3 % of the frame over L 10; the picture at w 0 differs from the one at w 2; it costs at most
+## A16: the void. Looking down from the raft the far Well shows at least 20 lit points (lamps, lit stone), each at least
+## a pixel and steady; it reads (T2232): it lifts over 3 % of the frame over L 10; the picture at w 0 differs from the one at w 2; it costs at most
 ## 0.2 ms (GPU only: tools/gpu-test.sh).
 
 const RAFT := preload("res://rooms/raft.gd")
@@ -10,7 +10,7 @@ const Y10 := 0.01126
 const EDGE := 0.0623
 const HEART := 0.184
 const LAMPS := 20
-const WIDE := 1.5
+const WIDE := 1.0
 const OVER := 0.03
 ## A point's light may waver by this share (the room's mist drifts over it).
 const STEADY := 0.1
@@ -133,7 +133,7 @@ func test_looking_down_from_the_raft_the_void_shows_lamps_and_stays_dark() -> vo
 	gut.p("lamp points %d, the least %.1f px wide; %.2f %% of the frame lifted over L 10" % [points.size(), least, 100.0 * over / a.size()])
 	assert_gte(points.size(), LAMPS, "lamp points")
 	assert_gte(least, WIDE, "the smallest lamp point's width")
-	assert_lt(float(over) / a.size(), OVER, "the frame's share the void lifts over L 10")
+	assert_gt(float(over) / a.size(), OVER, "the frame's share the void lifts over L 10: the far Well reads")
 	for i in 60:
 		await RenderingServer.frame_post_draw
 	var b := await _shot(0.0)

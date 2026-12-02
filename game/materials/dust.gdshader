@@ -9,7 +9,11 @@ uniform float drift = 0.25;
 // How fast the disc falls off from its middle.
 uniform float soft = 1.0;
 
+// m past which a mote is not drawn, fading over the half before it: none speckles the far view.
+uniform float far = 14.0;
+
 varying float seed;
+varying float near;
 
 void vertex() {
 	vec3 at = MODEL_MATRIX[3].xyz;
@@ -18,10 +22,11 @@ void vertex() {
 	// never under a pixel and a half across
 	float px = length(MODEL_MATRIX[0].xyz) * 2.0 * length(VERTEX.xy) * 0.707 * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y * 0.5 / length((VIEW_MATRIX * vec4(at, 1.0)).xyz);
 	float size = max(1.0, 1.5 / px);
+	near = drift > 0.0 ? 1.0 - smoothstep(0.5 * far, far, length((VIEW_MATRIX * vec4(at, 1.0)).xyz)) : 1.0;
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0] * size, INV_VIEW_MATRIX[1] * size, INV_VIEW_MATRIX[2], vec4(at, 1.0));
 }
 
 void fragment() {
 	float d = length(UV - 0.5) * 2.0;
-	ALBEDO = tint * gain * (0.4 + 0.6 * seed) * pow(1.0 - smoothstep(0.0, 1.0, d), soft);
+	ALBEDO = tint * gain * (0.4 + 0.6 * seed) * pow(1.0 - smoothstep(0.0, 1.0, d), soft) * near;
 }

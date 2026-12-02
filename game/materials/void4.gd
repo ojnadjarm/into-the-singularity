@@ -1,6 +1,6 @@
 class_name Void4
 extends RefCounted
-## The void (A16): the sky where nothing else is drawn, the rest of the Well hanging under a false night sky, changing with the
+## The void (A16): the sky where nothing else is drawn, the rest of the Well hanging in a quiet dark, changing with the
 ## slice's w (materials/void.gdshader over the faces tools/void_bake.gd shot of the game's own hall).
 
 const SHADER := preload("res://materials/void.gdshader")

@@ -4,10 +4,6 @@ extends Node3D
 ## their glow, the dust in the shaft; air() is its lit haze.
 
 const DUST := preload("res://materials/dust.gdshader")
-const BEAM := preload("res://materials/beam.gdshader")
-## A room shaft's light in the air, as haze and as strokes (the strokes take what the haze gives up).
-const HAZE_SHARE := 0.9
-const STROKES := 0.075
 ## Lights of these names keep their shadow; the lamps' cages cast none here.
 const SHADOWED := ["beam", "shaft", "moon", "rake", "wall"]
 ## Turns a slide's shadow redraws take, one a frame: one each SHADOWED light, the last his lamp's (share).
@@ -25,7 +21,7 @@ const NEAR := 12.0
 ## Not built: his own lamp is the player's (Look4.lamp); the two area lights stay under the grade's black; the rim
 ## lights only the bearer's cloak.
 const SKIPPED := ["own", "sky", "back", "rim"]
-const MOTES := 1400
+const MOTES := 500
 ## m across a flame's glow.
 const HALO := 0.8
 ## Godot's fog energy for a unit of the film's haze factor: matched on the approved still's shaft.
@@ -88,40 +84,6 @@ func light(l: Dictionary) -> Light3D:
 		l4.every = TURNS
 		l4.turn = SHADOWED.find(l.name)
 	out.add_child(l4)
-	if l.haze > 0.0 and out is SpotLight3D:
-		var a: Dictionary = data.air
-		var top := out.position.distance_to(_v(a.breach))
-		out.add_child(beam(out, energy, top * 0.8, top + 1.15 * _v(a.breach).distance_to(_v(a.shaft_at)), a.shaft_r / top, 0.18 * STROKES, 30.0, 0.0))
-	return out
-
-## The painted card (beam.gdshader) of a spot's shaft of that energy, from from to to m down its axis, spread wide a
-## m of it, rays strokes across, thinning toward the light under reach m.
-static func beam(light: SpotLight3D, energy: float, from: float, to: float, spread: float, gain: float, rays := 16.0, reach := 3.0) -> MeshInstance3D:
-	var v := PackedVector3Array()
-	for d in [from, to]:
-		v.append(Vector3(-d * spread, 0, -d))
-		v.append(Vector3(d * spread, 0, -d))
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = v
-	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 2, 1, 3])
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.custom_aabb = AABB(Vector3(-to * spread, -to * spread, -to), Vector3(2.0 * to * spread, 2.0 * to * spread, to - from))
-	var mat := ShaderMaterial.new()
-	mat.shader = BEAM
-	mat.set_shader_parameter("spread", spread)
-	mat.set_shader_parameter("gain", gain)
-	var c := light.light_color.srgb_to_linear() * energy
-	mat.set_shader_parameter("light", Vector3(c.r, c.g, c.b))
-	mat.set_shader_parameter("decay", light.spot_attenuation)
-	mat.set_shader_parameter("rays", rays)
-	mat.set_shader_parameter("reach", reach)
-	mesh.surface_set_material(0, mat)
-	var out := MeshInstance3D.new()
-	out.name = "beam"
-	out.mesh = mesh
-	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return out
 
 ## His lamp takes the last turn: a slide redraws one shadow a frame.
@@ -197,6 +159,7 @@ func _dust() -> MultiMeshInstance3D:
 	var mat := ShaderMaterial.new()
 	mat.shader = DUST
 	mat.set_shader_parameter("tint", Look4.shown(Color(1.0, 0.7, 0.42)))
+	mat.set_shader_parameter("gain", 0.15)
 	quad.material = mat
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
