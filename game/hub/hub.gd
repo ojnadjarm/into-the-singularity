@@ -125,6 +125,9 @@ static func _cap(t: String, ink := STONE) -> PanelContainer:
 	var c := PanelContainer.new()
 	c.add_theme_stylebox_override("panel", _box(Color(0.12, 0.13, 0.16), ink, 2, 6, 8))
 	c.custom_minimum_size = Vector2(maxf(40, 14 * t.length() + 18), 40)
+	if Arrow.TURN.has(t):
+		c.add_child(Arrow.new(t, ink))
+		return c
 	var l := _label(t, 18, ink)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -177,6 +180,23 @@ class MouseIcon extends Control:
 		draw_style_box(Hub._box(Color(0.12, 0.13, 0.16), Hub.STONE, 2, 12, 0), r)
 		draw_line(Vector2(15, 2), Vector2(15, 15), Hub.STONE, 2)
 		draw_line(Vector2(4, 15), Vector2(26, 15), Hub.STONE, 2)
+
+## An arrow key's arrow drawn as a shape: the UI font has no arrow glyphs.
+class Arrow extends Control:
+	const TURN := {"→": 0.0, "↓": PI / 2, "←": PI, "↑": -PI / 2}
+	var turn: float
+	var ink: Color
+
+	func _init(t: String, c: Color) -> void:
+		turn = TURN[t]
+		ink = c
+		custom_minimum_size = Vector2(20, 20)
+
+	func _draw() -> void:
+		var o := size / 2
+		var at := func(p: Vector2) -> Vector2: return o + p.rotated(turn)
+		draw_line(at.call(Vector2(-7, 0)), at.call(Vector2(6, 0)), ink, 2, true)
+		draw_polyline([at.call(Vector2(1, -5)), at.call(Vector2(7, 0)), at.call(Vector2(1, 5))], ink, 2, true)
 
 func _init() -> void:
 	layer = 10
