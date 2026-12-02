@@ -105,9 +105,9 @@ class Swarm:
 	var _late := PackedFloat32Array()
 	## next[from * n + to]: the way to go next from one box toward another (-1: none).
 	var _next := PackedInt32Array()
-	## The shapes that meet each box, and the space they were asked of.
+	## The shapes that meet each box, and the id of the space they were asked of (a ref would cycle through its swarms).
 	var _shapes: Array = []
-	var _space: Space4
+	var _space := 0
 	var _count := -1
 	## The light it goes to: its key, place, rank; where it died stays its place until LINGER is over.
 	var _key: Variant = null
@@ -214,7 +214,7 @@ class Swarm:
 			_aim = burning[best][0]
 			_rank = burning[best][1]
 			_until = -INF
-		if space != _space or space.shapes.size() != _count:
+		if space.get_instance_id() != _space or space.shapes.size() != _count:
 			_index(space)
 		var goals := [_goal(_aim), _goal(_was_aim)]
 		var n := ways.size()
@@ -301,7 +301,7 @@ class Swarm:
 		return false
 
 	func _index(space: Space4) -> void:
-		_space = space
+		_space = space.get_instance_id()
 		_count = space.shapes.size()
 		_shapes.clear()
 		for w in ways:

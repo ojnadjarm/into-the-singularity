@@ -130,6 +130,17 @@ func test_a_spell_before_his_lamp_before_a_flame_and_the_nearer_counting_w() -> 
 		s.tick(near, true, space)
 	assert_eq(s.state_hash(), s.state_hash())
 
+## T2197: a swarm's space is freed when the room lets it go (no Space4 <-> Swarm cycle left at exit).
+func test_a_space_with_a_swarm_is_freed_when_let_go() -> void:
+	var space := Space4.new()
+	var s := Moth4.Swarm.new([[Vector4(-5, -5, 0, -1), Vector4(5, 5, 3, 1)]], 3)
+	s.spawn(Vector4(0, 0, 1, 0), 0.5)
+	space.swarms.append(s)
+	s.tick(Vector4(0, 0, 1, 0), true, space)
+	var ref: WeakRef = weakref(space)
+	space = null
+	assert_null(ref.get_ref(), "the space outlives its last holder")
+
 func test_the_swarm_sends_growth_aside_hooded() -> void:
 	var space := Space4.new()
 	space.add_slab(Vector3(-20, -20, -1), Vector3(20, 20, 0))
