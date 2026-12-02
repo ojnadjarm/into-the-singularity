@@ -174,7 +174,10 @@ def tree():
     P[:, 2] += 0.09 * R.noise(rng, len(P), 3.0) * np.clip(P[:, 2] / 0.5, 0, 1) * (np.arange(len(P)) <= top2)
     rad = np.interp(s, [0, d[1], d[2], d[N + 1], s[-1]], [0.56, 0.45, 0.35, 0.23, 0.05])
     at_bough = [int(np.argmin(np.abs(s - d[i + 2]))) for i in range(N)]
-    trunk = sk.tube(Gr.rings(P, rad, 14, rng, 0.24, at_bough), 1.0, 1.8, sky=0.2)
+    rings = Gr.rings(P, rad, 14, rng, 0.24, at_bough)
+    # its flank stays off his walk over the first step, so that step's top is the tread
+    rings[..., 1] = np.where(rings[..., 2] > RISE, np.maximum(rings[..., 1], WALK + 0.21), rings[..., 1])
+    trunk = sk.tube(rings, 1.0, 1.8, sky=0.2)
     # its line and girth at each age: a sprout, a sapling, the tree with its top drawn into its tip, the tree
     f = np.clip((s - s[ground]) / (s[top2] - s[ground]), -1.0, 1.0)
     up = np.maximum(f, 0.0)
