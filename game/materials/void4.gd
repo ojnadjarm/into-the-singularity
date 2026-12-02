@@ -17,12 +17,22 @@ static var sky := OS.get_environment("FOURD_SKY").to_lower() if OS.has_environme
 
 ## Its veils (near, far), each in two halves.
 const VEIL := "res://pack/void/veil-%s-%s-%s.png"
+## Its nearer stars, a shell a channel, in two halves.
+const STARS := "res://pack/void/stars-%s-%s.png"
+## The black holes (T2241; tools/sky_paint.py's designs: a the halo, b the maelstrom, c the gyre; FOURD_HOLE=a|b|c|none)
+## and where they hang: yaw and pitch (pack), the half of its canvas (radians), its roll.
+const HOLE := "res://pack/void/hole-%s.png"
+const HOLES := [[1.15, 0.56, 0.6, 0.5], [1.9, -1.05, 0.16, 2.4], [3.1, 0.3, 0.1, -1.0]]
+## How far a hole bends the light about it, by the half of its canvas (void.gdshader's REACH).
+const HOLE_REACH := 2.5
+static var hole := OS.get_environment("FOURD_HOLE").to_lower() if OS.has_environment("FOURD_HOLE") else "a"
 ## Spots that light the haze: the most the sky reads (void.gdshader's beams).
 const BEAMS := 4
 
 static var _far: CubemapArray
 static var _painted: Array[ImageTexture] = []
 static var _veils := {}
+static var _deep := {}
 
 ## The baked faces as one cube per w, read once; none without the pack's faces.
 static func far() -> CubemapArray:
@@ -63,6 +73,32 @@ static func veils() -> Dictionary:
 				img.load_png_from_buffer(FileAccess.get_file_as_bytes(VEIL % [sky, name, half]))
 				_veils["veil_%s%s" % [name, "" if half == "over" else "_under"]] = ImageTexture.create_from_image(img)
 	return _veils
+
+## The painted sky's nearer stars and black holes on mat; none without the pack's.
+static func deepen(mat: ShaderMaterial) -> void:
+	if _deep.is_empty():
+		for half in ["over", "under"]:
+			if FileAccess.file_exists(STARS % [sky, half]):
+				_deep["stars" if half == "over" else "stars_under"] = _read(STARS % [sky, half])
+		if FileAccess.file_exists(HOLE % hole):
+			_deep["hole"] = _read(HOLE % hole)
+	for k: String in _deep:
+		mat.set_shader_parameter(k, _deep[k])
+	var at: Array[Vector4] = []
+	var x: Array[Vector4] = []
+	for h: Array in HOLES:
+		var d := Pack4.TO_GODOT * Vector3(cos(h[1]) * cos(h[0]), cos(h[1]) * sin(h[0]), sin(h[1]))
+		var side := d.cross(Vector3.UP).normalized().rotated(d, h[3])
+		at.append(Vector4(d.x, d.y, d.z, h[2]))
+		x.append(Vector4(side.x, side.y, side.z, cos(HOLE_REACH * h[2]) if _deep.has("hole") else 2.0))
+	mat.set_shader_parameter("hole_at", at)
+	mat.set_shader_parameter("hole_x", x)
+
+static func _read(path: String) -> ImageTexture:
+	var img := Image.new()
+	img.load_png_from_buffer(FileAccess.get_file_as_bytes(path))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 ## mat's sky seen from eye, the haze lit by spots (their first BEAMS; meta "lit": the m down each its beam is lit from and
 ## to) hiding it.

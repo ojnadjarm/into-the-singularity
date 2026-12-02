@@ -14,7 +14,7 @@ const EXPOSURE := 4.0
 ## The haze's density a m: a copy 100 m off keeps 45 % of its light.
 const HAZE := 0.008
 ## The haze's own light (linear): what a far copy fades to.
-const AIR := Color(0.00055, 0.00075, 0.0018)
+const AIR := Color(0.0004, 0.00036, 0.00056)
 const DRAWN := ["stone", "step", "iron", "wood"]
 ## The hall's middle (pack), turned about and hung at each copy's place.
 const COPIES := 84
@@ -26,15 +26,18 @@ const LEVEL := 7.0
 const LEVELS := 4
 ## The glow from below on the far stone: the haze's colour, its energy.
 const GLOW := Color(1.0, 0.73, 0.39)
-const GLOW_ENERGY := 0.2
+const GLOW_ENERGY := 0.1
 ## The cold light from above on it (treads, landings, copings).
-const COLD_ENERGY := 0.24
+const COLD := Color(0.74, 0.72, 0.84)
+const COLD_ENERGY := 0.055
+## The far stone's own colour (linear): old, warm and dark, against the cold night (T2241).
+const STONE := {"stone": Color(0.135, 0.104, 0.078), "step": Color(0.18, 0.146, 0.112)}
 ## A lamp's radius on the picture, radians, and its code far in the haze at least.
 const LAMP := 0.0026
 const LAMP_FAR := 0.75
 ## A lamp's light on the stone about it: its energy, its reach (m).
-const POOL := 2.2
-const POOL_REACH := 8.0
+const POOL := 4.0
+const POOL_REACH := 9.0
 ## Faces: forward, up (Godot axes); right = up x back.
 const FACES := [[Vector3.RIGHT, Vector3.UP], [Vector3.LEFT, Vector3.UP], [Vector3.UP, Vector3.BACK], [Vector3.DOWN, Vector3.FORWARD],
 	[Vector3.BACK, Vector3.UP], [Vector3.FORWARD, Vector3.UP]]
@@ -122,7 +125,7 @@ func _ready() -> void:
 	view.add_child(glow)
 	glow.look_at_from_position(Vector3.ZERO, Vector3.UP, Vector3.RIGHT)
 	var cold := DirectionalLight3D.new()
-	cold.light_color = Look4.shown(RoomRig4.COLD)
+	cold.light_color = Look4.shown(COLD)
 	cold.light_energy = COLD_ENERGY
 	cold.light_specular = 0.0
 	view.add_child(cold)
@@ -148,6 +151,8 @@ func _ready() -> void:
 			var body := Loft4.new()
 			body.build(sub)
 			Look4.dress(body, lo.material)
+			if STONE.has(lo.material):
+				body.mesh.surface_get_material(0).set_shader_parameter("albedo", Look4.shown(STONE[lo.material]))
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = body.mesh

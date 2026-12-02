@@ -16,7 +16,7 @@ const BOX := [0, 2, 6, 0, 6, 4, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 
 ## height, pack; its light).
 const DIRECTIONS := {
 	"a": {"lift": 30.0, "deep": 0.03, "mist": Vector3(0.0, 0.0, 0.0), "mouth": Vector4(0.2, 0.9, 0.24, 0.2)},
-	"b": {"lift": 22.0, "deep": 0.0, "mist": Vector3(0.0, 0.0, 0.0), "sky": 0.3},
+	"b": {"lift": 17.0, "deep": 0.0, "mist": Vector3(0.0, 0.0, 0.0), "sky": 0.34},
 	"c": {"lift": 20.0, "deep": 0.015, "mist": Vector3(0.0, 0.0, 0.0), "pillar": true},
 }
 ## The pillar's stair: the pillar's light and the m it halves in, light from below and above, a lamp's and its pool (m),
@@ -119,6 +119,7 @@ static func hang(stage: Node3D, env: Environment, at: Vector3, dir := mode) -> v
 		for k: String in Void4.veils():
 			sky.set_shader_parameter(k, Void4.veils()[k])
 		sky.set_shader_parameter("hub", Pack4.TO_GODOT * at)
+		Void4.deepen(sky)
 	if not d.has("pillar"):
 		return
 	var tread := Part.new()

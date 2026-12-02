@@ -1,12 +1,15 @@
 extends Node
 ## T2237's clip for --write-movie: the free camera walking and turning under the painted sky, the hall then the raft,
-## CLIP_FRAMES frames each; CLIP_DEPTH=1: T2240's one shot sliding along w past the sky's veils; then quit.
+## CLIP_FRAMES frames each; CLIP_DEPTH=1: T2240's one shot sliding along w past the sky's veils; CLIP_COSMOS=1: T2241's, walking
+## and sliding under the great black hole; then quit.
 
 const MAIN := preload("res://main.tscn")
 ## A room's shot: its hub id, the eye's start (pack), m walked, yaw and pitch from and to.
 const SHOTS := [["", Vector3(7.6, -8.5, -3.0), 2.5, 0.5, 1.7, 0.15, 0.55], ["raft", Vector3(28.5, 0.0, 1.6), 2.5, 1.7, 0.7, 0.65, -0.5]]
 ## The depth shot as a SHOTS one, then the slice's w from and to and the bearing walked.
 const DEPTH := [["", Vector3(7.6, -8.5, -3.0), 2.0, 1.1, 1.25, 0.42, 0.42, 0.0, 2.0, -0.4]]
+## The cosmos shot, as DEPTH.
+const COSMOS := [["", Vector3(7.6, -8.5, -3.0), 4.5, 1.12, 1.5, 0.36, 0.6, 0.0, 2.6, -0.4]]
 const WARM := 60
 
 var main: Node
@@ -17,7 +20,7 @@ func _ready() -> void:
 	main = MAIN.instantiate()
 	add_child(main)
 	add_child(free)
-	for s: Array in DEPTH if OS.has_environment("CLIP_DEPTH") else SHOTS:
+	for s: Array in COSMOS if OS.has_environment("CLIP_COSMOS") else (DEPTH if OS.has_environment("CLIP_DEPTH") else SHOTS):
 		main.play(Hub.find(s[0]))
 		main.player.set_physics_process(false)
 		main.readout.visible = false

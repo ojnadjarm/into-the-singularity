@@ -3,7 +3,7 @@ extends Node3D
 ## ART_SECONDS after ART_WARM s (ART line), then the still to ART_OUT; ART_LIST: print the hub's rooms and quit.
 ## A camera file: room (a hub id or "hall"), state ([intent, ticks] parts played through the player first, as a room's
 ## path), place (x y z w, pack: his feet; the hall: the eye), yaw (0 along +x, toward +y), pitch, lamp ("lit" or
-## "hooded"), fov (the hall), target.
+## "hooded"), fov (the hall; a room: a closer view), target.
 
 const MAIN := preload("res://main.tscn")
 ## Intent fields as keys (a negative fwd or slide: the second key).
@@ -50,6 +50,8 @@ func _room() -> void:
 			for c in p.get_children():
 				if c is MeshInstance3D and c.mesh == m._mesh:
 					c.visible = false
+	if cam.has("fov"):
+		get_viewport().get_camera_3d().fov = cam.fov
 	print("ART room=%s feet=%s lamp=%s" % [cam.room, p.walker.feet, main.lamp.on])
 
 ## Intent d as keys and mouse for n ticks through the player (yaw and pitch each tick, as Room4.play).
