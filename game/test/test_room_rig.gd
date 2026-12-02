@@ -99,7 +99,7 @@ func test_kinds_hang_as_their_lights() -> void:
 	assert_true(moon is SpotLight3D and moon.shadow_enabled, "a cold shadowed spot")
 	assert_almost_eq((moon.basis * Vector3.FORWARD).dot(Vector3(3, 0, -4).normalized()), 1.0, 1e-4, "aimed")
 	assert_almost_eq((moon as SpotLight3D).spot_angle, 20.0, 1e-4, "the cone is the whole angle")
-	assert_gt(moon.light_volumetric_fog_energy, 0.0, "haze in its beam")
+	assert_eq(moon.light_volumetric_fog_energy, 0.0, "T2246: no lit haze in its beam")
 	var lamp := RoomRig4.hang(Room4.Lit.new("lamp", Vector3.ZERO, 0.0, 40.0), 1)
 	assert_true(lamp is OmniLight3D and not lamp.shadow_enabled, "a lantern: no shadow")
 	assert_eq(lamp.get_child_count(), 2, "and a fire you see")

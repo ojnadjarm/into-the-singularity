@@ -19,15 +19,15 @@ static var sky := OS.get_environment("FOURD_SKY").to_lower() if OS.has_environme
 const VEIL := "res://pack/void/veil-%s-%s-%s.png"
 ## Where its stars crowd (void.gdshader lays them), in two halves.
 const STARS := "res://pack/void/stars-%s-%s.png"
-## The black holes (T2241; tools/sky_paint.py's designs: a the halo, b the maelstrom, c the gyre; FOURD_HOLE=a|b|c|none),
-## each with how its disk moves, and where they hang: yaw and pitch (pack), the half of its canvas (radians), its roll.
-## None under the raft (T2245): among the structures it read as near.
+## The black holes (tools/sky_paint.py's designs: a the halo, b the maelstrom, c the gyre; T2246: all three hung), each
+## with how its disk moves, and where they hang: yaw and pitch (pack), the half of its canvas (radians), its roll. More
+## sky objects: a row here and a canvas.
 const HOLE := "res://pack/void/hole-%s.png"
 const HOLE_FLOW := "res://pack/void/hole-%s-flow.png"
-const HOLES := [[1.15, 0.56, 0.6, 0.5], [3.1, 0.3, 0.1, -1.0]]
+const GRAIN := "res://pack/void/grain.png"
+const HOLES := [["a", 1.15, 0.56, 0.6, 0.5], ["b", -1.7, 0.42, 0.3, -0.6], ["c", 3.35, 0.2, 0.26, 2.2]]
 ## How far a hole bends the light about it, by the half of its canvas (void.gdshader's REACH).
 const HOLE_REACH := 2.5
-static var hole := OS.get_environment("FOURD_HOLE").to_lower() if OS.has_environment("FOURD_HOLE") else "a"
 ## Spots that light the haze: the most the sky reads (void.gdshader's beams).
 const BEAMS := 4
 
@@ -82,20 +82,35 @@ static func deepen(mat: ShaderMaterial) -> void:
 		for half in ["over", "under"]:
 			if FileAccess.file_exists(STARS % [sky, half]):
 				_deep["stars" if half == "over" else "stars_under"] = _read(STARS % [sky, half])
-		if FileAccess.file_exists(HOLE % hole):
-			_deep["hole"] = _read(HOLE % hole)
-			_deep["hole_flow"] = _read(HOLE_FLOW % hole)
+		if FileAccess.file_exists(GRAIN):
+			_deep["noise"] = _read(GRAIN)
+		if FileAccess.file_exists(HOLE % HOLES[0][0]):
+			_deep["hole"] = _layers(HOLE)
+			_deep["hole_flow"] = _layers(HOLE_FLOW)
 	for k: String in _deep:
 		mat.set_shader_parameter(k, _deep[k])
 	var at: Array[Vector4] = []
 	var x: Array[Vector4] = []
 	for h: Array in HOLES:
-		var d := Pack4.TO_GODOT * Vector3(cos(h[1]) * cos(h[0]), cos(h[1]) * sin(h[0]), sin(h[1]))
-		var side := d.cross(Vector3.UP).normalized().rotated(d, h[3])
-		at.append(Vector4(d.x, d.y, d.z, h[2]))
-		x.append(Vector4(side.x, side.y, side.z, cos(HOLE_REACH * h[2]) if _deep.has("hole") else 2.0))
+		var d := Pack4.TO_GODOT * Vector3(cos(h[2]) * cos(h[1]), cos(h[2]) * sin(h[1]), sin(h[2]))
+		var side := d.cross(Vector3.UP).normalized().rotated(d, h[4])
+		at.append(Vector4(d.x, d.y, d.z, h[3]))
+		x.append(Vector4(side.x, side.y, side.z, cos(HOLE_REACH * h[3]) if _deep.has("hole") else 2.0))
 	mat.set_shader_parameter("hole_at", at)
 	mat.set_shader_parameter("hole_x", x)
+
+## The holes' canvases at path, a layer each.
+static func _layers(path: String) -> Texture2DArray:
+	var layers: Array[Image] = []
+	for h: Array in HOLES:
+		var img := Image.new()
+		img.load_png_from_buffer(FileAccess.get_file_as_bytes(path % h[0]))
+		img.convert(Image.FORMAT_RGBA8)
+		img.generate_mipmaps()
+		layers.append(img)
+	var out := Texture2DArray.new()
+	out.create_from_images(layers)
+	return out
 
 static func _read(path: String) -> ImageTexture:
 	var img := Image.new()

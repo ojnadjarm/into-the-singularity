@@ -57,24 +57,35 @@ const vec3 STAR_TINT[5] = {vec3(0.72, 0.83, 1.0), vec3(1.0, 0.92, 0.8), vec3(0.8
 // The gas's flow (s a cycle of two shifted reads, each fading out as it shifts most), its swirls about the blooms
 // (way, rad a s) and about a hole (rad a s at its rim, as the disk turns).
 const float GAS_CYCLE = 14.0;
-const vec4 SWIRL[5] = {vec4(0.334, 0.387, -0.859, 0.012), vec4(-0.702, -0.551, 0.451, -0.01), vec4(0.199, 0.845, 0.497, 0.009),
-	vec4(-0.242, 0.167, 0.956, -0.011), vec4(0.756, -0.605, -0.252, 0.01)};
-const float PULL = 0.006;
-// Its black holes (tools/sky_paint.py's canvas: light, a what it hides): hole_at the way to each and the half of its
-// canvas in radians, hole_x the canvas's x on the sky and the cos of how far its bending reaches (none: 2).
-uniform sampler2D hole : source_color, hint_default_transparent, filter_linear_mipmap, repeat_disable;
-uniform vec4 hole_at[2];
-uniform vec4 hole_x[2];
+const vec4 SWIRL[5] = {vec4(0.334, 0.387, -0.859, 0.019), vec4(-0.702, -0.551, 0.451, -0.016), vec4(0.199, 0.845, 0.497, 0.015),
+	vec4(-0.242, 0.167, 0.956, -0.018), vec4(0.756, -0.605, -0.252, 0.016)};
+const float PULL = 0.011;
+// Its black holes (tools/sky_paint.py's canvases, a layer each: light, a what it hides; T2246: all three hung, a the
+// halo, b the maelstrom, c the gyre): hole_at the way to each and the half of its canvas in radians, hole_x the
+// canvas's x on the sky and the cos of how far its bending reaches (none: 2).
+const int HOLES = 3;
+uniform sampler2DArray hole : source_color, filter_linear_mipmap, repeat_disable;
+uniform vec4 hole_at[HOLES];
+uniform vec4 hole_x[HOLES];
 // How its disk moves on the canvas (rg: 0.5 + canvas widths a s / 2 FLOW; tools/sky_paint.py), read over a cycle of
 // HOLE_CYCLE s as the gas's.
-uniform sampler2D hole_flow : hint_default_black, filter_linear, repeat_disable;
+uniform sampler2DArray hole_flow : filter_linear, repeat_disable;
 const float FLOW = 0.03;
 const float HOLE_CYCLE = 5.0;
 uniform float hole_level = 2.2;
-// A hole by the half of its canvas: its shadow's edge, how far the light about it bends, how far that reaches.
+// Soft noise, four tiling fields (grain.png): the gas's billows and the wisps a hole draws in.
+uniform sampler2D noise : hint_default_black, filter_linear_mipmap, repeat_enable;
+// A hole by the half of its canvas: its shadow's edge, how far the light about it bends (T2246: strong, the sky's
+// ring wide of its disk), how far that reaches.
 const float SHADOW = 0.1732;
-const float LENS = 0.7;
+const float LENS = 1.3;
 const float REACH = 2.5;
+// The stars' sphere turns (rad a s, about STAR_AXIS): they pass behind the holes.
+const float STAR_TURNING = 0.003;
+const vec3 STAR_AXIS = vec3(0.48, 0.6, -0.64);
+// A far light falls across the sky every FALL s, for FALL_S of them.
+const float FALL = 21.0;
+const float FALL_S = 3.5;
 // The eye (Void4.follow, each frame).
 uniform vec3 eye = vec3(0.0);
 // Spots that light the haze (Void4.follow): apex and the m down it its lit beam starts, axis and the tan of the half
@@ -140,8 +151,9 @@ vec4 hash4(vec3 p) {
 }
 
 // Layer k's stars about q (a unit direction), qx and qy its step a pixel across and down (fp the longer), dens how they
-// crowd there: their light, each star round on the screen however the hole bends the light.
-vec3 star_layer(int k, vec3 q, vec3 qx, vec3 qy, float fp, float dens) {
+// crowd there: their light, each star round on the screen; by a hole (arc: 0..1, px the sky's own angle a pixel) drawn
+// out along its lens into an arc.
+vec3 star_layer(int k, vec3 q, vec3 qx, vec3 qy, float fp, float dens, float arc, float px) {
 	vec4 l = STAR_LAYER[k];
 	q = STAR_TURN[k] * q;
 	qx = STAR_TURN[k] * qx;
@@ -180,6 +192,7 @@ vec3 star_layer(int k, vec3 q, vec3 qx, vec3 qy, float fp, float dens) {
 		vec3 off = q - s;
 		vec2 o = to_px * vec2(dot(off, qx), dot(off, qy));
 		float r2 = dot(o, o);
+		r2 = mix(r2, min(r2, dot(off, off) / (px * px)), arc);
 		vec4 e = hash4(vec3(c, f * 1013.0 + float(k) * 7919.0 + 0.5));
 		// most small and faint, a few large and bright
 		float rare = e.x * e.x * e.x * e.x;
@@ -192,6 +205,9 @@ vec3 star_layer(int k, vec3 q, vec3 qx, vec3 qy, float fp, float dens) {
 		float w = 0.7 + 2.0 * e.z;
 		float ph = 6.2832 * e.w;
 		float tw = 1.0 + (0.2 + 0.35 * e.y) * (0.6 * sin(TIME * w + ph) + 0.4 * sin(TIME * w * 1.73 + 2.0 * ph));
+		// a few far ones swell and sink, slow
+		float beat = max(sin(TIME * 0.35 * w + ph), 0.0);
+		tw += k == 1 && e.y > 0.9 ? 2.5 * beat * beat * beat * beat : 0.0;
 		vec3 tint = h.w < 0.4 ? STAR_TINT[0] : (h.w < 0.7 ? STAR_TINT[1] : (h.w < 0.85 ? STAR_TINT[2] : (h.w < 0.94 ? STAR_TINT[3] : STAR_TINT[4])));
 		light += tint * mix(l.z, l.w, rare) * tw * take * (core + glow);
 	}
@@ -205,7 +221,7 @@ vec3 gas(vec3 b) {
 		vec3 c = SWIRL[k].xyz;
 		v += SWIRL[k].w * exp((dot(b, c) - 1.0) * 6.0) * cross(c, b);
 	}
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < HOLES; i++) {
 		vec3 at = hole_at[i].xyz;
 		float ext = hole_at[i].w;
 		vec3 off = b - at * dot(b, at);
@@ -225,7 +241,29 @@ vec3 flowing(vec3 b, float crowd) {
 	float p1 = fract(ph + 0.5);
 	vec3 a = painted(dome, dome_under, normalize(b - v * (p0 - 0.5)), dome_px, crowd).rgb;
 	vec3 c = painted(dome, dome_under, normalize(b - v * (p1 - 0.5)), dome_px, crowd).rgb;
-	return mix(c, a, 1.0 - abs(2.0 * p0 - 1.0));
+	// billows drifting through it, two fields crossing
+	vec3 n = b * b;
+	float t = 0.004 * TIME;
+	float fine = n.z * textureLod(noise, b.xy * 0.9 + vec2(t, -t), 1.0).r * textureLod(noise, b.yx * 1.3 - vec2(0.7 * t, t), 1.0).g
+		+ n.x * textureLod(noise, b.yz * 0.9 + vec2(-t, t), 1.0).g * textureLod(noise, b.zy * 1.3 + vec2(t, 0.7 * t), 1.0).r
+		+ n.y * textureLod(noise, b.zx * 0.9 + vec2(t, t), 1.0).r * textureLod(noise, b.xz * 1.3 - vec2(t, 0.7 * t), 1.0).g;
+	return mix(c, a, 1.0 - abs(2.0 * p0 - 1.0)) * (0.55 + 1.8 * fine);
+}
+
+// A far light falling slowly across the sky along b, now and then: its head and the trail behind it.
+float falling(vec3 b) {
+	float n = floor(TIME / FALL);
+	float t = TIME - n * FALL;
+	if (t > FALL_S) {
+		return 0.0;
+	}
+	vec4 h = hash4(vec3(n, 17.0, 3.0));
+	vec3 from = normalize(h.xyz * 2.0 - 1.0 + vec3(0.0, 0.6, 0.0));
+	vec3 way = normalize(cross(from, vec3(h.w - 0.5, 0.4, h.z - 0.5)));
+	vec3 off = b - normalize(from + way * 0.11 * t);
+	float back = -dot(off, way);
+	float side = dot(off, off) - back * back;
+	return exp(-side / 1.2e-6) * step(0.0, back) * exp(-back / 0.035) * smoothstep(0.0, 0.6, t) * (1.0 - smoothstep(FALL_S - 1.2, FALL_S, t));
 }
 
 // The void at d: one quiet dark, a cold glow from far below; a far view's painted sphere, its veils in front, or its
@@ -238,26 +276,39 @@ vec3 night(vec3 d) {
 		vec3 b = d;
 		vec4 h = vec4(0.0);
 		float crowd = 0.0;
-		for (int i = 0; i < 2; i++) {
+		float arc = 0.0;
+		float wisp = 0.0;
+		// the light from close by its edge comes dim and red
+		vec3 dim = vec3(1.0);
+		float px = length(dFdx(d));
+		for (int i = 0; i < HOLES; i++) {
 			vec3 at = hole_at[i].xyz;
-			float ext = hole_at[i].w;
 			float c = dot(d, at);
 			if (c > hole_x[i].w) {
+				float ext = hole_at[i].w;
 				float th = acos(min(c, 1.0));
 				vec3 t = (d - at * c) / max(sqrt(1.0 - c * c), 1e-4);
 				float tc = SHADOW * ext;
 				float x = max(th, 1.03 * tc);
 				float fade = 1.0 - smoothstep(0.5 * REACH, REACH, th / ext);
-				float be = th + LENS * ext * log(1.0 - tc / x) * fade;
-				b = at * cos(be) + t * sin(be);
+				float bend = LENS * ext * log(1.0 - tc / x) * fade;
+				b = at * cos(th + bend) + t * sin(th + bend);
 				crowd = log2(1.0 + fade * LENS * ext * tc / (x * (x - tc)));
+				arc = fade;
+				vec2 on = vec2(dot(t, hole_x[i].xyz), dot(t, cross(at, hole_x[i].xyz)));
+				dim = mix(vec3(0.35, 0.16, 0.1), vec3(1.0), smoothstep(1.0, 2.2, th / tc));
+				// the gas it draws in: wisps winding down to it
+				float lt = log(th / ext);
+				float in_ = textureLod(noise, vec2(atan(on.y, on.x) * 0.4775 + 0.5 * lt, 0.35 * lt + 0.012 * TIME), 1.0).b;
+				wisp = fade * smoothstep(0.25, 0.6, th / ext) * in_ * in_ * in_;
 				if (th < 1.42 * ext) {
-					vec2 uv = 0.5 + th * vec2(dot(t, hole_x[i].xyz), dot(t, cross(at, hole_x[i].xyz))) / (2.0 * ext);
+					vec2 uv = 0.5 + 0.5 * th * on / ext;
 					// its disk turns and falls in: two reads along its flow, as the gas's
-					vec2 f = (textureLod(hole_flow, uv, 0.0).rg * 2.0 - 1.0) * FLOW * HOLE_CYCLE;
+					vec2 f = (textureLod(hole_flow, vec3(uv, float(i)), 0.0).rg * 2.0 - 1.0) * FLOW * HOLE_CYCLE;
 					float p0 = fract(TIME / HOLE_CYCLE);
 					float lod = max(-log2(ext) - 0.3, 0.0);
-					h = mix(textureLod(hole, uv - f * (fract(p0 + 0.5) - 0.5), lod), textureLod(hole, uv - f * (p0 - 0.5), lod), 1.0 - abs(2.0 * p0 - 1.0));
+					h = mix(textureLod(hole, vec3(uv - f * (fract(p0 + 0.5) - 0.5), float(i)), lod), textureLod(hole, vec3(uv - f * (p0 - 0.5), float(i)), lod),
+						1.0 - abs(2.0 * p0 - 1.0));
 				}
 			}
 		}
@@ -266,12 +317,19 @@ vec3 night(vec3 d) {
 		vec3 by = dFdy(b);
 		float fp = max(length(bx), length(by));
 		vec3 p = flowing(b, crowd);
+		if (arc > 0.0) {
+			p *= (1.0 + 2.5 * wisp) * dim;
+		}
 		float dens = 2.0 * painted(stars, stars_under, b, 0.0, 0.0).r;
-		p += star_layer(0, b, bx, by, fp, dens) + star_layer(1, b, bx, by, fp, dens);
+		// the stars' sphere turning
+		float turned = STAR_TURNING * TIME;
+		vec3 far_star = b * cos(turned) + cross(STAR_AXIS, b) * sin(turned) + STAR_AXIS * dot(STAR_AXIS, b) * (1.0 - cos(turned));
+		p += (star_layer(0, far_star, bx, by, fp, dens, arc, px) + star_layer(1, far_star, bx, by, fp, dens, arc, px)) * dim * (1.0 + arc);
+		p += vec3(0.85, 0.93, 1.0) * 2.5 * falling(b);
 		vec4 v = painted(veil_far, veil_far_under, veil_at(b, veil_r.y, drift * veil_drift.y * slice_w), 0.0, crowd);
 		p = p * (1.0 - v.a) + v.rgb;
 		vec3 q = veil_at(b, star_r, STAR_WAY * star_drift * slice_w);
-		p += star_layer(2, q, bx, by, fp, 2.0 * painted(stars, stars_under, q, 0.0, 0.0).r);
+		p += star_layer(2, q, bx, by, fp, 2.0 * painted(stars, stars_under, q, 0.0, 0.0).r, arc, px) * dim * (1.0 + arc);
 		v = painted(veil_near, veil_near_under, veil_at(b, veil_r.x, drift * veil_drift.x * slice_w), 0.0, crowd);
 		p = p * (1.0 - v.a) + v.rgb;
 		// the hole before them all: its disk's light, the hottest over white

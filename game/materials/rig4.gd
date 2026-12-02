@@ -78,7 +78,8 @@ func light(l: Dictionary) -> Light3D:
 		out.set_meta("lit", Vector2((_v(data.air.breach) - top).dot(way) - 20.0, (_v(data.air.shaft_at) - top).dot(way)))
 	out.position = _v(l.pos)
 	out.light_color = Look4.shown(Color(l.color[0], l.color[1], l.color[2]))
-	out.light_volumetric_fog_energy = l.haze * HAZE
+	# the shaft lights no air (T2246): from under it its lit haze was a disc over the sky
+	out.light_volumetric_fog_energy = 0.0 if l.name == "shaft" else l.haze * HAZE
 	out.shadow_enabled = shadows and l.name in SHADOWED
 	if not l.only.is_empty():
 		out.light_cull_mask = 0

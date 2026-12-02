@@ -88,7 +88,8 @@ static func hang(l: Room4.Lit, i: int, space: Space4 = null) -> Light3D:
 		else:
 			s.spot_range = 12.0
 			s.spot_angle = SHAFT_ANGLE
-		s.light_volumetric_fog_energy = BEAM_HAZE * Rig4.HAZE
+		# a moon lights no air (T2246): looked into, its lit haze was a disc over the sky
+		s.light_volumetric_fog_energy = 0.0 if l.kind == "moon" else BEAM_HAZE * Rig4.HAZE
 		out = s
 	else:
 		var o := OmniLight3D.new()
@@ -152,7 +153,7 @@ func air(env: Environment, room: Room4) -> void:
 	env.volumetric_fog_gi_inject = 0.0
 	var space := room.space()
 	for c in get_children():
-		if not (c is SpotLight3D):
+		if not (c is SpotLight3D) or c.light_volumetric_fog_energy == 0.0:
 			continue
 		var l4: Light4 = c.get_child(0)
 		var top: Vector3 = c.position

@@ -458,12 +458,30 @@ def hole(key):
     print("SKY %s shadow=%.4f" % (os.path.realpath(path), CRIT / REACH_M), flush=True)
 
 
+def grain(n=256):
+    """pack/void/grain.png: four fields of soft noise, each tiling (void.gdshader's gas and wisps read them; T2246)."""
+    rng = np.random.default_rng(2246)
+    f = np.fft.fftfreq(n) * n
+    k = np.hypot(*np.meshgrid(f, f))
+    out = []
+    for fall in (1.6, 1.6, 2.2, 1.1):
+        spec = np.fft.fft2(rng.standard_normal((n, n))) / np.maximum(k, 1.0) ** fall * (k > 0)
+        g = np.fft.ifft2(spec).real
+        lo, hi = np.percentile(g, [1, 99])
+        out.append(np.clip((g - lo) / (hi - lo), 0, 1))
+    path = os.path.join(OUT, "grain.png")
+    cv2.imwrite(path, (np.stack(out, -1)[..., [2, 1, 0, 3]] * 255.0 + 0.5).astype(np.uint8))
+    keep(path)
+    print("SKY %s" % os.path.realpath(path), flush=True)
+
+
 if __name__ == "__main__":
     args = sys.argv[1:] or sorted(SKIES) + ["stars", "holes"]
     for k in args:
         if k == "holes":
             for h in sorted(HOLES):
                 hole(h)
+            grain()
         elif k == "stars":
             for key in sorted(SKIES):
                 for under in (0, 1):

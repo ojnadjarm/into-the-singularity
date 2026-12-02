@@ -19,7 +19,7 @@ func test_a_spot_is_the_films_cone_colour_and_watts() -> void:
 	assert_true(shaft.shadow_enabled)
 
 func test_only_the_lights_with_haze_light_the_air() -> void:
-	assert_almost_eq(rig.get_node("shaft").light_volumetric_fog_energy, 8.0 * Rig4.HAZE, 1e-6)
+	assert_eq(rig.get_node("shaft").light_volumetric_fog_energy, 0.0, "T2246: the shaft lights no air")
 	assert_eq(rig.get_node("rake").light_volumetric_fog_energy, 0.0)
 
 func test_a_light_for_some_materials_lights_only_their_layer() -> void:
