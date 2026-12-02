@@ -1,6 +1,6 @@
 class_name Vista4
 extends MeshInstance3D
-## The far view (T2232; b unless FOURD_VISTA=a|c|none; b's mist under a painted sky, T2237): the void's far pieces of the Well raised
+## The far view (T2232; b unless FOURD_VISTA=a|c|none; b's mist in the painted sky about it on every side, T2239): the void's far pieces of the Well raised
 ## out of the dark, a: under the Well's mouth, a breach of cold light, b: against veils of mist, c: about a pillar of light with a stair fanned round
 ## it (one mesh, materials/vista.gdshader, in pack coordinates about the room's start), each tread at its own w.
 
@@ -16,7 +16,7 @@ const BOX := [0, 2, 6, 0, 6, 4, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 
 ## height, pack; its light).
 const DIRECTIONS := {
 	"a": {"lift": 30.0, "deep": 0.03, "mist": Vector3(0.0, 0.0, 0.0), "mouth": Vector4(0.2, 0.9, 0.24, 0.2)},
-	"b": {"lift": 22.0, "deep": 0.0, "mist": Vector3(0.016, 0.04, 0.048), "sky": 0.3},
+	"b": {"lift": 22.0, "deep": 0.0, "mist": Vector3(0.0, 0.0, 0.0), "sky": 0.3},
 	"c": {"lift": 20.0, "deep": 0.015, "mist": Vector3(0.0, 0.0, 0.0), "pillar": true},
 }
 ## The pillar's stair: the pillar's light and the m it halves in, light from below and above, a lamp's and its pool (m),
@@ -112,8 +112,9 @@ static func hang(stage: Node3D, env: Environment, at: Vector3, dir := mode) -> v
 		var m: Vector4 = d.mouth
 		var mid := Pack4.TO_GODOT * Vector3(m.x, m.y, 0.0)
 		sky.set_shader_parameter("mouth", Vector4(mid.x, mid.z, m.z, m.w))
-	if d.has("sky") and Void4.painted() != null:
-		sky.set_shader_parameter("dome", Void4.painted())
+	if d.has("sky") and not Void4.painted().is_empty():
+		sky.set_shader_parameter("dome", Void4.painted()[0])
+		sky.set_shader_parameter("dome_under", Void4.painted()[1])
 		sky.set_shader_parameter("dome_level", d.sky)
 	if not d.has("pillar"):
 		return

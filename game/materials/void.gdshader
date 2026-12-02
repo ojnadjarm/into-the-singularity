@@ -3,7 +3,7 @@ shader_type sky;
 // w, one giving way to the next as the slice's w goes) in a quiet dark with a cold glow from far below; its lamps steady
 // points.
 
-// A cube a baked w; rgb the far stone's light times exposure, a what the haze lets through of it.
+// A cube a baked w; rgb the far stone's light in its haze times exposure, a where stone is.
 uniform samplerCubeArray far : source_color, filter_linear;
 // w between two cubes.
 uniform float every = 2.0;
@@ -19,10 +19,15 @@ uniform float level = 0.0025;
 uniform float deep = 0.02;
 // A far view's mist in veils about the level (Vista4); none: black.
 uniform vec3 mist = vec3(0.0);
-// A far view's painted sky (tools/sky_paint.py): the dome from under, xz / (1 + y) over dome_reach; its light; none: 0.
-uniform sampler2D dome : source_color, filter_linear, repeat_disable;
+// A far view's painted sky (tools/sky_paint.py): a whole sphere in two halves, each from inside by xz / (1 + y) over
+// dome_reach, about an axis leaning by LEAN (its cos and sin); its light; none: 0.
+uniform sampler2D dome : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D dome_under : source_color, filter_linear_mipmap, repeat_disable;
 uniform float dome_reach = 2.3835;
 uniform float dome_level = 0.0;
+// Texels of a half's middle a pixel covers (1080p at the 0.75 scale).
+uniform float dome_px = 1.2;
+const vec2 LEAN = vec2(0.5817, 0.8134);
 // A far view's round breach of cold light in a roof far above, the Well's mouth: xy its middle and z its radius, by
 // the roof's height; w its light; none: 0.
 uniform vec4 mouth = vec4(0.0);
@@ -31,13 +36,20 @@ uniform float lamp_lo = 0.5;
 uniform float lamp = 1.0;
 global uniform float slice_w;
 
-// The void at d: one quiet dark, a cold glow from far below; a far view's painted dome and mist over it.
+// The void at d: one quiet dark, a cold glow from far below; a far view's painted sphere or its mist over it.
 vec3 night(vec3 d) {
 	float down = clamp(0.2 - 0.8 * d.y, 0.0, 1.0);
 	vec3 c = indigo * level + haze * deep * down * down * down;
-	// the painted dome, gone into the mist at the level
-	if (dome_level > 0.0 && d.y > -0.12) {
-		c += textureLod(dome, 0.5 + d.xz / ((1.0 + d.y) * dome_reach), 0.0).rgb * dome_level * smoothstep(-0.12, 0.16, d.y);
+	if (dome_level > 0.0) {
+		vec3 s = vec3(d.x, LEAN.x * d.y + LEAN.y * d.z, LEAN.x * d.z - LEAN.y * d.y);
+		// the halves meet along a wandering line
+		float up = s.y + 0.07 * s.x * s.z > 0.0 ? s.y : -s.y;
+		vec2 uv = 0.5 + s.xz / ((1.0 + up) * dome_reach);
+		// a half's canvas is finer toward its rim: a level up as a pixel comes to cover two texels
+		float lod = clamp(dome_px * 2.0 / (1.0 + up) - 1.5, 0.0, 1.0);
+		vec3 p = up == s.y ? textureLod(dome, uv, lod).rgb : textureLod(dome_under, uv, lod).rgb;
+		// a star's dab is light, the paint about it is not
+		c += p * dome_level * (1.0 + 6.0 * max(dot(p, vec3(0.33)) - 0.5, 0.0));
 	}
 	if (mist.g > 0.0) {
 		// about the level by its bearing az (h its cos and sin): 1.6 sin(2 az + 1) + 0.8 sin(3 az)

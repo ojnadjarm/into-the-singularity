@@ -3,8 +3,8 @@ extends Node3D
 ## skin and roof, lit by its lamps' baked light and a dim glow from below) hung COPIES times about the eye, upright,
 ## sideways and upside down, each on some ws only: a corner's column of galleries, a level's ring, a bay of flights.
 ## Shot in Godot at w 0, 2 and 4 into six faces a w: pack/void/w<k>.png, a 3 x 2 atlas of faces TILE px (GUTTER px of
-## their neighbours round each), rgb the stone's light through the haze times EXPOSURE (lamps as points at full
-## code), a what the haze lets through of it (0: none there). Read by materials/void4.gd.
+## their neighbours round each), rgb the stone's light through the haze and the haze's own (AIR: the far paler and
+## bluer) times EXPOSURE (lamps as points at full code), a where stone is (0: none there). Read by materials/void4.gd.
 
 const WS := [0.0, 2.0, 4.0]
 const FACE := 1024
@@ -13,6 +13,8 @@ const TILE := FACE + 2 * GUTTER
 const EXPOSURE := 4.0
 ## The haze's density a m: a copy 100 m off keeps 45 % of its light.
 const HAZE := 0.008
+## The haze's own light (linear): what a far copy fades to.
+const AIR := Color(0.00055, 0.00075, 0.0018)
 const DRAWN := ["stone", "step", "iron", "wood"]
 ## The hall's middle (pack), turned about and hung at each copy's place.
 const COPIES := 84
@@ -98,7 +100,7 @@ func _ready() -> void:
 	env = we.environment
 	env.adjustment_enabled = false
 	env.fog_enabled = true
-	env.fog_light_color = Color.BLACK
+	env.fog_light_color = Look4.shown(AIR)
 	env.fog_density = HAZE
 	env.fog_sky_affect = 0.0
 	view.add_child(we)
@@ -187,10 +189,12 @@ func _ready() -> void:
 			var up: Vector3 = FACES[f][1]
 			cam.basis = Basis(up.cross(-fwd), up, -fwd)
 			lamps.visible = true
+			env.fog_enabled = true
 			env.tonemap_exposure = EXPOSURE
 			_matte(null)
 			var lit := await _shot()
 			lamps.visible = false
+			env.fog_enabled = false
 			env.tonemap_exposure = 1.0
 			_matte(matte)
 			var through := await _shot()

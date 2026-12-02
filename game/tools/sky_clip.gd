@@ -4,7 +4,7 @@ extends Node
 
 const MAIN := preload("res://main.tscn")
 ## A room's shot: its hub id, the eye's start (pack), m walked, yaw and pitch from and to.
-const SHOTS := [["", Vector3(7.6, -8.5, -3.0), 2.5, 0.5, 1.7, 0.15, 0.55], ["raft", Vector3(28.5, 0.0, 1.6), 2.5, 1.7, 0.7, 0.1, 0.65]]
+const SHOTS := [["", Vector3(7.6, -8.5, -3.0), 2.5, 0.5, 1.7, 0.15, 0.55], ["raft", Vector3(28.5, 0.0, 1.6), 2.5, 1.7, 0.7, 0.65, -0.5]]
 const WARM := 60
 
 var main: Node

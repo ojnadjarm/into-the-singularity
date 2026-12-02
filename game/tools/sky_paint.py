@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""sky_paint.py [a b c]: the void's painted skies (T2237) as pack/void/sky-<k>.jpg, oil strokes (the oil-paint skill's
-engine) over a source drawn on the dome; a canvas is the dome seen from under, stereographic (void.gdshader reads it
-by xz / (1 + y)), down to DIP under the level. Run with ~/.local/opt/inkwash/bin/python.
+"""sky_paint.py [a d]: the void's painted skies (T2237, T2239) as pack/void/sky-<k>-{over,under}.jpg: a whole sphere
+of night, nebula and stars, no level in it, oil strokes (the oil-paint skill's engine) over a source drawn on the
+sphere and the stars touched in after as dabs. A canvas is half the sphere seen from inside, stereographic
+(void.gdshader reads it by xz / (1 + y)), DIP past the halves' seam; the sphere's axis leans by LEAN.
+Run with ~/.local/opt/inkwash/bin/python.
 """
 import math
 import os
@@ -14,22 +16,47 @@ sys.path.insert(0, os.path.expanduser("~/.claude/skills/oil-paint/scripts"))
 import oilpaint as op  # noqa: E402
 
 N = 3072
-# the canvas ends this far under the level, degrees; void.gdshader's dome_reach is 2 tan((90 + DIP) / 2)
+# a canvas ends this far past the seam, degrees; void.gdshader's dome_reach is 2 tan((90 + DIP) / 2)
 DIP = 10.0
 REACH = 2.0 * math.tan(math.radians(90.0 + DIP) / 2.0)
+# the sphere's axis off upright, about x, radians; void.gdshader's LEAN is its cos and sin
+LEAN = 0.95
 SRC = 4
-CHROMA = 0.78
+CHROMA = 0.62
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pack", "void")
 # where the rooms' cameras mostly look (pack yaw 1.2), as a Godot direction's xz
 AHEAD = np.array([math.cos(1.2), -math.sin(1.2)])
+HALVES = ["over", "under"]
 
 
-def dome(n):
-    """A canvas's plane coordinates p, q (r = 2 tan(theta / 2)) and the directions (x, y up, z) it shows."""
+def world(s):
+    """Directions of the sphere's own frame (..., 3) as the world's."""
+    c, sn = math.cos(LEAN), math.sin(LEAN)
+    return np.stack([s[..., 0], c * s[..., 1] - sn * s[..., 2], sn * s[..., 1] + c * s[..., 2]], -1)
+
+
+def dome(n, under):
+    """A half's canvas: its plane coordinates p, q (r = 2 tan(theta / 2)) and the world directions it shows."""
     c = ((np.arange(n, dtype=np.float32) + 0.5) / n - 0.5) * 2.0 * REACH
     p, q = np.meshgrid(c, c)
     r2 = p * p + q * q
-    return p, q, np.stack([4 * p / (4 + r2), (4 - r2) / (4 + r2), 4 * q / (4 + r2)], -1)
+    y = (4 - r2) / (4 + r2)
+    return p, q, world(np.stack([4 * p / (4 + r2), -y if under else y, 4 * q / (4 + r2)], -1))
+
+
+def cast(d, under):
+    """World directions (n, 3) on a half's canvas: px x, y and the canvas's stretch there."""
+    c, sn = math.cos(LEAN), math.sin(LEAN)
+    y = c * d[:, 1] + sn * d[:, 2]
+    z = -sn * d[:, 1] + c * d[:, 2]
+    k = 2.0 / (1.0 + (-y if under else y) + 1e-9)
+    p, q = d[:, 0] * k, z * k
+    return (p / (2 * REACH) + 0.5) * N - 0.5, (q / (2 * REACH) + 0.5) * N - 0.5, 1.0 + (p * p + q * q) / 4.0
+
+
+def unit(x, y, z):
+    v = np.array([x, y, z], np.float32)
+    return v / np.linalg.norm(v)
 
 
 def noise3(d, freq, seed):
@@ -76,9 +103,26 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def nebula(p, q, d):
-    """A: a river of nebula laid in wet across the dome, rising ahead: violet and blue banks, a rose heart, cold teal
-    where it is brightest, dark lanes through it."""
+def night(d, seed):
+    """The body of the night: violet into blue and back as it goes round, deeper in places, never black; its veils of
+    mist hung at angles of their own."""
+    slow = fbm(d, 0.8, seed, 3)
+    col = ramp(smooth(0.3, 0.7, slow), [(0.0, (0.04, 0.055, 0.15)), (0.5, (0.085, 0.08, 0.25)), (1.0, (0.19, 0.1, 0.33))])
+    col = col * (0.4 + 0.75 * smooth(0.3, 0.65, fbm(d, 1.7, seed + 7, 3)))[..., None]
+    for k, (n, off) in enumerate([(unit(0.3, 0.5, 0.8), 0.1), (unit(-0.8, 0.3, 0.2), -0.25), (unit(0.5, -0.7, 0.4), 0.3)]):
+        veil = np.exp(-((d @ n - off + 0.12 * (fbm(d, 1.4, seed + 40 + k, 3) - 0.5)) / 0.045) ** 2) * smooth(0.45, 0.7, fbm(d, 1.1, seed + 60 + k, 2))
+        col = col + (veil * (0.5 + 0.5 * fbm(d, 5.0, seed + 80 + k, 2)))[..., None] * np.array([0.07, 0.12, 0.17], np.float32)
+    return col
+
+
+def crowd(d, seed):
+    """Where the stars crowd, 0..1: drifts and lanes of them."""
+    return smooth(0.3, 0.75, warped(d, 1.6, seed, 0.8, 3))
+
+
+def nebula(d):
+    """A: a river of nebula laid in wet round the whole sphere on a leaning circle: violet and blue banks, rose hearts
+    with a warm core, cold teal in its brightest threads, dark lanes through it."""
     up = math.radians(34.0)
     pole = np.array([-AHEAD[0] * math.sin(up), math.cos(up), -AHEAD[1] * math.sin(up)], np.float32)
     off = d @ pole + 0.22 * (fbm(d, 1.1, 5, 3) - 0.5)
@@ -88,95 +132,110 @@ def nebula(p, q, d):
     fil = (1 - np.abs(2 * warped(d, 2.4, 23, 0.8, 3) - 1)) ** 3
     dust = smooth(0.5, 0.68, warped(d, 2.2, 51, 0.8, 3))
     heart = warped(d, 1.3, 37, 0.7, 3)
-    t = (0.75 * smooth(0.34, 0.74, body) + 0.55 * fil * smooth(0.25, 0.6, body)) * (0.16 + 0.84 * river) * (1 - 0.85 * dust)
+    t = (0.75 * smooth(0.34, 0.74, body) + 0.55 * fil * smooth(0.25, 0.6, body)) * (0.1 + 0.9 * river) * (1 - 0.85 * dust)
     # the brightest only in threads: a far place must read against it
     t = np.clip(0.62 * t + 0.3 * fil * fil * t, 0, 1)
-    col = ramp(t, [(0.0, (0.03, 0.032, 0.1)), (0.2, (0.09, 0.08, 0.26)), (0.42, (0.3, 0.17, 0.5)), (0.62, (0.34, 0.36, 0.7)), (0.82, (0.42, 0.74, 0.76)), (1.0, (0.7, 0.9, 0.85))])
-    rose = smooth(0.46, 0.7, heart) * smooth(0.12, 0.4, t) * (1 - smooth(0.5, 0.8, t))
-    col = col + rose[..., None] * np.array([0.5, 0.02, 0.12], np.float32)
-    return np.clip(col, 0, 1), None
+    cloud = ramp(t, [(0.0, (0.0, 0.0, 0.0)), (0.2, (0.07, 0.05, 0.17)), (0.42, (0.3, 0.15, 0.46)), (0.62, (0.36, 0.34, 0.7)), (0.82, (0.36, 0.6, 0.7)), (1.0, (0.5, 0.76, 0.76))])
+    rose = smooth(0.46, 0.7, heart) * smooth(0.1, 0.36, t) * (1 - smooth(0.5, 0.8, t))
+    core = rose * smooth(0.6, 0.85, heart) * smooth(0.2, 0.4, t)
+    col = night(d, 3) * (1 - 0.6 * smooth(0.0, 0.5, t))[..., None] + cloud + rose[..., None] * np.array([0.5, 0.04, 0.2], np.float32) + core[..., None] * np.array([0.2, 0.22, 0.08], np.float32)
+    return np.clip(col, 0, 1), np.clip(0.25 + 0.6 * crowd(d, 91) + 0.5 * river * (1 - dust), 0, 1.3) * (1 - 0.6 * dust)
 
 
-def aurora(p, q, d):
-    """B: veils of cold light hung over the dark: each a ribbon about the dome, bright at its hem and thinning up in
-    long rays to violet; their rays meet overhead."""
-    az = np.arctan2(q, p)
-    col = ramp(smooth(0.0, 2.4, np.sqrt(p * p + q * q)), [(0.0, (0.03, 0.03, 0.11)), (1.0, (0.04, 0.055, 0.15))])
-    glow = np.zeros_like(p)
-    for k, (mid, r0, wob, tall, lum, seed) in enumerate([((0.0, 0.0), 1.62, 0.3, 0.95, 0.75, 5), (AHEAD * 0.25, 1.22, 0.3, 0.8, 1.0, 9),
-                                                         (-AHEAD * 0.2, 0.74, 0.26, 0.5, 0.6, 13)]):
-        x, y = p - mid[0], q - mid[1]
-        r = np.sqrt(x * x + y * y)
-        a = np.arctan2(y, x)
-        ring = np.stack([np.cos(a), np.sin(a), np.full_like(r, k * 3.0)], -1)
-        # the hem meanders round the dome; the veil's strength comes and goes along it
-        hem = r0 + wob * (fbm(ring, 1.3, seed, 3) - 0.5) * 2.0
-        along = smooth(0.34, 0.6, fbm(ring, 0.8, seed + 50, 2))
-        up = (hem - r) / tall
-        veil = np.where(up > 0, np.exp(-2.6 * up) * (1 - smooth(0.7, 1.3, up)), np.exp(-(up * tall / 0.07) ** 2))
-        # rays: broad folds along the ribbon, steady up its height
-        rays = 0.4 + 0.6 * smooth(0.3, 0.7, fbm(ring * np.array([2.2, 2.2, 1.0], np.float32), 2.0, seed + 80, 2))
-        v = veil * along * rays * lum
-        tint = ramp(np.clip(up, 0, 1), [(0.0, (0.55, 0.95, 0.78)), (0.2, (0.2, 0.7, 0.72)), (0.5, (0.24, 0.34, 0.8)), (1.0, (0.44, 0.2, 0.66))])
-        col = col + v[..., None] * tint
-        glow = np.maximum(glow, v)
-    # broad strokes along the veils, then long ones up their rays: radial on the canvas
-    return np.clip(col, 0, 1), [az + np.pi / 2, np.where(glow > 0.04, az, np.nan)]
+# a bloom: where, its reach (radians), its strength, warm (rose to peach) or cold (blue to teal)
+BLOOMS = [(unit(AHEAD[0], 0.42, AHEAD[1]), 0.85, 1.25, 1), (unit(-0.7, -0.55, 0.45), 0.6, 1.15, 1), (unit(0.2, 0.85, 0.5), 0.42, 0.7, 0),
+          (unit(-AHEAD[0], 0.25, -AHEAD[1] + 0.5), 0.4, 0.75, 1), (unit(0.75, -0.6, -0.25), 0.46, 0.7, 0), (unit(-0.5, 0.5, -0.7), 0.3, 0.6, 0),
+          (unit(0.1, -0.95, 0.3), 0.5, 1.15, 1)]
+WARM = [(0.0, (0.0, 0.0, 0.0)), (0.18, (0.12, 0.05, 0.22)), (0.4, (0.36, 0.13, 0.44)), (0.6, (0.66, 0.24, 0.52)), (0.8, (0.86, 0.4, 0.52)), (1.0, (0.94, 0.6, 0.5))]
+COLD = [(0.0, (0.0, 0.0, 0.0)), (0.2, (0.05, 0.07, 0.24)), (0.45, (0.16, 0.2, 0.56)), (0.7, (0.24, 0.42, 0.72)), (1.0, (0.42, 0.7, 0.76))]
 
 
-def maelstrom(p, q, d):
-    """C: the false sky turns: one great whorl of cold light about a dark eye ahead, lesser eddies off it; no star."""
-    col = np.zeros(p.shape + (3,), np.float32) + np.array([0.03, 0.032, 0.11], np.float32)
-    ang = np.full(p.shape, np.nan, np.float32)
-    best = np.zeros(p.shape, np.float32)
-    turb = (np.stack([fbm(d, 1.6, 71 + k, 3) for k in range(2)], -1) - 0.5) * 0.5
-    side = np.array([AHEAD[1], -AHEAD[0]])
-    for (cx, cy), size, lum, spin, seed in [(AHEAD * 1.08 + side * 0.15, 0.8, 1.0, 1.0, 3), (-AHEAD * 1.25 + side * 0.5, 0.5, 0.6, -1.0, 7),
-                                            (side * 1.6 - AHEAD * 0.1, 0.4, 0.5, 1.0, 9), (-side * 1.45 + AHEAD * 0.35, 0.34, 0.45, -1.0, 15)]:
-        x = (p - cx + turb[..., 0] * size) / size
-        y = (q - cy + turb[..., 1] * size) / size
-        rr = np.sqrt(x * x + y * y) + 1e-6
-        th = np.arctan2(y, x)
-        # two arms winding out (a log spiral), broken along their length
-        phase = spin * th * 2.0 - 5.2 * np.log(rr + 0.12)
-        arm = 0.5 + 0.5 * np.cos(phase)
-        arm = arm ** 1.6 * (0.5 + 0.5 * fbm(d, 2.4, seed + 30, 3))
-        env = smooth(0.1, 0.3, rr) * np.exp(-(rr / 1.9) ** 2)
-        rim = np.exp(-((rr - 0.3) / 0.11) ** 2)
-        v = lum * np.clip(env * arm * 1.15 + 0.85 * rim * (0.6 + 0.4 * arm), 0, 1)
-        tint = ramp(np.clip(rr / 1.5, 0, 1), [(0.0, (0.82, 0.95, 0.9)), (0.2, (0.36, 0.74, 0.8)), (0.38, (0.3, 0.36, 0.76)), (0.62, (0.5, 0.2, 0.62)), (1.0, (0.5, 0.1, 0.4))])
-        col = col + v[..., None] * tint
-        # the eye: dark, a little violet
-        eye = (1 - smooth(0.12, 0.3, rr))[..., None]
-        col = col * (1 - 0.92 * eye) + eye * np.array([0.02, 0.012, 0.05], np.float32)
-        # strokes along the arms: across the phase's gradient
-        gy, gx = np.gradient(phase.astype(np.float32))
-        wrap = np.abs(gx) + np.abs(gy) > 1.0
-        a = np.arctan2(gy, gx) + np.pi / 2
-        w = lum * np.exp(-(rr / 1.5) ** 2)
-        take = (w > best) & ~wrap
-        ang = np.where(take, a, ang)
-        best = np.maximum(best, w)
-    return np.clip(col, 0, 1), ang
+def blooms(d):
+    """D: blooms of nebula on every side of the sphere, none on a floor: rose with a warm core, some cold; torn by
+    dark lanes, threads of light through them."""
+    col = night(d, 3)
+    dust = smooth(0.48, 0.7, warped(d, 2.0, 51, 0.8, 3))
+    fil = (1 - np.abs(2 * warped(d, 2.6, 23, 0.8, 3) - 1)) ** 3
+    lit = np.zeros(d.shape[:-1], np.float32)
+    for k, (at, reach, lum, warm) in enumerate(BLOOMS):
+        # torn: its middle wanders, its body comes and goes
+        w = (np.stack([fbm(d, 1.5, 200 + 10 * k + j, 3) for j in range(3)], -1) - 0.5) * 0.5
+        dd = d + w
+        dd = dd / np.linalg.norm(dd, axis=-1, keepdims=True)
+        g = np.exp(-(np.arccos(np.clip(dd @ at, -1, 1)) / reach) ** 2 * 2.2)
+        t = lum * g * (0.3 + 0.7 * smooth(0.3, 0.7, warped(d, 2.1, 300 + 10 * k, 0.9))) * (1 - 0.8 * dust)
+        t = np.clip(t + 0.35 * fil * fil * t, 0, 1)
+        col = col * (1 - 0.7 * smooth(0.0, 0.6, t))[..., None] + ramp(t, WARM if warm else COLD)
+        lit = np.maximum(lit, t)
+    return np.clip(col, 0, 1), np.clip(0.3 + 0.7 * crowd(d, 91) + 0.3 * lit, 0, 1.3) * (1 - 0.6 * dust)
 
 
-# a layer of strokes: half its width at the top of the dome (canvas px), the detail it wants, length by width, opacity
-LAYERS = {"a": [(22.0, 0.0, 3.4, 1.0), (10.0, 0.3, 3.2, 0.9)], "c": [(17.0, 0.0, 3.6, 1.0), (9.0, 0.28, 3.2, 0.9)], "b": [(17.0, 0.0, 3.6, 1.0), (7.0, 0.2, 7.0, 0.55)]}
-SKIES = {"a": nebula, "b": aurora, "c": maelstrom}
+# a star's light: white, blue-white, warm, rose
+TINTS = np.array([(1.0, 0.98, 0.95), (0.74, 0.84, 1.0), (1.0, 0.84, 0.62), (1.0, 0.76, 0.86), (0.8, 0.9, 1.0)], np.float32)
+STARS = 130000
 
 
-def paint(key):
+def stars(key, sky):
+    """The sphere's stars, the same on both halves: direction, half its width (radians), light, tint; they crowd as
+    sky's second field says."""
+    rng = np.random.default_rng(2239 + ord(key))
+    d = rng.normal(size=(STARS, 3)).astype(np.float32)
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    d = d[rng.random(STARS) < 0.75 * sky(d)[1]]
+    n = len(d)
+    # most small and faint, a few large and bright
+    big = rng.random(n) ** 8
+    wid = 0.0012 + 0.002 * big
+    lum = np.clip(0.35 + 0.45 * rng.random(n) ** 2 + 0.5 * big, 0, 1)
+    return d, wid, lum, TINTS[rng.choice(len(TINTS), n, p=[0.42, 0.3, 0.12, 0.08, 0.08])], rng
+
+
+def touch(img, key, sky, under):
+    """The stars touched into a painted half: each a dab of its own turn and length, a scumble of light about the large."""
+    d, wid, lum, tint, rng = stars(key, sky)
+    ang = rng.random(len(d)) * math.pi
+    asp = 1.0 + 1.1 * rng.random(len(d)) ** 2
+    x, y, grow = cast(d, under)
+    px = grow * N / (2 * REACH)
+    for i in np.flatnonzero((x > -8) & (x < N + 8) & (y > -8) & (y < N + 8)):
+        b = wid[i] * px[i]
+        a = b * asp[i]
+        halo = wid[i] > 0.0022
+        m = int(math.ceil(4 * b if halo else a + 1.5))
+        x0, y0 = int(round(x[i])), int(round(y[i]))
+        xa, xb, ya, yb = max(x0 - m, 0), min(x0 + m + 1, N), max(y0 - m, 0), min(y0 + m + 1, N)
+        if xa >= xb or ya >= yb:
+            continue
+        gx, gy = np.meshgrid(np.arange(xa, xb) - x[i], np.arange(ya, yb) - y[i])
+        u = gx * math.cos(ang[i]) + gy * math.sin(ang[i])
+        v = -gx * math.sin(ang[i]) + gy * math.cos(ang[i])
+        # the brush came down at one end and lifted off the other
+        e = np.sqrt((u / a) ** 2 + (v / (b * (1 - 0.3 * u / a))) ** 2)
+        cov = np.clip((1 - e) * b / 0.8 + 0.5, 0, 1) * lum[i]
+        part = img[ya:yb, xa:xb]
+        if halo:
+            part += (0.16 * lum[i] * np.exp(-(gx * gx + gy * gy) / (2 * (1.6 * b) ** 2)))[..., None] * tint[i]
+        # a heap of paint: its lit side a little over, its far side under
+        body = tint[i] * (1.0 + 0.12 * np.clip(-(gx + gy) / (b + a), -1, 1))[..., None]
+        part += cov[..., None] * (body - part)
+    return np.clip(img, 0, 1)
+
+
+# a layer of strokes: half its width at the top of a canvas (px), the detail it wants, length by width, opacity
+LAYERS = [(22.0, 0.0, 3.4, 1.0), (10.0, 0.3, 3.2, 0.9)]
+SKIES = {"a": nebula, "d": blooms}
+
+
+def paint(key, under):
     n = N // SRC
-    p, q, d = dome(n)
-    src, ang = SKIES[key](p, q, d)
+    p, q, d = dome(n, under)
+    src = SKIES[key](d)[0]
     src = cv2.GaussianBlur(src, (0, 0), 1.2)
     # the game's grade raises chroma in the dark: laid in under it
     src = (src @ op.LUMA)[..., None] * (1 - CHROMA) + src * CHROMA
-    rng = np.random.default_rng(2237 + ord(key))
+    rng = np.random.default_rng(2237 + ord(key) + under)
     bank = op.BrushBank(seed=7)
     loose = op.angle_noise(n, n, rng, 0.4, 1.2, 4)
-    angs = ang if isinstance(ang, list) else [ang, ang]
-    fields = [loose if a is None else np.where(np.isnan(a), loose, a).astype(np.float32) for a in angs]
     lin = op.Linen(N, N)
     lin.height[:] = 0.0
     frame = op.Frame(lin, bank, base=cv2.resize(src, (N, N), interpolation=cv2.INTER_CUBIC))
@@ -185,27 +244,29 @@ def paint(key):
     blur = cv2.GaussianBlur(src, (0, 0), 10.0)
     detail = np.abs(src - blur).sum(-1)
     detail = cv2.GaussianBlur(detail / (np.percentile(detail, 96) + 1e-6), (0, 0), 3.0)
-    # the dome's scale grows outward: strokes of one width in the sky, in rings by the canvas's stretch
+    # a canvas's scale grows outward: strokes of one width in the sky, in rings by the canvas's stretch
     rings = [(1.0, 1.25), (1.25, 1.6), (1.6, 2.05), (2.05, 9.0)]
-    for field, (radius, thresh, aspect, opacity) in zip(fields, LAYERS[key]):
+    for radius, thresh, aspect, opacity in LAYERS:
         for lo, hi in rings:
             mask = ((grow >= lo) & (grow < hi)).astype(np.float32)
             s = op.seed_strokes(src, SRC, radius * 0.5 * (lo + min(hi, 2.45)), rng, mask=mask, detail=detail if thresh else None, thresh=thresh,
-                                angle_field=field, aspect=aspect, spacing=0.5, coh_min=0.2 if ang is None else 0.95, bank=bank)
-            c1 = op.broken(op.sample(src, SRC, s["x"], s["y"]), s["jit"], 0.55, tints=0)
+                                angle_field=loose, aspect=aspect, spacing=0.5, coh_min=0.2, bank=bank)
+            c1 = op.broken(op.sample(src, SRC, s["x"], s["y"]), s["jit"], 0.9, tints=0)
             c2 = op.broken(op.sample(src, SRC, s["x"] + s["len"] * 0.4 * np.cos(s["ang"]), s["y"] + s["len"] * 0.4 * np.sin(s["ang"])), s["jit"], 0.55, tints=0)
             frame.paint(s["x"], s["y"], s["ang"], s["len"], s["wid"], s["var"], c1, c2, op=opacity, hs=0.8)
-            print("SKY %s radius=%.0f ring=%.2f strokes=%d" % (key, radius, lo, len(s["x"])), flush=True)
-    # wet into wet: the strokes' edges give a little
+            print("SKY %s %s radius=%.0f ring=%.2f strokes=%d" % (key, HALVES[under], radius, lo, len(s["x"])), flush=True)
+    # wet into wet: the strokes' edges give a little; the stars over them stay crisp
     img = cv2.GaussianBlur(frame.finish(relief=0.35, gloss=0.0, vignette=0.0), (0, 0), 0.7)
+    img = touch(img.astype(np.float32) / 255.0, key, SKIES[key], under)
     os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, "sky-%s.jpg" % key)
-    cv2.imwrite(path, img[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 93])
+    path = os.path.join(OUT, "sky-%s-%s.jpg" % (key, HALVES[under]))
+    cv2.imwrite(path, (img[..., ::-1] * 255.0 + 0.5).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
     with open(path + ".import", "w") as f:
         f.write('[remap]\n\nimporter="keep"\n')
-    print("SKY %s %s reach=%.4f" % (key, os.path.realpath(path), REACH), flush=True)
+    print("SKY %s %s reach=%.4f lean=%.4f %.4f" % (key, os.path.realpath(path), REACH, math.cos(LEAN), math.sin(LEAN)), flush=True)
 
 
 if __name__ == "__main__":
     for k in sys.argv[1:] or sorted(SKIES):
-        paint(k)
+        for under in (0, 1):
+            paint(k, under)

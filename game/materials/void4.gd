@@ -11,12 +11,12 @@ const LAYERS := 3
 const FACE := 1024
 const GUTTER := 8
 
-## The painted skies (tools/sky_paint.py) and the one hung (FOURD_SKY=a|b|c).
-const SKY := "res://pack/void/sky-%s.jpg"
-static var sky := OS.get_environment("FOURD_SKY").to_lower() if OS.has_environment("FOURD_SKY") else "c"
+## The painted skies (tools/sky_paint.py), a sphere in two halves, and the one hung (FOURD_SKY=a|d).
+const SKY := "res://pack/void/sky-%s-%s.jpg"
+static var sky := OS.get_environment("FOURD_SKY").to_lower() if OS.has_environment("FOURD_SKY") else "d"
 
 static var _far: CubemapArray
-static var _painted: ImageTexture
+static var _painted: Array[ImageTexture] = []
 
 ## The baked faces as one cube per w, read once; none without the pack's faces.
 static func far() -> CubemapArray:
@@ -38,12 +38,14 @@ static func far() -> CubemapArray:
 		_far.create_from_images(faces)
 	return _far
 
-## The painted sky, read once; none without the pack's.
-static func painted() -> ImageTexture:
-	if _painted == null and FileAccess.file_exists(SKY % sky):
-		var img := Image.new()
-		img.load_jpg_from_buffer(FileAccess.get_file_as_bytes(SKY % sky))
-		_painted = ImageTexture.create_from_image(img)
+## The painted sky's halves (over, under), read once; none without the pack's.
+static func painted() -> Array[ImageTexture]:
+	if _painted.is_empty() and FileAccess.file_exists(SKY % [sky, "over"]):
+		for half in ["over", "under"]:
+			var img := Image.new()
+			img.load_jpg_from_buffer(FileAccess.get_file_as_bytes(SKY % [sky, half]))
+			img.generate_mipmaps()
+			_painted.append(ImageTexture.create_from_image(img))
 	return _painted
 
 ## The void as env's sky (the light on the room stays env's own); nothing without the pack's faces.
