@@ -15,6 +15,9 @@ uniform float ws[9];
 uniform int key_of[9];
 uniform vec3 centroid_first;
 uniform vec3 centroid_last;
+// The fourth direction's two colours, linear (Slide4.ANA, KATA): ochre toward ana, blue toward kata.
+const vec3 ANA = vec3(1.0, 0.342, 0.051);
+const vec3 KATA = vec3(0.101, 0.38, 1.0);
 
 vec3 key_at(int k, int i, vec3 own) {
 	if (k == -1) return centroid_first;
@@ -75,12 +78,8 @@ bool loft_gone(vec3 place, float gone) {
 	return w < ws[0] || w > ws[n_stack - 1] || (moves && gone > 0.5);
 }
 
-vec3 loft_cut(vec3 own, vec2 src) {
-	if (twist_kind != 0) {
-		float gone;
-		return loft_bent(own, src, gone);
-	}
-	float w = slice_w - shift;
+// The cut at w (its own, the shift taken off): nothing past the span.
+vec3 loft_at(vec3 own, vec2 src, float w) {
 	if (w < ws[0] || w > ws[n_stack - 1]) return vec3(0.0);
 	int k = 0;
 	for (int i = 1; i < n_stack - 1; i++) {
@@ -88,4 +87,12 @@ vec3 loft_cut(vec3 own, vec2 src) {
 	}
 	float t = (w - ws[k]) / (ws[k + 1] - ws[k]);
 	return mix(key_at(key_of[k], int(src.x), own), key_at(key_of[k + 1], int(src.y), own), t);
+}
+
+vec3 loft_cut(vec3 own, vec2 src) {
+	if (twist_kind != 0) {
+		float gone;
+		return loft_bent(own, src, gone);
+	}
+	return loft_at(own, src, slice_w - shift);
 }

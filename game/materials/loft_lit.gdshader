@@ -1,6 +1,6 @@
 shader_type spatial;
 // The loft cut, lit: the film's material colour by tone, painted in strokes (paint.gdshaderinc) and drawn on
-// (marks.gdshaderinc), flat faces.
+// (marks.gdshaderinc), flat faces; past a square end it leaves behind its seam (seam.gdshaderinc).
 render_mode cull_disabled;
 
 #include "res://addons/fourd/loft_cut.gdshaderinc"
@@ -38,11 +38,12 @@ varying float thin;
 
 #include "res://materials/paint.gdshaderinc"
 #include "res://materials/marks.gdshaderinc"
+#include "res://materials/seam.gdshaderinc"
 
 void vertex() {
 	tri = VERTEX_ID;
 	float g = 0.0;
-	VERTEX = twist_kind == 0 ? loft_cut(VERTEX, CUSTOM0.xy) : loft_bent(VERTEX, CUSTOM0.xy, g);
+	VERTEX = twist_kind == 0 ? seam_cut(VERTEX, CUSTOM0.xy, IN_SHADOW_PASS) : loft_bent(VERTEX, CUSTOM0.xy, g);
 	thin = 1.0;
 	if (marked == 2 && CUSTOM3.w > 0.0 && marks > 0.0) VERTEX = rod_wide(VERTEX, CUSTOM3.xyz, MODELVIEW_MATRIX, PROJECTION_MATRIX, VIEWPORT_SIZE, thin);
 	place = VERTEX;
@@ -63,7 +64,10 @@ vec3 gloss(vec3 n, vec3 v, vec3 l, float r, vec3 albedo_, float metal_) {
 }
 
 void fragment() {
-	if (loft_gone(place, gone)) discard;
+	float end;
+	float over = seam_over(place, gone, end);
+	float line = SEAM_PX * length(vec2(dFdx(over), dFdy(over)));
+	if (over > SEAM_PEEL) discard;
 	// first, so only its one factor lives through the paint
 	float drawn_on = marked == 1 ? joints(tri, place, metres_a_pixel(VERTEX.z, PROJECTION_MATRIX, VIEWPORT_SIZE)) : 1.0;
 	vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
@@ -72,16 +76,18 @@ void fragment() {
 	vec3 lean = vec3(0.0);
 	pair = vec4(0.0);
 	share = -1.0;
+	// the anchor: its uv, or without one the face's own two axes of place
+	vec2 q = UV;
+	float s = part;
+	if (fwidth(UV.x) + fwidth(UV.y) == 0.0) {
+		vec3 m = abs(cross(dFdx(place), dFdy(place))) * vec3(1.0, 1.01, 1.02);
+		q = m.z >= m.x && m.z >= m.y ? place.xy : (m.y >= m.x ? place.xz : place.yz);
+		s += m.z >= m.x && m.z >= m.y ? 3.0 : (m.y >= m.x ? 2.0 : 1.0);
+	}
+	q = vec2(dot(q, brush), dot(q, vec2(-brush.y, brush.x)));
+	float left = over > 0.0 ? seam_stays(q, s, over / SEAM_PEEL) : 1.0;
+	if (left <= 0.0) discard;
 	if (paint > 0.0) {
-		// the anchor: its uv, or without one the face's own two axes of place
-		vec2 q = UV;
-		float s = part;
-		if (fwidth(UV.x) + fwidth(UV.y) == 0.0) {
-			vec3 m = abs(cross(dFdx(place), dFdy(place))) * vec3(1.0, 1.01, 1.02);
-			q = m.z >= m.x && m.z >= m.y ? place.xy : (m.y >= m.x ? place.xz : place.yz);
-			s += m.z >= m.x && m.z >= m.y ? 3.0 : (m.y >= m.x ? 2.0 : 1.0);
-		}
-		q = vec2(dot(q, brush), dot(q, vec2(-brush.y, brush.x)));
 		painted(q, s, albedo, c, lean, pair, share);
 		// the anchor's axes on the face, in view space
 		vec2 qx = dFdx(q);
@@ -100,8 +106,13 @@ void fragment() {
 	ALBEDO = c * UV2.y;
 	ROUGHNESS = clamp(rough + GLOSS * lean.z, 0.05, 1.0);
 	METALLIC = metal;
-	EMISSION = albedo * emission;
-	if (baked) {
+	EMISSION = albedo * emission + SEAM_EMBER * (1.0 - left) * (1.0 - left) * (end > 0.0 ? ANA : KATA);
+	if (over <= 0.0 && over > -line) {
+		// the seam's line: its own light and no other
+		ALBEDO = vec3(0.0);
+		ROUGHNESS = 1.0;
+		EMISSION = SEAM_LIGHT * (end > 0.0 ? ANA : KATA);
+	} else if (baked) {
 		// the baked lamps as light() takes a lamp: e its light here, the strokes' decided tone of it
 		float e = max(dot(n, lamps.xyz), 0.0) / max(lamps.w, 1e-6);
 		if (e > 0.0) {

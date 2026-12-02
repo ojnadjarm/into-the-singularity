@@ -1,6 +1,7 @@
 shader_type spatial;
 // What lies beside the cut, as dust his lamp finds (Lamp4): the loft cut where it is nearest whole, its edges drawn in
-// motes on a fine glow, a step's nosing brightest, a few motes on its treads, lit by the lamp's distance.
+// motes on a fine glow, a step's nosing brightest, a few motes on its treads, lit by the lamp's distance, ochre past
+// its ana end and blue past its kata end.
 render_mode unshaded, blend_add, depth_draw_always, cull_back, fog_disabled, shadows_disabled;
 
 #include "res://addons/fourd/loft_cut.gdshaderinc"
@@ -15,6 +16,8 @@ uniform vec3 lamp_at;
 // The film's dust colour, linear (film/hall/path/scene.py DUST).
 uniform vec3 tint = vec3(0.95, 0.84, 0.66);
 uniform float gain = 0.5;
+// How far the dust takes the colour of the end it lies past (ANA, KATA), as the seam's.
+uniform float way = 0.4;
 // Drawn first into depth only (Lamp4): what the body hides of itself stays hidden.
 uniform bool hidden = false;
 // How bright an edge, a nosing and a tread's motes are.
@@ -103,6 +106,10 @@ void fragment() {
 			lit += tread * mix(0.02 * amount, mote, sharp) * 6.0;
 		}
 		float d = length((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - lamp_at);
-		ALBEDO = tint * light * gain / (d * d + 1.0) * lit;
+		float w = twist_kind == 0 ? slice_w : twist_w(place);
+		// the end's colour as bright as the dust's own
+		vec3 end = 2.0 * w > span.x + span.y ? ANA : KATA;
+		const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+		ALBEDO = mix(tint, end * dot(tint, LUMA) / dot(end, LUMA), way) * light * gain / (d * d + 1.0) * lit;
 	}
 }

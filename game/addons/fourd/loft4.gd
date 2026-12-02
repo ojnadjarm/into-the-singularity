@@ -231,6 +231,8 @@ func build(lo: Pack4.Loft) -> void:
 	mat.set_shader_parameter("baked", baked)
 	mat.set_shader_parameter("lamp", Vector3(lo.lamp.r, lo.lamp.g, lo.lamp.b))
 	mat.set_shader_parameter("marked", drawn)
+	mat.set_shader_parameter("box_at", box.position)
+	mat.set_shader_parameter("box_size", box.size)
 	if planes:
 		mat.set_shader_parameter("joint_planes", planes)
 	am.surface_set_material(0, mat)
