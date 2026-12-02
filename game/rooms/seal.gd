@@ -40,6 +40,8 @@ const SLAB := [Vector4(X0 + 7.49, -0.22, 1.15, 2.45), Vector4(X0 + 8.99, 0.98, 1
 const BANDS := [0.3, 0.75, 1.2]
 const BAND := Vector3(0.05, 0.015, 0.015)
 const CHAINS := [Vector2(X0 + 7.6, -0.1), Vector2(X0 + 8.88, -0.1), Vector2(X0 + 7.6, 0.86), Vector2(X0 + 8.88, 0.86)]
+## The moon's bounce off the pale floor: three times the rule's 5 %.
+const POOL := 3.0
 ## A flame by the far door: where (pack), w, watts, reach along w.
 const FLAME := [Vector3(X0 + 12.45, -1.1, 1.9), 0.0, 60.0, 1.5]
 ## The door in the far doorway, on its w.
@@ -130,8 +132,9 @@ func mech() -> Mechanic4:
 ## The moonlight down the oculus, a flame by the far door, the moon's bounce; no fill.
 func lights() -> Array[Room4.Lit]:
 	var moon := Room4.Lit.new("shaft", SHAFT[0], SHAFT[1], SHAFT[2], SHAFT[3], SHAFT[4])
-	return [moon, Room4.Lit.new("flame", FLAME[0], FLAME[1], FLAME[2], FLAME[3]),
-		RoomRig4.bounce_of(moon, space(), SHAFT[0].z - CEIL + 0.1)]
+	var bounce := RoomRig4.bounce_of(moon, space(), SHAFT[0].z - CEIL + 0.1)
+	bounce.watts *= POOL
+	return [moon, Room4.Lit.new("flame", FLAME[0], FLAME[1], FLAME[2], FLAME[3]), bounce]
 
 ## The seal as an object in its bed.
 func inlays() -> Array[Node3D]:

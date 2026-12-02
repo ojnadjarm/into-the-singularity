@@ -25,6 +25,11 @@ const SLIDE := 110
 const MOON := [Vector3(TREE.x + 1.8, -0.4, CEIL - 0.3), 0.0, 450.0, 100.0, Color(0.34, 0.5, 1.0)]
 const FLAMES := [[Vector3(X0 + 10.85, -1.6, TOP + 1.6), 2.25, 160.0, 1.2], [Vector3(X0 - 0.85, -2.6, 1.9), 0.0, 140.0, 100.0]]
 
+## Cage lanterns (no shadow), each 4 m off the tree: hung behind and over his start, and in the gallery's corner on its
+## w; the moon's bounce off the pale floor, three times the rule's 5 %: where (pack), w, watts.
+const LANTERNS := [[Vector3(X0 - 0.2, 0.4, 3.6), 0.0, 150.0], [Vector3(X0 + 10.2, 2.5, 4.6), 2.25, 120.0]]
+const POOL := 3.0
+
 var bed: Sow4.Bed
 var _s: Space4
 
@@ -62,7 +67,11 @@ func lights() -> Array[Room4.Lit]:
 	var out: Array[Room4.Lit] = [Room4.Lit.new("shaft", MOON[0], MOON[1], MOON[2], MOON[3], MOON[4])]
 	for f in FLAMES:
 		out.append(Room4.Lit.new("flame", f[0], f[1], f[2], f[3]))
-	out.append(RoomRig4.bounce_of(out[0], space()))
+	var bounce := RoomRig4.bounce_of(out[0], space())
+	bounce.watts *= POOL
+	out.append(bounce)
+	for l in LANTERNS:
+		out.append(Room4.Lit.new("lamp", l[0], l[1], l[2], RoomRig4.FLAME_REACH))
 	return out
 
 ## Stone (floor, walls about the high doorway, the passage past it, the ceiling, the gallery) and the bed: [lo, hi, material].

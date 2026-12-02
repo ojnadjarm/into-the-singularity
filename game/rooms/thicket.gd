@@ -66,13 +66,16 @@ func space() -> Space4:
 			Growth4.keep(_s, Vector4(f[0].x, f[0].y, f[0].z, f[1]), f[3])
 	return _s
 
-## The two flames, then the cold shaft over the pit and its bounce; no fill: he comes in hooded, in the dark.
+## The two flames, then the cold shaft over the pit and its bounce off the bridge and the pale lips, three times the
+## rule's 5 %; no fill: he comes in hooded, in the dark.
 func lights() -> Array[Room4.Lit]:
 	var out: Array[Room4.Lit] = []
 	for f in FLAMES:
 		out.append(Room4.Lit.new("flame", f[0], f[1], f[2], f[3]))
 	out.append(Room4.Lit.new("shaft", MOON[0], MOON[1], MOON[2], 100.0, MOON[3]))
-	out.append(RoomRig4.bounce_of(out[-1], space()))
+	var bounce := RoomRig4.bounce_of(out[-1], space())
+	bounce.watts *= 3.0
+	out.append(bounce)
 	return out
 
 ## Him at the start in the dark, every root at home.
