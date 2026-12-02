@@ -18,6 +18,9 @@ const TIP := 0.12
 ## Rings a metre along a root, and a root's thinning toward its tip.
 const RINGS := 4.0
 const NARROW := 0.7
+## m within which a root's hair rootlets are drawn; wet bark's roughness (one hard glint on the lit side).
+const HAIR := 8.0
+const WET := 0.38
 
 ## A growth body: one solid box, its drawn roots, the side of w it steps aside to.
 class Root extends Body4:
@@ -30,6 +33,9 @@ class Root extends Body4:
 	var kept := false
 	## The flames near it: [place, reach along w].
 	var flames: Array = []
+	## The end it grows from and its twigs, as root() was given them (film/hall/growth.py grows it from these).
+	var from := 0
+	var twigs: Array = []
 
 	func _init(lofts_: Array[Pack4.Loft], box: Space4.Box, side: float) -> void:
 		super(lofts_, [box])
@@ -39,6 +45,15 @@ class Root extends Body4:
 		for lo in lofts_:
 			home = home.merge(Growth4._bounds(lo))
 		aside = signf(side) * (span.y - span.x + REACH)
+
+	## Its bark drawn wet, its hair only near him.
+	func show(node: GeometryInstance3D) -> void:
+		super(node)
+		var n := String(node.name)
+		if n.ends_with("_hair"):
+			node.visibility_range_end = HAIR
+		if not n.ends_with("_pry") and node is MeshInstance3D and node.mesh:
+			node.mesh.surface_get_material(0).set_shader_parameter("rough", WET)
 
 ## The lamp: lit or hooded.
 var lit := true
@@ -124,8 +139,23 @@ func step(w: Walker4, _i: Intent) -> void:
 	if moved:
 		Light4.stir += 1
 
+## Grown roots by pack path (res://pack/growth/<room>.glb, film/hall/growth.py).
+static var _packs := {}
+
+## The grown lofts of the root named so (its limb, then _hair and _pry), from the pack of the room its name starts with; none: no pack.
+static func grown(name_: String) -> Array[Pack4.Loft]:
+	var out: Array[Pack4.Loft] = []
+	var path := "res://pack/growth/%s.glb" % name_.get_slice("_", 0)
+	if not _packs.has(path):
+		_packs[path] = Pack4.read(path).lofts if FileAccess.file_exists(path) else []
+	for lo in _packs[path]:
+		if lo.name == name_ or lo.name.begins_with(name_ + "_"):
+			out.append(lo)
+	return out
+
 ## A root from its solid box lo..hi (pack coordinates, w its solid span) along its longest side, grown from that side's
 ## low (from -1) or high (+1) end, stepping aside to side (+1 ana, -1 kata); twigs: [[from, to, radius]] beside it.
+## Drawn as its grown lofts when a pack has them, else as six-sided tubes; its home and span are the tubes' either way.
 static func root(name_: String, lo: Vector4, hi: Vector4, from: int, side: float, twigs: Array = [], wobble := 0.0) -> Root:
 	var box := AABB(Vector3(lo.x, lo.y, lo.z), Vector3(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z))
 	var ax := box.size.max_axis_index()
@@ -146,7 +176,13 @@ static func root(name_: String, lo: Vector4, hi: Vector4, from: int, side: float
 		var tu := d.cross(Vector3.UP if absf(d.z) < 0.9 else Vector3.RIGHT).normalized()
 		lofts.append(_tube("%s_twig_%d" % [name_, lofts.size()], t[0], t[1], tu, d.cross(tu), Vector2(t[2], t[2]), Vector2(t[2], t[2]) * 0.3,
 			a, Vector2(lo.w, hi.w), wobble))
-	return Root.new(lofts, Space4.Box.new(lo, hi), side)
+	var r := Root.new(lofts, Space4.Box.new(lo, hi), side)
+	r.from = from
+	r.twigs = twigs
+	var pack := grown(name_)
+	if not pack.is_empty():
+		r.lofts = pack
+	return r
 
 ## A six-sided tube from a to b (rings in u, v of half sizes ra to rb), whole on w solid and thinning into anchor past it.
 static func _tube(name_: String, a: Vector3, b: Vector3, u: Vector3, v: Vector3, ra: Vector2, rb: Vector2, anchor: Vector3,

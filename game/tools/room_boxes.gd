@@ -1,6 +1,7 @@
 extends Node
 ## Writes pack/rooms/<id>.json for every hub room with lofts() (film/hall/dress.py dresses them): its drawn boxes (name,
-## material, span, ws, one [lo, hi] a key), his start, its lights, its bodies' boxes by kind; then quits.
+## material, span, ws, one [lo, hi] a key), his start, its lights, its bodies' boxes by kind (a root: the end it
+## grows from, its side, its twigs, for film/hall/growth.py); then quits.
 
 const OUT := "res://pack/rooms"
 
@@ -62,7 +63,10 @@ static func body(r: Room4, b: Body4, kind: String) -> Dictionary:
 	for m in b.parts:
 		if m.base is Space4.Box:
 			shapes.append([_v(m.base.lo), _v(m.base.hi)])
-	return {"kind": kind, "lofts": b.lofts.map(func(lo: Pack4.Loft) -> String: return lo.name), "boxes": shapes}
+	var out := {"kind": kind, "lofts": b.lofts.map(func(lo: Pack4.Loft) -> String: return lo.name), "boxes": shapes}
+	if b is Growth4.Root:
+		out.merge({"from": b.from, "side": signf(b.aside), "twigs": b.twigs.map(func(t: Array) -> Array: return [_v(t[0]), _v(t[1]), t[2]])})
+	return out
 
 static func _v(v: Variant) -> Array:
 	if v is Vector4:
