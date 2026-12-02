@@ -14,6 +14,8 @@ var mechanics := Mechanic4.all()
 var _hood: Growth4
 var _look := Vector2.ZERO
 var _wheel := 0
+var _first := ""
+var _hush := false
 
 func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
 	walker = Walker4.new(space, feet, up)
@@ -39,8 +41,12 @@ func _input(e: InputEvent) -> void:
 func _physics_process(_delta: float) -> void:
 	step()
 
-## One tick: the intent from the input map, the mechanics around the walker, then the slice and the camera.
-func step() -> void:
+## The next press of use is not his: the click that took the mouse back.
+func hush() -> void:
+	_hush = true
+
+## The intent the input map asks this tick: one hold at a time, the second waits until the first is let go.
+func read() -> Intent:
 	var i := Intent.new()
 	i.fwd = Input.get_axis("move_down", "move_up")
 	i.strafe = Input.get_axis("move_right", "move_left")
@@ -49,16 +55,31 @@ func step() -> void:
 	i.yaw = _look.x + pad.x
 	i.pitch = _look.y + pad.y
 	_look = Vector2.ZERO
-	i.use = Input.is_action_pressed("use") or Input.is_action_pressed("blink")
+	var use := Input.is_action_pressed("use")
+	var blink := Input.is_action_pressed("blink")
+	if _hush:
+		_hush = use
+		use = false
+	if (_first == "use" and not use) or (_first == "blink" and not blink):
+		_first = ""
+	if _first == "":
+		_first = "use" if use else ("blink" if blink else "")
+	i.use = _first == "use"
+	i.blink = _first == "blink"
 	i.turn = Input.is_action_pressed("bend")
 	i.alt = Input.is_action_pressed("stake")
 	i.lamp = Input.is_action_pressed("lamp")
-	if _hood.lamp == null:
-		_hood.lamp = _lamp()
 	# a wheel notch turns a held blink's dial by one notch this tick
-	if i.use:
+	if i.blink:
 		i.slide += _wheel * Blink4.NOTCH / (Blink4.DIAL * Walker4.DT)
 	_wheel = 0
+	return i
+
+## One tick: the intent from the input map, the mechanics around the walker, then the slice and the camera.
+func step() -> void:
+	var i := read()
+	if _hood.lamp == null:
+		_hood.lamp = _lamp()
 	for m in mechanics:
 		m.before(walker, i)
 	walker.tick(i)

@@ -28,8 +28,8 @@ var _t := 0.0
 func _init() -> void:
 	id = "blink"
 	name = "Blink"
-	does = "Hold F (or RB) and turn the dial with E/Q, the wheel or the triggers: you see your place that far along w; let go to be there, unless it is rock."
-	verbs = PackedStringArray(["use", "slide"])
+	does = "Hold Space (or A) and turn the dial with E/Q, the wheel or the triggers: you see your place that far along w; let go to be there, unless it is rock."
+	verbs = PackedStringArray(["blink", "slide"])
 	room = "res://rooms/blink.gd"
 
 ## His body stands free on w + d at his place.
@@ -37,7 +37,7 @@ static func open(w: Walker4, d: float) -> bool:
 	return d != 0.0 and w.space.is_free(w.feet + Vector4(0, 0, 0, d), w.up)
 
 func before(w: Walker4, i: Intent) -> void:
-	if i.use:
+	if i.blink:
 		held = true
 		dial = clampf(dial + i.slide * DIAL * Walker4.DT, -DIAL_MAX, DIAL_MAX)
 		i.slide = 0.0

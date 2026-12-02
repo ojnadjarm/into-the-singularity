@@ -73,7 +73,7 @@ func _blink() -> void:
 	p = main.player
 	p.set_physics_process(false)
 	_feed({}, 10)
-	_key(KEY_F, true)
+	_key(KEY_SPACE, true)
 	for k in 4:
 		_wheel()
 	_feed({}, 1)
@@ -82,15 +82,15 @@ func _blink() -> void:
 	_feed({}, 50)
 	_key(KEY_E, false)
 	await _still("7-rim-ana")
-	_key(KEY_F, false)
+	_key(KEY_SPACE, false)
 	_feed({}, 1)
 	_feed({"fwd": 1.0}, 140)
-	_key(KEY_F, true)
+	_key(KEY_SPACE, true)
 	_key(KEY_Q, true)
 	_feed({}, 50)
 	_key(KEY_Q, false)
 	await _still("8-rim-kata")
-	_key(KEY_F, false)
+	_key(KEY_SPACE, false)
 	_feed({}, 1)
 
 ## The moth nearest the middle of his view that the slice cuts whole.

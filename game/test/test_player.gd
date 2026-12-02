@@ -74,3 +74,55 @@ func test_d_steps_to_the_camera_s_right_and_the_mouse_turns_the_same_way() -> vo
 	Input.flush_buffered_events()
 	player.step()
 	assert_gt((-player.camera.global_basis.z).dot(right), ahead.dot(right) + 0.1, "the mouse to the right did not turn him right")
+
+static func _click(down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func test_f_is_the_hand_and_space_the_blink_one_at_a_time() -> void:
+	_key(KEY_F, true)
+	Input.flush_buffered_events()
+	var i := player.read()
+	assert_true(i.use)
+	assert_false(i.blink, "F began a blink")
+	_key(KEY_SPACE, true)
+	Input.flush_buffered_events()
+	i = player.read()
+	assert_true(i.use)
+	assert_false(i.blink, "a blink began under a held hand")
+	_key(KEY_F, false)
+	Input.flush_buffered_events()
+	i = player.read()
+	assert_false(i.use)
+	assert_true(i.blink, "the hand let go: the blink waits no more")
+	_key(KEY_SPACE, false)
+	Input.flush_buffered_events()
+	i = player.read()
+	assert_false(i.use or i.blink)
+
+func test_a_click_is_the_hand_but_not_the_click_that_takes_the_mouse_back() -> void:
+	_click(true)
+	assert_true(player.read().use)
+	_click(false)
+	player.read()
+	player.hush()
+	_click(true)
+	assert_false(player.read().use, "the click that took the mouse back was a use")
+	_click(false)
+	player.read()
+	_click(true)
+	assert_true(player.read().use, "the next click")
+	_click(false)
+	player.read()
+
+func test_each_verb_s_keys_and_buttons() -> void:
+	var want := {"use": [KEY_F, JOY_BUTTON_RIGHT_SHOULDER, MOUSE_BUTTON_LEFT], "blink": [KEY_SPACE, JOY_BUTTON_A],
+		"bend": [KEY_R, JOY_BUTTON_LEFT_SHOULDER], "stake": [KEY_G, JOY_BUTTON_Y], "lamp": [KEY_H, JOY_BUTTON_X]}
+	for a in want:
+		var got := []
+		for e in InputMap.action_get_events(a):
+			got.append(int(e.physical_keycode) if e is InputEventKey else int(e.button_index))
+		assert_eq(got, want[a], a)

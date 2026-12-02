@@ -7,7 +7,7 @@ extends Node3D
 
 const MAIN := preload("res://main.tscn")
 ## Intent fields as keys (a negative fwd or slide: the second key).
-const KEYS := {"fwd": [KEY_W, KEY_S], "slide": [KEY_E, KEY_Q], "use": [KEY_F], "lamp": [KEY_H], "turn": [KEY_R], "alt": [KEY_G]}
+const KEYS := {"fwd": [KEY_W, KEY_S], "slide": [KEY_E, KEY_Q], "use": [KEY_F], "blink": [KEY_SPACE], "lamp": [KEY_H], "turn": [KEY_R], "alt": [KEY_G]}
 
 var warm := float(OS.get_environment("ART_WARM")) if OS.has_environment("ART_WARM") else 2.0
 var seconds := float(OS.get_environment("ART_SECONDS")) if OS.has_environment("ART_SECONDS") else 3.0

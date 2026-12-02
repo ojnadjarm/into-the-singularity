@@ -83,7 +83,7 @@ func test_use_holds_only_a_banded_body_within_2_m_before_him_and_comes_before_th
 	assert_false(blink.held, "the blink saw the use")
 	assert_almost_eq(body.shift, w.feet.w, E)
 	_play(w, hold, {}, 1, blink)
-	# turned away, too far, or plain: the use goes to the blink
+	# turned away, too far, or plain: the use is nobody's
 	for c in [[PI, 0.0, true], [0.0, -1.5, true], [0.0, 0.0, false]]:
 		body.banded = c[2]
 		var v := _walker()
@@ -92,7 +92,7 @@ func test_use_holds_only_a_banded_body_within_2_m_before_him_and_comes_before_th
 		v.slice.look(-0.6)
 		_play(v, hold, {"use": true}, 1, blink)
 		assert_null(hold.held)
-		assert_true(blink.held, "the blink took it")
+		assert_false(blink.held, "a use with nothing to hold began a blink")
 		_play(v, hold, {}, 1, blink)
 
 func test_the_collider_is_the_cpu_cut_of_the_shifted_loft_on_200_points() -> void:

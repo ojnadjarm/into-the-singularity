@@ -27,7 +27,7 @@ func _init() -> void:
 	mechanic = "blink"
 	start = Vector4(-1.5, -5.0, FLOOR, 0.0)
 	heading = -PI / 2
-	path = [[{"use": true, "slide": 1.0}, 50], [{}, 1], [{"fwd": 1.0}, 140], [{"use": true, "slide": -1.0}, 50], [{}, 1],
+	path = [[{"blink": true, "slide": 1.0}, 50], [{}, 1], [{"fwd": 1.0}, 140], [{"blink": true, "slide": -1.0}, 50], [{}, 1],
 		[{"fwd": 1.0}, 60]]
 
 func space() -> Space4:

@@ -191,7 +191,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			hub.open(room)
 			_hold(true)
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif e is InputEventMouseButton and e.pressed and not hub.visible and smoke_seconds == 0.0:
+	elif e is InputEventMouseButton and e.pressed and not hub.visible and smoke_seconds == 0.0 \
+			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		player.hush()
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _resume() -> void:

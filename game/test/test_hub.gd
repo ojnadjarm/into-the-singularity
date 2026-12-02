@@ -105,6 +105,25 @@ func test_a_room_that_declares_the_lamp_hooded_starts_hooded() -> void:
 		main.player.step()
 	assert_true(main.lamp.on, "the bowl starts lit")
 
+func test_the_blink_s_card_is_space_and_space_in_a_room_picks_no_room() -> void:
+	var keys: Array = Hub.keys(Hub.find("blink")).map(func(k: Array) -> String: return k[0])
+	assert_has(keys, "Space")
+	assert_does_not_have(keys, "F")
+	main.hub.pick(0)
+	var was: Room4 = main.room
+	var e := InputEventKey.new()
+	e.keycode = KEY_SPACE
+	e.physical_keycode = KEY_SPACE
+	e.pressed = true
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await get_tree().process_frame
+	assert_eq(main.room, was, "Space in play picked a room")
+	e = e.duplicate()
+	e.pressed = false
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
 static func _esc() -> InputEventAction:
 	var e := InputEventAction.new()
 	e.action = "ui_cancel"

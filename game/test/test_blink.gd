@@ -13,12 +13,12 @@ func before_all() -> void:
 	space = room.space()
 
 func after_each() -> void:
-	for k in [KEY_W, KEY_E, KEY_Q, KEY_F]:
+	for k in [KEY_W, KEY_E, KEY_Q, KEY_SPACE]:
 		_key(k, false)
 
 ## Held for one tick with the dial turned to d, then let go.
 static func blink(r: Room4, w: Walker4, d: float) -> void:
-	r.play([[{"use": true, "slide": d / (Blink4.DIAL * Walker4.DT)}, 1], [{}, 1]], Callable(), w)
+	r.play([[{"blink": true, "slide": d / (Blink4.DIAL * Walker4.DT)}, 1], [{}, 1]], Callable(), w)
 
 static func _key(code: Key, down: bool) -> void:
 	var e := InputEventKey.new()
@@ -82,17 +82,17 @@ func test_a_blink_into_rock_leaves_him_where_he_was() -> void:
 
 func test_held_the_slide_turns_the_dial_not_him_and_walking_never_changes_w() -> void:
 	var w := room.walker()
-	room.play([[{"use": true, "slide": 1.0}, 30]], Callable(), w)
+	room.play([[{"blink": true, "slide": 1.0}, 30]], Callable(), w)
 	var b: Blink4 = room.mech()
 	assert_true(b.held)
 	assert_almost_eq(b.dial, 30 * Blink4.DIAL * Walker4.DT, 1e-4)
 	assert_eq(w.feet.w, room.start.w, "held, the slide moved him")
-	room.play([[{"use": true, "slide": 1.0}, 200]], Callable(), w)
+	room.play([[{"blink": true, "slide": 1.0}, 200]], Callable(), w)
 	assert_eq(b.dial, Blink4.DIAL_MAX, "the dial stops at its reach")
 	seed(11)
 	for t in 600:
 		var w0 := w.feet.w
-		room.play([[{"use": true, "fwd": randf() * 2 - 1, "strafe": randf() * 2 - 1, "yaw": randf() - 0.5,
+		room.play([[{"blink": true, "fwd": randf() * 2 - 1, "strafe": randf() * 2 - 1, "yaw": randf() - 0.5,
 			"slide": randf() * 2 - 1}, 1]], Callable(), w)
 		assert_eq(w.feet.w, w0, "walking held")
 		assert_lte(absf(b.dial), Blink4.DIAL_MAX)
@@ -101,7 +101,7 @@ func test_held_the_slide_turns_the_dial_not_him_and_walking_never_changes_w() ->
 	assert_eq(b.dial, 0.0, "let go, the dial is back at 0")
 
 func test_the_room_is_not_out_without_the_blink() -> void:
-	var path := room.path.map(func(p: Array) -> Array: return [p[0].merged({"use": false}, true), p[1]])
+	var path := room.path.map(func(p: Array) -> Array: return [p[0].merged({"blink": false}, true), p[1]])
 	var w := room.play(path)
 	assert_false(room.out(w), "out without a blink at %s" % w.feet)
 	assert_almost_eq(w.feet.w, 0.0, 0.2, "slid out of the cell along w")
@@ -110,7 +110,7 @@ func test_held_the_slice_is_his_place_dialled_along_w_let_go_he_is_there() -> vo
 	var p := Player4.new(space, room.start)
 	p.walker.slice.yaw(room.heading)
 	add_child_autofree(p)
-	_key(KEY_F, true)
+	_key(KEY_SPACE, true)
 	_key(KEY_E, true)
 	Input.flush_buffered_events()
 	for t in 50:
@@ -131,7 +131,7 @@ func test_held_the_slice_is_his_place_dialled_along_w_let_go_he_is_there() -> vo
 	Input.flush_buffered_events()
 	p.step()
 	assert_almost_eq(b.dial, 2.0, 1e-4)
-	_key(KEY_F, false)
+	_key(KEY_SPACE, false)
 	Input.flush_buffered_events()
 	p.step()
 	assert_almost_eq(p.walker.feet.w, 2.0, 1e-4, "let go, he is there")
