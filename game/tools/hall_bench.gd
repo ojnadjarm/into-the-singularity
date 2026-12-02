@@ -1,7 +1,11 @@
 extends Node3D
 ## The whole hall cut on the GPU, unlit or with the look (BENCH_LOOK: materials, the dark, the grade, his lamp,
 ## the rig and its air; BENCH_NO_AIR, BENCH_NO_SHADOWS, BENCH_DROP=points,spots,...: without, for their cost), from
-## BENCH_NO_PAINT: without the strokes (with them, a BENCH paint_ms line: their cost at rest, on and off by turns in one run); BENCH_MOVE walk, turn, slide or tour: the camera moves so over BENCH_SECONDS, then quit (for --write-movie);
+## BENCH_NO_PAINT: without the strokes (with them, a BENCH paint_ms line: their cost at rest, on and off by turns in one run;
+## BENCH_AB=points: the rig's lamp omnis on and off by turns instead, a BENCH points_ms line; BENCH_AB=bake: the lamps'
+## light baked into the still stone, or the omnis on it, by turns; BENCH_AB=pack: BENCH_PACK and BENCH_PACK_B by turns;
+## BENCH_AB=roots: the roots drawn by distance, those ending under BENCH_ROOTS_UNDER m, shown or not; BENCH_AB_SECONDS:
+## the turns' length); BENCH_UNBAKE: the omnis light the still stone, the bake off (the picture before T2180); BENCH_PACK: another pack than res://pack/hall.glb; BENCH_MOVE walk, turn, slide or tour: the camera moves so over BENCH_SECONDS, then quit (for --write-movie);
 ## BENCH_TWINS n: n stone blocks hung in the shaft beside the rest w, cast into it as far shadows (Shade4); BENCH_TWINS_OFF:
 ## their twins cast nothing, for the twins' cost), from BENCH_VIEW (default the approved camera): frame ms at rest and sliding (BENCH lines), or STILL_DIR: one picture a w
 ## of STILL_WS, then quit.
@@ -27,9 +31,12 @@ var gpu := PackedFloat32Array()
 var gpu_slide := PackedFloat32Array()
 
 const AB_FRAMES := 20
-const AB_SECONDS := 6.0
+var AB_SECONDS := float(OS.get_environment("BENCH_AB_SECONDS")) if OS.has_environment("BENCH_AB_SECONDS") else 6.0
 var ab := 0
 var painted: Array[ShaderMaterial] = []
+var ab_what := OS.get_environment("BENCH_AB") if OS.has_environment("BENCH_AB") else "paint"
+var omnis: Array[Node] = []
+var baked: Array[Loft4] = []
 var with := PackedFloat32Array()
 var without := PackedFloat32Array()
 var move := OS.get_environment("BENCH_MOVE")
@@ -39,23 +46,11 @@ func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
 	if OS.has_environment("BENCH_NO_PAINT"):
 		Look4.paint = 0.0
-	var p := Pack4.read("res://pack/hall.glb")
 	var stage := Node3D.new()
 	stage.basis = Pack4.TO_GODOT
-	var tris := 0
-	for lo in p.lofts:
-		if look and lo.material == "ghost":
-			var body := Loft4.new()
-			body.build(lo)
-			Look4.beside(body)
-			stage.add_child(body)
-		elif lo.drawn:
-			var body := Loft4.new()
-			body.build(lo)
-			if look:
-				Look4.dress(body, lo.material)
-			stage.add_child(body)
-			tris += lo.tris.size() / 3
+	var tris := _lofts(OS.get_environment("BENCH_PACK") if OS.has_environment("BENCH_PACK") else "res://pack/hall.glb", stage)
+	if ab_what == "pack":
+		_lofts(OS.get_environment("BENCH_PACK_B"), stage)
 	for i in int(OS.get_environment("BENCH_TWINS")) if OS.has_environment("BENCH_TWINS") else 0:
 		# on the shaft's axis from the breach toward where it lands, a block a step, beside the rest w
 		var at := Vector3(2.0, 5.0, 21.0).lerp(Vector3(-1.65, -2.6, 3.5), 0.45 + 0.06 * i) + Vector3(0.7 * (i % 2) - 0.35, 0, 0)
@@ -96,6 +91,12 @@ func _ready() -> void:
 	cam.look_at_from_position(Pack4.TO_GODOT * view[0], Pack4.TO_GODOT * view[1], Vector3.UP)
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	Loft4.slice_at(view[3])
+	if OS.has_environment("BENCH_UNBAKE"):
+		for c in stage.get_child(0).get_children():
+			if c is Loft4 and c.baked:
+				_bake(c, false)
+	if ab_what == "pack":
+		stage.get_child(1).visible = false
 	print("BENCH hall %d triangles a cut, built in %d ms, %s, %s" % [tris, Time.get_ticks_msec() - t0, get_viewport().size, RenderingServer.get_video_adapter_name()])
 	if still_dir:
 		_stills()
@@ -132,20 +133,34 @@ func _process(delta: float) -> void:
 		# the paint's cost: at rest, with and without it by turns of AB_FRAMES, AB_SECONDS in all
 		if ab == 0:
 			_slide(view[3])
-			for c in get_child(0).get_children():
+			for c in get_child(0).get_children() + get_child(0).get_child(0).get_children():
 				if c is Loft4 and c.mesh.surface_get_material(0).get_shader_parameter("paint"):
 					painted.append(c.mesh.surface_get_material(0))
+				if c is Rig4:
+					omnis = c.get_children().filter(func(l: Node) -> bool: return l is OmniLight3D)
+				if c is Loft4 and c.baked:
+					baked.append(c)
 		var on := (ab / AB_FRAMES) % 2 == 0
 		# the first frames of a turn still carry the last one
 		if ab % AB_FRAMES >= 4:
 			(with if on else without).append(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
 		ab += 1
 		if ab % AB_FRAMES == 0:
-			for m in painted:
+			for m in painted if ab_what == "paint" else []:
 				m.set_shader_parameter("paint", 0.0 if on else 1.0)
+			for l in omnis if ab_what == "points" else []:
+				l.visible = not on
+			for c in baked if ab_what == "bake" else []:
+				_bake(c, not on)
+			for c in get_child(0).get_child(0).get_children() if ab_what == "roots" else []:
+				if c is Loft4 and c.visibility_range_end > 0.0 and c.visibility_range_end < float(OS.get_environment("BENCH_ROOTS_UNDER") if OS.has_environment("BENCH_ROOTS_UNDER") else "1e9"):
+					c.visible = not on
+			if ab_what == "pack":
+				get_child(0).get_child(0).visible = not on
+				get_child(0).get_child(1).visible = on
 		if t < WARM + seconds + AB_SECONDS:
 			return
-		print("BENCH paint_ms=%.2f with_p50_ms=%.2f without_p50_ms=%.2f" % [_p50(with) - _p50(without), _p50(with), _p50(without)])
+		print("BENCH %s_ms=%.2f with_p50_ms=%.2f without_p50_ms=%.2f" % [ab_what, _p50(with) - _p50(without), _p50(with), _p50(without)])
 	if t > WARM + seconds:
 		print("BENCH twins=%d primitives=%d draws=%d" % [Shade4._one._twins.size() if Shade4._one else 0,
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
@@ -180,6 +195,32 @@ func _drop(rig: Rig4, what: String) -> void:
 	for c in rig.get_children():
 		if (what == "points" and c is OmniLight3D) or (what == "spots" and c is SpotLight3D) or c.name == what:
 			c.queue_free()
+
+## The pack's lofts under one node in stage, dressed with the look: the triangles of a cut drawn.
+func _lofts(path: String, stage: Node3D) -> int:
+	var p := Pack4.read(path)
+	var into := Node3D.new()
+	var tris := 0
+	for lo in p.lofts:
+		if look and lo.material == "ghost":
+			var body := Loft4.new()
+			body.build(lo)
+			Look4.beside(body)
+			into.add_child(body)
+		elif lo.drawn:
+			var body := Loft4.new()
+			body.build(lo)
+			if look:
+				Look4.dress(body, lo.material)
+			into.add_child(body)
+			tris += lo.tris.size() / 3
+	stage.add_child(into)
+	return tris
+
+## The lamps' light baked into the loft, or the omnis on it.
+func _bake(c: Loft4, on: bool) -> void:
+	c.mesh.surface_get_material(0).set_shader_parameter("baked", on)
+	c.layers = c.layers & ~1 if on else c.layers | 1
 
 ## The slice at w, his lamp with it.
 func _slide(w: float) -> void:

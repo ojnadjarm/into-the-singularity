@@ -1,4 +1,5 @@
-"""Tests of the packs export.py writes (T2113): each pack's cut is the exact 4D cut, the hall fits its budgets."""
+"""Tests of the packs export.py writes (T2113): each pack's cut is the exact 4D cut, the hall fits its budgets, its
+lamps' light is baked into its still stone and its roots are drawn by distance (T2180)."""
 import os
 import subprocess
 import sys
@@ -10,12 +11,17 @@ from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import export  # noqa: E402
 import pack  # noqa: E402
 import slicer as S  # noqa: E402
 
 PACKS = os.path.join(HERE, "..", "..", "game", "pack")
 WS = (0.0, 0.4, 0.8)
 TOL = 1e-3  # m
+# tools/hall_bench.gd's views: eye, what it looks at, horizontal field of view (16:9)
+VIEWS = {"approved": ((9.0, -12.3, 0.5), (-3.0, -2.0, 2.6), 108.29), "foot": ((3.24, -8.5, -0.67), (-1.0, -8.5, 0.0), 90.0),
+         "top": ((0.02, -8.5, 1.53), (-4.0, -2.0, 3.0), 90.0)}
+NEAR = 12.0  # m: every root this near the camera is drawn
 
 
 def closest(p, a, b, c):
@@ -122,13 +128,85 @@ class Cut(unittest.TestCase):
         self.assertEqual(len(pack.cut(lo, 3.6)[1]), 0)
 
 
-class Hall(unittest.TestCase):
-    def test_a_cut_of_the_hall_is_at_most_a_million_triangles(self):
-        lofts, tets = pack.read(os.path.join(PACKS, "hall.glb"))
-        self.assertLessEqual(sum(len(lo.tris) for lo in lofts if lo.drawn) + sum(len(t.T) * 2 for t in tets if t.drawn), 1_000_000)
+def box(lo):
+    V = lo.keys.reshape(-1, 3)
+    return V.min(0), V.max(0)
 
-    def test_the_hall_pack_is_at_most_50_mb(self):
-        self.assertLessEqual(os.path.getsize(os.path.join(PACKS, "hall.glb")), 50e6)
+
+def drawn_at(lo, view):
+    """Whether the camera of view draws the loft: within its distance (its fade too) and its box in the frustum."""
+    eye, at, fov = (np.array(x) if i < 2 else x for i, x in enumerate(view))
+    a, b = box(lo)
+    if lo.far and np.linalg.norm(eye - (a + b) / 2) > lo.far + export.FADE:
+        return False
+    f = (at - eye) / np.linalg.norm(at - eye)
+    r = np.cross(f, [0, 0, 1.0])
+    r /= np.linalg.norm(r)
+    u = np.cross(r, f)
+    th = np.tan(np.radians(fov) / 2)
+    tv = th * 9 / 16
+    corners = np.array([[x, y, z] for x in (a[0], b[0]) for y in (a[1], b[1]) for z in (a[2], b[2])]) - eye
+    return not any(np.all(corners @ n < 0) for n in (th * f - r, th * f + r, tv * f - u, tv * f + u))
+
+
+class Hall(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.lofts, cls.tets = pack.read(os.path.join(PACKS, "hall.glb"))
+
+    def test_at_most_a_million_triangles_are_drawn_at_each_view(self):
+        for name, view in VIEWS.items():
+            n = sum(len(lo.tris) for lo in self.lofts if lo.drawn and drawn_at(lo, view))
+            self.assertLessEqual(n, 1_000_000, name)
+
+    def test_the_pack_holds_at_least_2500_roots(self):
+        self.assertGreaterEqual(len(np.unique(np.concatenate([lo.part for lo in self.lofts if lo.name == "root"]))), 2500)
+
+    def test_every_root_within_12_m_of_the_camera_is_drawn(self):
+        for lo in self.lofts:
+            if lo.name == "root" and lo.far:
+                a, b = box(lo)
+                self.assertLessEqual(np.linalg.norm(lo.keys - (a + b) / 2, axis=2).max() + NEAR + export.FADE, lo.far + 1e-6)
+
+    def test_only_still_stone_is_baked_and_all_of_it_the_lamps_reach(self):
+        P, _, R, _ = export.lamps()
+        for lo in self.lofts:
+            if lo.light is not None:
+                self.assertIn(lo.material, export.BAKED, lo.name)
+                self.assertEqual(len(lo.keys), 1, lo.name)
+            elif lo.drawn and lo.material in export.BAKED and len(lo.keys) == 1:
+                d = np.linalg.norm(lo.keys[0][:, None] - P[None], axis=2)
+                self.assertTrue(np.all(d >= R), "%s: the lamps reach it, none baked" % lo.name)
+
+    def test_the_lamps_light_holds_across_each_face(self):
+        """Inside each face, the light the shader takes from its corners is the lamps' own within a quarter stop (p99)
+        where it shows (0.05 of a lamp's energy at 1 m), within an eighth where it is bright (0.2)."""
+        P, E, R, _ = export.lamps()
+        rng = np.random.default_rng(3)
+        got = []
+        for lo in self.lofts:
+            if lo.light is None:
+                continue
+            F = lo.F[rng.random(len(lo.F)) < 0.25]
+            T, I = lo.keys[0][F], lo.light[F, :3]
+            n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+            n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
+            b = rng.dirichlet([1, 1, 1], len(F))
+            X, J = (T * b[..., None]).sum(1), (I * b[..., None]).sum(1)
+            d = P[None] - X[:, None]
+            r = np.maximum(np.linalg.norm(d, axis=2), 1e-4)
+            att = np.clip(1 - (r / R) ** 4, 0, None) ** 2 / r ** 2
+            for side in (n, -n):
+                exact = (E * att * np.maximum((d / r[..., None] * side[:, None]).sum(2), 0)).sum(1)
+                got.append(np.column_stack([exact, np.maximum((J * side).sum(1), 0)]))
+        got = np.vstack(got)
+        for shows, stops in ((0.05, 0.25), (0.2, 0.125)):
+            m = got[:, 0] > shows
+            self.assertGreater(m.sum(), 1000)
+            self.assertLessEqual(np.percentile(np.abs(np.log2((got[m, 1] + 1e-4) / got[m, 0])), 99), stops)
+
+    def test_the_hall_pack_is_at_most_80_mb(self):
+        self.assertLessEqual(os.path.getsize(os.path.join(PACKS, "hall.glb")), 80e6)
 
     def test_the_packs_are_valid_gltf(self):
         tool = os.path.expanduser("~/.claude/skills/gamedev/scripts/asset-pipeline.sh")

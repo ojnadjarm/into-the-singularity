@@ -5,6 +5,10 @@ extends MeshInstance3D
 const SHADER := preload("res://addons/fourd/loft_cut.gdshader")
 const ROW := 4096
 const MAX_STACK := 9
+## m over which a loft with a far fades out past it (film/hall/export.py's FADE).
+const FADE := 2.0
+## The render layer of a loft with the lamps' light baked in: it leaves layer 1, the only one the rig's lamps light.
+const BAKED := 1 << 18
 const TINT := {"stone": Color(0.58, 0.6, 0.64), "step": Color(0.7, 0.64, 0.52), "iron": Color(0.32, 0.32, 0.36),
 	"root": Color(0.55, 0.38, 0.22), "cloak": Color(0.42, 0.36, 0.5), "wood": Color(0.55, 0.38, 0.2),
 	"dark": Color(0.1, 0.1, 0.12), "sky": Color(0.9, 0.8, 0.6)}
@@ -16,6 +20,8 @@ var span := Vector2(-INF, INF)
 ## The ws its cut walks from first to last, and whether the cut is one shape between them (one key, no taper).
 var ends := Vector2(-INF, INF)
 var still := true
+## Its lamps' light is baked in (Pack4.Loft.light).
+var baked := false
 ## The lofts in the tree whose cut can change with w: the rest are one shape at every w.
 static var changing: Array[Loft4] = []
 
@@ -25,6 +31,8 @@ static func slice_at(w_: float) -> void:
 	RenderingServer.global_shader_parameter_set("slice_w", w_)
 
 func _enter_tree() -> void:
+	if baked:
+		layers = layers & ~1 | BAKED
 	if not still or ends.x > -Lamp4.ALL or ends.y < Lamp4.ALL:
 		changing.append(self)
 
@@ -113,6 +121,11 @@ func build(lo: Pack4.Loft) -> void:
 	var s := stack(lo)
 	ends = Vector2(s.ws[0], s.ws[-1])
 	still = lo.keys.size() == 1 and lo.taper <= 0.0
+	baked = not lo.light.is_empty()
+	if lo.far > 0.0:
+		visibility_range_end = lo.far
+		visibility_range_end_margin = FADE
+		visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	assert(s.ws.size() <= MAX_STACK, "Loft4: %s holds more than %d ws" % [lo.name, MAX_STACK])
 	var n := lo.keys[0].size()
 	var src := sources(lo)
@@ -126,6 +139,9 @@ func build(lo: Pack4.Loft) -> void:
 	uv2.resize(src.size())
 	var part := PackedFloat32Array()
 	part.resize(src.size())
+	var light := PackedFloat32Array()
+	if baked:
+		light.resize(src.size() * 4)
 	# a part's anchor from near 0, for the paint's float precision: the pack's run into the tens of thousands
 	var base := {}
 	for v in src.size():
@@ -139,6 +155,12 @@ func build(lo: Pack4.Loft) -> void:
 		uv[v] = lo.uv[a] - base[p]
 		part[v] = fmod(p, 4096.0)
 		uv2[v] = lo.uv2[a]
+		if baked:
+			var l := lo.light[a]
+			light[4 * v] = l.x
+			light[4 * v + 1] = l.y
+			light[4 * v + 2] = l.z
+			light[4 * v + 3] = l.w
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = pos
@@ -147,9 +169,12 @@ func build(lo: Pack4.Loft) -> void:
 	arrays[Mesh.ARRAY_CUSTOM0] = ab
 	arrays[Mesh.ARRAY_CUSTOM1] = part
 	arrays[Mesh.ARRAY_INDEX] = lo.tris
+	var format := Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT | Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
+	if baked:
+		arrays[Mesh.ARRAY_CUSTOM2] = light
+		format |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT
 	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-		| Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, format)
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
 	var box := AABB(lo.keys[0][0], Vector3.ZERO)
@@ -182,5 +207,7 @@ func build(lo: Pack4.Loft) -> void:
 	mat.set_shader_parameter("centroid_first", centroid(lo, 0) if lo.taper > 0.0 else Vector3.ZERO)
 	mat.set_shader_parameter("centroid_last", centroid(lo, lo.keys.size() - 1) if lo.taper > 0.0 else Vector3.ZERO)
 	mat.set_shader_parameter("tint", TINT.get(lo.material, Color(0.6, 0.6, 0.6)))
+	mat.set_shader_parameter("baked", baked)
+	mat.set_shader_parameter("lamp", Vector3(lo.lamp.r, lo.lamp.g, lo.lamp.b))
 	am.surface_set_material(0, mat)
 	mesh = am

@@ -23,6 +23,11 @@ class Loft:
 	## x: the paint anchor's third axis, y: tone.
 	var uv2: PackedVector2Array
 	var part: PackedFloat32Array
+	## The lamps' light baked at each vertex (their light's vector, their mean energy), or empty; lamp: their colour.
+	var light: PackedVector4Array
+	var lamp: Color
+	## m from the camera to its box's centre past which it is not drawn; 0: at any distance.
+	var far := 0.0
 	## Extra cut vertices, two ints each: a vertex of key k, a vertex of key k+1.
 	var pairs: PackedInt32Array
 	## The cut's triangles over the vertices, then the pairs.
@@ -89,6 +94,10 @@ func _loft(m: Dictionary, e: Dictionary, a: Dictionary) -> Loft:
 	lo.uv = _typed(a.TEXCOORD_0, TYPE_PACKED_VECTOR2_ARRAY)
 	lo.uv2 = _typed(a.TEXCOORD_1, TYPE_PACKED_VECTOR2_ARRAY)
 	lo.part = _bytes(a._PART).to_float32_array()
+	if a.has("_LIGHT"):
+		lo.light = _typed(a._LIGHT, TYPE_PACKED_VECTOR4_ARRAY)
+		lo.lamp = Color(e.lamp[0], e.lamp[1], e.lamp[2])
+	lo.far = e.get("far", 0.0)
 	if e.cut.pairs != null:
 		lo.pairs = _bytes(e.cut.pairs).to_int32_array()
 	lo.tris = _bytes(e.cut.tris).to_int32_array()

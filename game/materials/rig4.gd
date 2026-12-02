@@ -16,6 +16,8 @@ const FLAME := 60.0
 ## frame time over all it covers (31 lamps: 9 ms at 0.9, 2 ms at 0.45; 0.35 another 0.8 ms, the tail it cuts under the
 ## grade's black but 0.1 % of the hall's pixels, T2169).
 const REACH := 0.35
+## Lamp omnis light what moves only this near the camera, fading out past it.
+const NEAR := 12.0
 ## Not built: his own lamp is the player's (Look4.lamp); the two area lights stay under the grade's black; the rim
 ## lights only the bearer's cloak.
 const SKIPPED := ["own", "sky", "back", "rim"]
@@ -48,6 +50,11 @@ func light(l: Dictionary) -> Light3D:
 		var o := OmniLight3D.new()
 		o.omni_range = REACH * sqrt(l.watts)
 		o.omni_attenuation = 2.0
+		# what moves: the still stone has their light baked in (Loft4.BAKED)
+		o.light_cull_mask = 1
+		o.distance_fade_enabled = true
+		o.distance_fade_begin = NEAR
+		o.distance_fade_length = Loft4.FADE * 2.0
 		out = o
 	else:
 		var s := SpotLight3D.new()

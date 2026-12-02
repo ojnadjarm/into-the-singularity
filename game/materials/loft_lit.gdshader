@@ -15,6 +15,10 @@ uniform vec3 band_a = vec3(0.0);
 uniform vec3 layer_b : source_color;
 uniform vec3 scale_b = vec3(1.0);
 uniform vec3 band_b = vec3(0.0);
+// The rig's lamps' light baked at each vertex (CUSTOM2: their light's vector, their mean energy; film/hall/export.py
+// bake) and their linear colour: one more lamp as light() takes one.
+uniform bool baked = false;
+uniform vec3 lamp = vec3(0.0);
 
 varying vec3 place;
 varying float gone;
@@ -24,6 +28,8 @@ varying flat vec2 brush;
 // The large and the small stroke at the pixel, for light(): tone and h of each, the large one's share (under 0: unpainted).
 varying vec4 pair;
 varying float share;
+// The baked lamps' vector in view space and their mean energy.
+varying vec4 lamps;
 
 #include "res://materials/paint.gdshaderinc"
 
@@ -36,6 +42,15 @@ void vertex() {
 	// along the anchor's first axis, a part a little off it
 	float turn = 0.9 * fract(part * 0.61803) - 0.45;
 	brush = vec2(cos(turn), sin(turn));
+	lamps = baked ? vec4((MODELVIEW_MATRIX * vec4(CUSTOM2.xyz, 0.0)).xyz, CUSTOM2.w) : vec4(0.0);
+}
+
+// A light's specular a unit of it from l (toward the light).
+vec3 gloss(vec3 n, vec3 v, vec3 l, float r, vec3 albedo_, float metal_) {
+	vec3 h = normalize(v + l);
+	float a = r * r;
+	float d = dot(n, h) * dot(n, h) * (a * a - 1.0) + 1.0;
+	return mix(vec3(0.04), albedo_, metal_) * a * a / (4.0 * PI * d * d);
 }
 
 void fragment() {
@@ -74,6 +89,15 @@ void fragment() {
 	ROUGHNESS = clamp(rough + GLOSS * lean.z, 0.05, 1.0);
 	METALLIC = metal;
 	EMISSION = albedo * emission;
+	if (baked) {
+		// the baked lamps as light() takes a lamp: e its light here, the strokes' decided tone of it
+		float e = max(dot(n, lamps.xyz), 0.0) / max(lamps.w, 1e-6);
+		if (e > 0.0) {
+			if (share >= 0.0) e = decided(e, share > 0.5 ? pair.xy : pair.zw);
+			vec3 c = e * lamps.w * lamp;
+			EMISSION += c * ALBEDO * (1.0 - METALLIC) + c * PI * gloss(n, VIEW, normalize(lamps.xyz), ROUGHNESS, ALBEDO, METALLIC);
+		}
+	}
 }
 
 // Each light as the strokes take it: every stroke one decided tone of it.
@@ -81,8 +105,5 @@ void light() {
 	float e = max(dot(NORMAL, LIGHT), 0.0) * ATTENUATION;
 	if (share >= 0.0) e = decided(e, share > 0.5 ? pair.xy : pair.zw);
 	DIFFUSE_LIGHT += e * LIGHT_COLOR / PI;
-	vec3 h = normalize(VIEW + LIGHT);
-	float a = ROUGHNESS * ROUGHNESS;
-	float d = dot(NORMAL, h) * dot(NORMAL, h) * (a * a - 1.0) + 1.0;
-	SPECULAR_LIGHT += e * LIGHT_COLOR * mix(vec3(0.04), ALBEDO, METALLIC) * a * a / (4.0 * PI * d * d);
+	SPECULAR_LIGHT += e * LIGHT_COLOR * gloss(NORMAL, VIEW, LIGHT, ROUGHNESS, ALBEDO, METALLIC);
 }

@@ -1,9 +1,11 @@
 """The fourd pack (T2113): 4D bodies as data in one glb, read by the game's addons/fourd/pack.gd.
 
 Loft: a mesh with keys along w. glTF: POSITION is key 0, keys 1.. are morph targets (displacements), indices are the
-faces; TEXCOORD_0 = uv.xy, TEXCOORD_1 = (uv.z, tone), _PART = part number. mesh.extras.fourd: ws (one per key), span
+faces; TEXCOORD_0 = uv.xy, TEXCOORD_1 = (uv.z, tone), _PART = part number, _LIGHT (optional) = the lamps' light baked at
+each vertex (export.bake: their light's vector and its watts' mean). mesh.extras.fourd: ws (one per key), span
 (where it exists; it holds its end keys out to there), taper (w past the span over which it shrinks to its centre; 0:
-square ends), drawn, material, and the cut: a cut at w mixes keys k and k+1 about ws[k] <= w <= ws[k+1] at every
+square ends), drawn, material, far (optional: m from the camera to its box's centre past which it is not drawn),
+lamp (with _LIGHT: the lamps' colour), and the cut: a cut at w mixes keys k and k+1 about ws[k] <= w <= ws[k+1] at every
 vertex, then at every pair (vertex i of key k, vertex j of key k+1); tris index the vertices, then the pairs. A face
 with an edge whose plain mix would leave the exact cut's bend by more than SPLIT is cut as its three tets are (6
 points, 4 triangles).
@@ -35,6 +37,9 @@ class Loft:
     part: np.ndarray  # (n,)
     pairs: np.ndarray = field(default_factory=lambda: np.zeros((0, 2), np.int64))
     tris: np.ndarray = field(default_factory=lambda: np.zeros((0, 3), np.int64))
+    light: np.ndarray = None  # (n, 4) or none
+    lamp: tuple = None  # the lamps' linear colour, with light
+    far: float = 0.0  # 0: drawn at any distance
 
 
 @dataclass
@@ -167,6 +172,8 @@ def write(path, lofts, tets=()):
         prim = {"mode": 4, "indices": idx, "attributes": {
             "POSITION": b.add(lo.keys[0], "VEC3", target=34962, minmax=True), "TEXCOORD_0": b.add(lo.uv[:, :2], "VEC2", target=34962),
             "TEXCOORD_1": b.add(np.column_stack([lo.uv[:, 2], lo.tone]), "VEC2", target=34962), "_PART": b.add(lo.part, "SCALAR", target=34962)}}
+        if lo.light is not None:
+            prim["attributes"]["_LIGHT"] = b.add(lo.light, "VEC4", target=34962)
         if len(lo.keys) > 1:
             prim["targets"] = [{"POSITION": b.add(k - lo.keys[0], "VEC3", target=34962, minmax=True)} for k in lo.keys[1:]]
         tris = idx if len(lo.pairs) == 0 and np.array_equal(lo.tris, lo.F) else b.add(lo.tris.reshape(-1), "SCALAR", 5125)
@@ -174,6 +181,10 @@ def write(path, lofts, tets=()):
         m = {"name": lo.name, "primitives": [prim], "extras": {"fourd": {
             "kind": "loft", "material": lo.material, "drawn": lo.drawn, "ws": [float(x) for x in lo.ws],
             "span": [float(x) for x in lo.span], "taper": float(lo.taper), "cut": cut_}}}
+        if lo.light is not None:
+            m["extras"]["fourd"]["lamp"] = [float(x) for x in lo.lamp]
+        if lo.far > 0:
+            m["extras"]["fourd"]["far"] = float(lo.far)
         if len(lo.keys) > 1:
             m["weights"] = [0.0] * (len(lo.keys) - 1)
         meshes.append(m)
@@ -225,5 +236,6 @@ def read(path):
         c = e["cut"]
         lofts.append(Loft(m["name"], e["material"], e["drawn"], np.array(e["ws"]), np.array(e["span"]), e["taper"], keys,
                           acc(p["indices"]).reshape(-1, 3), uv, tone, part,
-                          acc(c["pairs"]).reshape(-1, 2) if c["pairs"] is not None else np.zeros((0, 2), np.int64), acc(c["tris"]).reshape(-1, 3)))
+                          acc(c["pairs"]).reshape(-1, 2) if c["pairs"] is not None else np.zeros((0, 2), np.int64), acc(c["tris"]).reshape(-1, 3),
+                          acc(A["_LIGHT"]) if "_LIGHT" in A else None, tuple(e["lamp"]) if "lamp" in e else None, e.get("far", 0.0)))
     return lofts, tets
