@@ -20,9 +20,13 @@ void vertex() {
 void fragment() {
 	vec3 n = FRONT_FACING ? face : -face;
 	float k = max(dot(normalize(n), normalize(-at)), 0.0) * min(1.0, near * near / dot(at, at));
+	// dabs a centimetre wide, three long, along the iron: each takes the flame its own way and its own warmth
+	vec3 g = floor(at * vec3(90.0, 30.0, 90.0));
+	float h = fract(sin(dot(g, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	k *= 0.55 + 0.9 * h;
 	float tone = k > 0.55 ? 1.0 : (k > 0.2 ? 0.35 : (k > 0.04 ? 0.08 : 0.0));
-	ALBEDO = albedo;
-	EMISSION = warm * lit * tone * 0.32;
+	ALBEDO = albedo * (0.7 + 0.6 * h);
+	EMISSION = warm * vec3(1.0, 0.8 + 0.4 * h, 0.6 + 0.8 * h) * lit * tone * 0.32;
 }
 
 // The world's light on it never burns it out beside its flame.
