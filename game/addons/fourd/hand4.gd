@@ -20,6 +20,9 @@ const HUB := 0.08
 ## A bed's ticks: half lengths at one, two and three along w (sprout, waist, boughs), m apart (all three on the soil).
 const GROW := [0.03, 0.08, 0.16]
 const GROWN := 0.12
+## A body's chalk lies on soot, wider and nearer the face (T2204): on the dark oak the chalk alone is the oak's own tone.
+const SOOT := Color(0.04, 0.04, 0.05)
+const SOOT_WIDE := 0.018
 ## m his look may leave a body's mark before it is chalked again.
 const STRAY := 0.6
 
@@ -240,14 +243,20 @@ func _draw() -> void:
 	if _drawn.is_empty():
 		return
 	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _mat)
+	if now.kind == "hold":
+		var down: Vector3 = (_frame[1] as Vector3).cross(_frame[2]) * (LIFT / 2.0)
+		for k in _drawn.size():
+			var d: Vector3 = (_drawn[k][1] - _drawn[k][0]).normalized() * (SOOT_WIDE - WIDE)
+			_quad(_drawn[k][0] - down - d, _drawn[k][1] - down + d, (_drawn[k][2] as Vector3).normalized() * SOOT_WIDE, SOOT, k * 1.7 + 0.5)
 	for k in _drawn.size():
-		var a: Vector3 = _drawn[k][0]
-		var b: Vector3 = _drawn[k][1]
-		var h: Vector3 = _drawn[k][2]
-		var l := a.distance_to(b)
-		_mesh.surface_set_color((_drawn[k][3] as Color).srgb_to_linear())
-		for v in [[a - h, 0.0, -1.0], [b - h, l, -1.0], [b + h, l, 1.0], [a - h, 0.0, -1.0], [b + h, l, 1.0], [a + h, 0.0, 1.0]]:
-			_mesh.surface_set_uv(Vector2(v[1], v[2]))
-			_mesh.surface_set_uv2(Vector2(k * 1.7, 0.0))
-			_mesh.surface_add_vertex(v[0])
+		_quad(_drawn[k][0], _drawn[k][1], _drawn[k][2], _drawn[k][3], k * 1.7)
 	_mesh.surface_end()
+
+## One stroke from a to b, h its half width across.
+func _quad(a: Vector3, b: Vector3, h: Vector3, c: Color, seed: float) -> void:
+	var l := a.distance_to(b)
+	_mesh.surface_set_color(c.srgb_to_linear())
+	for v in [[a - h, 0.0, -1.0], [b - h, l, -1.0], [b + h, l, 1.0], [a - h, 0.0, -1.0], [b + h, l, 1.0], [a + h, 0.0, 1.0]]:
+		_mesh.surface_set_uv(Vector2(v[1], v[2]))
+		_mesh.surface_set_uv2(Vector2(seed, 0.0))
+		_mesh.surface_add_vertex(v[0])

@@ -20,6 +20,7 @@ func _ready() -> void:
 	magenta.code = Slide4.CUE.code.replace("ALBEDO = COLOR.rgb * (0.8 + 0.2 * hash(tooth * 1.37));", "ALBEDO = vec3(1.0, 0.0, 1.0);")
 	assert(magenta.code != Slide4.CUE.code)
 	await _shot("bar", 2, [], "1-bar")
+	await _shot("bar", 0, [[{"fwd": 1.0}, 2], [{"pitch": -0.45}, 1]], "1-bar-2m")
 	await _shot("bar", 2, [[{"use": true, "slide": 1.0}, 20]], "2-bar-held")
 	await _shot("unfold", 2, [], "3-wheel")
 	await _shot("unfold", 5, [], "4-wheel-turned")
@@ -42,8 +43,10 @@ func _shot(id: String, n: int, more: Array, name: String) -> void:
 	await _frames(3)
 	_save(name + "-mask")
 	p.hand._mat.shader = Slide4.CUE
-	print("STILL %s feet %s offer %s held %s room %s strokes %d" % [name, p.walker.feet, p.hand.now.kind, p.hand.now.held,
-		p.hand.now.room, p.hand._drawn.size()])
+	var e := p.walker.eye()
+	var at: Vector3 = p.hand._frame[0] if not p.hand._frame.is_empty() else Vector3.ZERO
+	print("STILL %s feet %s offer %s held %s room %s strokes %d eye to mark %.2f m" % [name, p.walker.feet, p.hand.now.kind,
+		p.hand.now.held, p.hand.now.room, p.hand._drawn.size(), Vector3(e.x, e.y, e.z).distance_to(at)])
 
 ## Intent d as keys and mouse for n ticks through the player (yaw and pitch each tick, as Room4.play).
 func _feed(d: Dictionary, n: int) -> void:

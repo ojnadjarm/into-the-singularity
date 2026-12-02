@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hand_stills.sh OUT_DIR: tools/hand_stills.gd at 1920x1080 on the GPU under headless weston's Xwayland, PNGs to OUT_DIR,
-# joined 3 by 2 into OUT_DIR/hand.jpg; MARK lines: the mark's pixels (magenta in the still's -mask twin) and their
+# joined 3 a row into OUT_DIR/hand.jpg; MARK lines: the mark's pixels (magenta in the still's -mask twin) and their
 # highest CIE L* in the still; exit 1 if one is over L 40.
 set -euo pipefail
 game=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,7 +19,7 @@ import sys
 import numpy as np
 from PIL import Image
 out = sys.argv[1]
-names = ["1-bar", "2-bar-held", "3-wheel", "4-wheel-turned", "5-bed", "6-sprout"]
+names = ["1-bar", "1-bar-2m", "2-bar-held", "3-wheel", "4-wheel-turned", "5-bed", "6-sprout"]
 def lstar(a):
     c = a / 255.0
     lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
@@ -37,7 +37,7 @@ for n in names:
     print(f"MARK {n} pixels={int(mark.sum())} L_max={top:.1f} over40={int((l > 40).sum())}")
     tiles.append(Image.open(f"{out}/{n}.png").convert("RGB"))
 w, h = tiles[0].size
-sheet = Image.new("RGB", (3 * w, 2 * h))
+sheet = Image.new("RGB", (3 * w, -(-len(tiles) // 3) * h))
 for k, t in enumerate(tiles):
     sheet.paste(t, ((k % 3) * w, (k // 3) * h))
 sheet.save(f"{out}/hand.jpg", quality=98, subsampling=0)
