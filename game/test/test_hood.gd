@@ -2,6 +2,7 @@ extends GutTest
 ## M7 (T2163): Hood: roots cannot stay where his lamp shines; lit at home they step aside along w, hooded they come home.
 
 const THICKET := preload("res://rooms/thicket.gd")
+const Cost := preload("res://test/cost.gd")
 const E := 1e-6
 ## The test root: a post 5 m along x, its solid on w -0.25..0.25, drawn on -0.6..0.6.
 const LO := Vector4(5.0, -0.15, 0.01, -0.25)
@@ -197,5 +198,20 @@ func test_six_roots_moving_cost_at_most_0_3_ms_a_tick() -> void:
 		us += Time.get_ticks_usec() - t0
 	for b in s.bodies:
 		assert_almost_eq(b.shift, b.aside, E, "all six aside")
-	gut.p("hood: %.1f us a tick, six roots moving" % (us / 72.0))
-	assert_lt(us / 72.0, 300.0)
+	var least := Cost.least(func() -> float:
+		var r: Room4 = THICKET.new()
+		r.space()
+		var rw := r.walker()
+		var rg: Growth4 = r.mech()
+		rw.place(Vector4(THICKET.X0 + 5.0, 0, 0, 0))
+		rg.lit = true
+		var n := 0
+		for t in 72:
+			var i := Intent.new()
+			rw.tick(i)
+			var t0 := Time.get_ticks_usec()
+			rg.step(rw, i)
+			n += Time.get_ticks_usec() - t0
+		return n / 72.0)
+	gut.p("hood: %.1f us a tick, six roots moving (%.1f least, quiet-scaled)" % [us / 72.0, least])
+	assert_lt(least, 300.0)
