@@ -32,8 +32,9 @@ const STONE := [
 ]
 ## The teaching flight: foot, steps, run, rise, width, its span along w.
 const FLIGHT := [Vector3(X0 + 4.6, 1.05, 0.0), 5, 0.35, 0.35, 0.9, Vector2(0.8, 1.6)]
-## The seal in the floor: its middle, half its side.
-const SEAL := [Vector3(X0 + 8.63, 0.84, 0.004), 0.5]
+## The seal in the floor: its middle, its radius; its bed stone's margin about it.
+const SEAL := [Vector3(X0 + 8.63, 0.84, 0.004), 0.6]
+const BED := 0.08
 ## The slab over it on w 2.45..2.75, its bands, its chains up to the ceiling (x, y).
 const SLAB := [Vector4(X0 + 7.49, -0.22, 1.15, 2.45), Vector4(X0 + 8.99, 0.98, 1.35, 2.75)]
 const BANDS := [0.3, 0.75, 1.2]
@@ -132,11 +133,16 @@ func lights() -> Array[Room4.Lit]:
 	return [moon, Room4.Lit.new("flame", FLAME[0], FLAME[1], FLAME[2], FLAME[3]),
 		RoomRig4.bounce_of(moon, space(), SHAFT[0].z - CEIL + 0.1)]
 
+## The seal as an object in its bed.
+func inlays() -> Array[Node3D]:
+	space()
+	return [Seal4.Inlay.new(SEAL[0], SEAL[1], seal)]
+
 ## In the corridor past the door.
 func out(w: Walker4) -> bool:
 	return w.feet.x > X0 + 13.5 and absf(w.feet.z) < 0.05
 
-## The stone, the flight's steps and the seal as lofts to draw (the slab's and the door's are their bodies').
+## The stone, the flight's steps and the seal's bed as lofts to draw (the slab's and the door's are their bodies').
 static func lofts() -> Array[Pack4.Loft]:
 	var out: Array[Pack4.Loft] = []
 	for b in STONE + _ceiling():
@@ -147,18 +153,6 @@ static func lofts() -> Array[Pack4.Loft]:
 		out.append(box_loft("seal_flight_%d" % i, "step", Vector4(x, f[0].y - f[4] / 2.0, maxf(f[3] * (i - 1), 0.0), f[5].x),
 			Vector4(x + f[2], f[0].y + f[4] / 2.0, f[3] * (i + 1), f[5].y)))
 	var c: Vector3 = SEAL[0]
-	var h: float = SEAL[1]
+	var h: float = SEAL[1] + BED
 	out.append(box_loft("seal_plate", "step", Vector4(c.x - h, c.y - h, -0.02, -60), Vector4(c.x + h, c.y + h, c.z, 60)))
-	for e in [[-1, 0], [1, 0], [0, -1], [0, 1]]:
-		var lo := Vector4(c.x - h - 0.06, c.y - h - 0.06, -0.02, -60)
-		var hi := Vector4(c.x + h + 0.06, c.y + h + 0.06, c.z + 0.004, 60)
-		if e[0] < 0:
-			hi.x = c.x - h
-		elif e[0] > 0:
-			lo.x = c.x + h
-		elif e[1] < 0:
-			hi.y = c.y - h
-		else:
-			lo.y = c.y + h
-		out.append(box_loft("seal_rim_%d" % out.size(), "iron", lo, hi))
 	return out

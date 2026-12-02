@@ -10,8 +10,8 @@ const SHADOWED := ["beam", "shaft", "moon", "rake", "wall"]
 const TURNS := 6
 ## An area light's watts as a spot's: it sends all its light one way.
 const AREA := PI
-## Emission of a flame, the film's glow material.
-const FLAME := 60.0
+## A fitting stands along y: pack up is z.
+const _UP := Basis(Vector3.RIGHT, PI / 2.0)
 ## m past which a lamp of 1 W lights nothing, by the root of its watts (a spot: twice that); each m of it costs
 ## frame time over all it covers (31 lamps: 9 ms at 0.9, 2 ms at 0.45; 0.35 another 0.8 ms, the tail it cuts under the
 ## grade's black but 0.1 % of the hall's pixels, T2169).
@@ -39,6 +39,7 @@ func _ready() -> void:
 		if l.name not in SKIPPED:
 			add_child(light(l))
 	add_child(_flames())
+	add_child(_cages())
 	add_child(_halos())
 	add_child(_dust())
 
@@ -105,44 +106,37 @@ func _v(a: Array) -> Vector3:
 	return Vector3(a[0], a[1], a[2])
 
 func _flames() -> MultiMeshInstance3D:
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.035
-	mesh.height = 0.16
-	mesh.radial_segments = 8
-	mesh.rings = 4
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color.BLACK
-	mat.emission_enabled = true
-	mat.emission = Look4.shown(Look4.WARM)
-	mat.emission_energy_multiplier = FLAME
-	mesh.material = mat
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
+	mm.mesh = Lantern4.flame_mesh()
 	mm.instance_count = data.flames.size()
 	for i in data.flames.size():
-		# the mesh stands along y: pack up is z
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), _v(data.flames[i])))
+		mm.set_instance_transform(i, Transform3D(_UP, _v(data.flames[i]) + Vector3(0, 0, Lantern4.FOOT)))
 	var out := MultiMeshInstance3D.new()
 	out.name = "flames"
 	out.multimesh = mm
 	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return out
 
-## Each flame's glow as a soft disc facing the eye (the environment's glow costs 3.7 ms a frame).
-func _halos() -> MultiMeshInstance3D:
-	var quad := QuadMesh.new()
-	quad.size = Vector2(HALO, HALO)
-	var mat := ShaderMaterial.new()
-	mat.shader = DUST
-	mat.set_shader_parameter("tint", Look4.shown(Look4.WARM))
-	mat.set_shader_parameter("gain", 0.5)
-	mat.set_shader_parameter("drift", 0.0)
-	mat.set_shader_parameter("soft", 3.0)
-	quad.material = mat
+## Each flame's cage lantern on its chain.
+func _cages() -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = quad
+	mm.mesh = Lantern4.cage_mesh()
+	mm.instance_count = data.flames.size()
+	for i in data.flames.size():
+		mm.set_instance_transform(i, Transform3D(_UP, _v(data.flames[i])))
+	var out := MultiMeshInstance3D.new()
+	out.name = "cages"
+	out.multimesh = mm
+	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return out
+
+## Each flame's glow as a soft disc facing the eye (the environment's glow costs 3.7 ms a frame).
+func _halos() -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = Lantern4.halo_mesh(HALO)
 	mm.instance_count = data.flames.size()
 	for i in data.flames.size():
 		mm.set_instance_transform(i, Transform3D(Basis(), _v(data.flames[i])))

@@ -520,23 +520,8 @@ class View extends Node3D:
 			g.omni_attenuation = 1.5
 			g.light_energy = 0.0
 			g.position = Vector3(s.at.x, s.at.y, s.at.z)
-			var ring := MeshInstance3D.new()
-			var t := TorusMesh.new()
-			t.inner_radius = 0.1
-			t.outer_radius = 0.125
-			t.rings = 24
-			var m := StandardMaterial3D.new()
-			m.albedo_color = Color.BLACK
-			m.emission_enabled = true
-			m.emission = Color(0.75, 0.85, 1.0)
-			t.material = m
-			ring.mesh = t
-			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			# the torus lies in its x z plane: pack up is z
-			ring.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(s.at.x, s.at.y, s.plate))
-			add_child(ring)
 			add_child(g)
-			_glows.append([s, g, m, 0.0])
+			_glows.append([s, g, 0.0])
 
 	func _process(delta: float) -> void:
 		visible = swarm != null
@@ -565,6 +550,5 @@ class View extends Node3D:
 		_light4.w = m.w
 		_light4.show_at(sw)
 		for g in _glows:
-			g[3] = move_toward(g[3], 1.0 if g[0].lit else 0.0, delta * 2.5)
-			g[1].light_energy = 0.35 * g[3]
-			g[2].emission_energy_multiplier = 3.0 * g[3]
+			g[2] = move_toward(g[2], 1.0 if g[0].lit else 0.0, delta * 2.5)
+			g[1].light_energy = 0.35 * g[2]

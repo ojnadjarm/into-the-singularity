@@ -65,8 +65,9 @@ const WAYS := [
 ]
 ## The flame in the chamber: where (pack), w, watts, reach along w.
 const FLAME := [Vector3(X0 + 3.8, 6.4, 1.2), 1.6, 60.0, 1.0]
-## The seal in the niche's floor at its mouth: its middle (where it wakes), half its side.
-const SEAL := [Vector4(X0 + 3.8, 1.75, 1.15, 0.0), 0.22]
+## The seal in the niche's floor at its mouth: its middle (where it wakes), its radius; its bed stone's margin about it.
+const SEAL := [Vector4(X0 + 3.8, 1.75, 1.15, 0.0), 0.15]
+const BED := 0.04
 ## The door in the doorway, on its w; a little gap about it.
 const DOOR := [Vector4(X0 + 6.02, -0.58, 0.0, -0.5), Vector4(X0 + 6.28, 0.58, 2.18, 0.5)]
 ## Cold light in the corridor past the door: where, w, watts, colour.
@@ -134,19 +135,22 @@ func lights() -> Array[Room4.Lit]:
 	var key := Room4.Lit.new("shaft", BEYOND[0], BEYOND[1], BEYOND[2], 100.0, COLD)
 	return [Room4.Lit.new("flame", FLAME[0], FLAME[1], FLAME[2], FLAME[3]), key, RoomRig4.bounce_of(key, space())]
 
+## The seal as an object in its bed.
+func inlays() -> Array[Node3D]:
+	space()
+	return [Seal4.Inlay.new(Vector3(SEAL[0].x, SEAL[0].y, seal.plate), SEAL[1], seal)]
+
 ## In the corridor past the door.
 func out(w: Walker4) -> bool:
 	return w.feet.x > X0 + 6.8 and absf(w.feet.z) < 0.05
 
-## The stone and the seal as lofts to draw (the door's are its body's).
+## The stone and the seal's bed as lofts to draw (the door's are its body's).
 static func lofts() -> Array[Pack4.Loft]:
 	var out: Array[Pack4.Loft] = []
 	for b in STONE:
 		out.append(box_loft("moths_stone_%d" % out.size(), "stone", b[0], b[1]))
 	var c: Vector4 = SEAL[0]
-	var h: float = SEAL[1]
+	var h: float = SEAL[1] + BED
 	var z: float = MOUTH[1].x
 	out.append(box_loft("moths_seal", "step", Vector4(c.x - h, c.y - h, z - 0.02, -60), Vector4(c.x + h, c.y + h, z + 0.004, 60)))
-	out.append(box_loft("moths_seal_rim", "iron", Vector4(c.x - h - 0.05, c.y - h - 0.05, z - 0.02, -60),
-		Vector4(c.x + h + 0.05, c.y - h, z + 0.008, 60)))
 	return out

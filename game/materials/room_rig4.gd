@@ -20,6 +20,10 @@ const BEAM_HAZE := 8.0
 const MIST := 0.06
 ## m across a mist at the far end, a share of the cone's own width there.
 const MIST_SHARE := 0.6
+## Flames a room whose iron throws its shadow.
+const PROJECTED := 2
+## m across a flame's glow.
+const HALO := 0.5
 
 ## [mist FogVolume or motes, its Light4, density or gain at its own w].
 var _air: Array = []
@@ -29,8 +33,15 @@ func _init(room: Room4 = null) -> void:
 	if room == null:
 		return
 	var ls := room.lights()
+	var space := room.space()
+	var barred := 0
 	for i in ls.size():
-		add_child(hang(ls[i], i))
+		var n := hang(ls[i], i, space)
+		# a projector wants its light's shadow: two a room
+		if ls[i].kind == "flame" and barred < PROJECTED:
+			n.light_projector = n.get_child(1).shadows()
+			barred += 1
+		add_child(n)
 
 func _process(_delta: float) -> void:
 	if Loft4.w == _seen:
@@ -43,9 +54,10 @@ func _process(_delta: float) -> void:
 		else:
 			(a[0].multimesh.mesh.material as ShaderMaterial).set_shader_parameter("gain", a[2] * g)
 
-## A room's light as hung: a flame (with its small fire), a lamp (a lantern, no shadow), a bounce (no shadow, no air),
-## a fill omni; a shaft a spot down, a moon a cold spot at its aim; the hall's reach by the root of its watts.
-static func hang(l: Room4.Lit, i: int) -> Light3D:
+## A room's light as hung: a flame (in its sconce or cage, Lantern4.hung in space), a lamp (a cage lantern, no shadow), a
+## bounce (no shadow, no air), a fill omni; a shaft a spot down, a moon a cold spot at its aim; the hall's reach by the
+## root of its watts.
+static func hang(l: Room4.Lit, i: int, space: Space4 = null) -> Light3D:
 	var out: Light3D
 	if l.kind in ["shaft", "moon"]:
 		var s := SpotLight3D.new()
@@ -74,7 +86,11 @@ static func hang(l: Room4.Lit, i: int) -> Light3D:
 		out = o
 	out.add_child(Light4.new(l.w, Light4.energy_of(l.watts), l.reach))
 	if l.kind in ["flame", "lamp"]:
-		out.add_child(_fire())
+		var fitting := Lantern4.hung(l.at, l.w, space) if l.kind == "flame" else Lantern4.cage()
+		fitting.glow(HALO)
+		out.add_child(fitting)
+		# the fitting stands along y, and its light with it (its projector): pack up is z
+		out.basis = Basis(Vector3.RIGHT, PI / 2.0)
 	out.name = "%s%d" % [l.kind, i]
 	out.position = l.at
 	out.light_color = Look4.shown(l.color)
@@ -167,21 +183,3 @@ static func _motes(top: Vector3, end: Vector3, r: float, tint: Color) -> MultiMe
 	out.multimesh = mm
 	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return out
-
-## A flame's small fire, standing up pack z.
-static func _fire() -> MeshInstance3D:
-	var fire := MeshInstance3D.new()
-	var m := SphereMesh.new()
-	m.radius = 0.035
-	m.height = 0.16
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color.BLACK
-	mat.emission_enabled = true
-	mat.emission = Look4.shown(Look4.WARM)
-	mat.emission_energy_multiplier = Rig4.FLAME
-	m.material = mat
-	fire.mesh = m
-	# the mesh stands along y: pack up is z
-	fire.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, 0, 0.1))
-	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return fire

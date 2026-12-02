@@ -6,8 +6,14 @@ extends Node3D
 ## png).
 
 const RING := 8192
-## His lamp from his eye: in his right hand, so shadows show.
-const HAND := Vector3(0.3, -0.35, -0.3)
+## His lantern's flame from his eye: in his right hand, low at the right of his view, so shadows show.
+const HAND := Vector3(0.29, -0.28, -0.5)
+## His lantern's size beside a hung one's.
+const CARRIED := 0.7
+## m his lantern swings each way as he walks, m walked a swing there and back, m from his hand to its flame.
+const SWING := 0.01
+const STRIDE := 1.5
+const BAIL := 0.25
 ## His lamp's watts in the hand: the film's 250 burn out all that is near an eye beside it; over 10 a passage is lit
 ## wall to wall and the room's own light reads no more (T2181).
 const HAND_WATTS := 10.0
@@ -26,6 +32,11 @@ var slid := Vector2(INF, -INF)
 var player: Player4
 var readout := Label.new()
 var lamp: Lamp4
+var lantern: Lantern4
+var _his: OmniLight3D
+var _feet: Vector4
+var _stride := 0.0
+var _sway := 0.0
 var room: Room4
 var hub := Hub.new()
 var _stage: Node3D
@@ -102,6 +113,9 @@ func play(r: Room4) -> void:
 	var lit := RoomRig4.new(r)
 	_stage.add_child(lit)
 	lit.air(_env.environment, r)
+	if r.has_method("inlays"):
+		for n in r.call("inlays"):
+			_stage.add_child(n)
 	add_child(_stage)
 	move_child(_stage, 0)
 	add_child(_env)
@@ -114,6 +128,15 @@ func play(r: Room4) -> void:
 	lamp.on = r.lamp_lit
 	add_child(player)
 	his.position = HAND
+	his.light_projector = Lantern4.bars()
+	# beside his light, not under it: hooded, the light is hidden and the iron is not
+	lantern = Lantern4.cage(0.0, true)
+	lantern.position = HAND
+	lantern.scale = Vector3.ONE * CARRIED
+	lantern.hood(not lamp.on)
+	player.camera.add_child(lantern)
+	_his = his
+	_feet = player.walker.feet
 	# no glow in the air about his own eye
 	his.light_volumetric_fog_energy = 0.0
 	player.camera.add_child(his)
@@ -128,10 +151,31 @@ func play(r: Room4) -> void:
 func _process(delta: float) -> void:
 	readout.text = "w %.2f" % player.walker.feet.w
 	lamp.w = Loft4.w
+	_carry(delta)
 	if Loft4.w != Tet4.slice.o.w:
 		Tet4.slice_at(CutRef.Slice.make(Loft4.w))
 	if smoke_seconds > 0.0:
 		_smoke(delta)
+
+## His lantern hangs plumb from his hand and swings with his step; its shutter follows the hood.
+func _carry(delta: float) -> void:
+	var feet := player.walker.feet
+	var walked := Vector3(feet.x - _feet.x, feet.y - _feet.y, feet.z - _feet.z).length()
+	_feet = feet
+	_stride += walked * TAU / STRIDE
+	_sway = move_toward(_sway, clampf(walked / maxf(delta, 1e-4), 0.0, 1.0), delta * 3.0)
+	var s := _sway * sin(_stride)
+	var cam := player.camera.global_basis
+	var up := (Pack4.TO_GODOT * player.walker.up).normalized()
+	var right := (cam.x - up * cam.x.dot(up)).normalized()
+	var hung := cam.inverse() * (Basis(right.cross(up), s * SWING / BAIL) * Basis(right, up, right.cross(up)))
+	# at rest nothing moves: his lamp's shadow is not drawn again
+	if not hung.is_equal_approx(_his.basis):
+		_his.basis = hung
+		_his.position = HAND + Vector3(s * SWING, 0, 0)
+		lantern.transform = Transform3D(hung.scaled_local(Vector3.ONE * CARRIED), _his.position)
+	if lantern.hooded != (not lamp.on):
+		lantern.hood(not lamp.on)
 
 ## Esc opens the hub (he waits, the mouse is free) or closes it; a click takes the mouse back.
 func _unhandled_input(e: InputEvent) -> void:
