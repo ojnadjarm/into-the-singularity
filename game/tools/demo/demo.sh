@@ -12,12 +12,9 @@ tmp=$(mktemp -d)
 mkdir "$tmp/game"
 for f in "$game"/* "$game"/.godot; do ln -s "$f" "$tmp/game/"; done
 printf '[display]\nwindow/size/viewport_width=1920\nwindow/size/viewport_height=1080\n' > "$tmp/game/override.cfg"
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-weston --backend=headless --renderer=gl --width=1920 --height=1080 --socket=wl-fourd-demo-$$ --idle-time=0 --xwayland > "$tmp/weston.log" 2>&1 &
-wp=$!
-trap 'kill $wp 2>/dev/null; rm -rf "$tmp"' EXIT
-for _ in $(seq 400); do grep -q "listening on display" "$tmp/weston.log" && break; sleep 0.05; done
-DISPLAY="$(grep -o "listening on display :[0-9]*" "$tmp/weston.log" | grep -o ":[0-9]*")" timeout 3000 godot --path "$tmp/game" \
+cleanup() { rm -rf "$tmp"; }
+. "$(dirname "$0")/../weston.sh"
+timeout 3000 godot --path "$tmp/game" \
 	--display-driver x11 --audio-driver Dummy --resolution 1920x1080 --write-movie "$tmp/demo.avi" --fixed-fps "$fps" \
 	res://tools/demo/demo.tscn 2>&1 | grep -E "^DEMO|ERROR|at: " | tee "$out/demo.log" || true
 ffmpeg -v error -y -i "$tmp/demo.avi" -an -vf scale=out_range=tv -c:v libx264 -preset slow -crf 23 -maxrate 4M -bufsize 8M -profile:v high -pix_fmt yuv420p -color_range tv \

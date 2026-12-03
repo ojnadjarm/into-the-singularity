@@ -8,13 +8,9 @@ set -uo pipefail
 game=$(cd "$(dirname "$0")/.." && pwd)
 out=$(realpath -m "$1")
 shift
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-wlog=$(mktemp) tmp=$(mktemp -d)
-weston --backend=headless --renderer=gl --width=1920 --height=1080 --socket=wl-fourd-art-$$ --idle-time=0 --xwayland > "$wlog" 2>&1 &
-wp=$!
-trap 'kill $wp 2>/dev/null; rm -rf "$wlog" "$tmp"' EXIT
-for _ in $(seq 400); do grep -q "listening on display" "$wlog" && break; sleep 0.05; done
-export DISPLAY=$(grep -o "listening on display :[0-9]*" "$wlog" | grep -o ":[0-9]*")
+tmp=$(mktemp -d)
+cleanup() { rm -rf "$tmp"; }
+. "$(dirname "$0")/weston.sh"
 # the look the game opens in
 export FOURD_LOOK=${FOURD_LOOK:-render}
 godot_run() {

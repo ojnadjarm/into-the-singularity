@@ -6,13 +6,7 @@ game=$(cd "$(dirname "$0")/.." && pwd)
 out=$(realpath -m "$1")
 shift
 mkdir -p "$out"
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-wlog=$(mktemp)
-weston --backend=headless --renderer=gl --width=1920 --height=1080 --socket=wl-fourd-voids-$$ --idle-time=0 --xwayland > "$wlog" 2>&1 &
-wp=$!
-trap 'kill $wp 2>/dev/null; rm -f "$wlog"' EXIT
-for _ in $(seq 400); do grep -q "listening on display" "$wlog" && break; sleep 0.05; done
-export DISPLAY=$(grep -o "listening on display :[0-9]*" "$wlog" | grep -o ":[0-9]*")
+. "$(dirname "$0")/weston.sh"
 for cam in "$@"; do
 	name=$(basename "$cam" .json)
 	room=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["room"])' "$cam")
