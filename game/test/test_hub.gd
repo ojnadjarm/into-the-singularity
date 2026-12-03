@@ -169,3 +169,11 @@ func test_a_smoke_run_in_a_room_the_hub_lacks_ends_with_an_error() -> void:
 	OS.unset_environment("SMOKE_SECONDS")
 	assert_eq(rc, 1, "the run ends at once, failed")
 	assert_string_contains(out[0], "no room hall")
+
+func test_every_room_s_lights_fit_the_cluster_cap() -> void:
+	# T2297: the cap (project.godot) drops lights past it; the most a room holds is 69 (blink, bar)
+	var cap: int = ProjectSettings.get_setting("rendering/limits/cluster_builder/max_clustered_elements")
+	for r in [Hub.find("")] + Hub.rooms():
+		main.play(r)
+		var lights := main.find_children("*", "Light3D", true, false).filter(func(l: Light3D) -> bool: return not l is DirectionalLight3D)
+		assert_lt(lights.size(), cap, "%s's omnis and spots" % r.id)
