@@ -82,6 +82,9 @@ static var look := OS.get_environment("FOURD_LOOK").to_lower() if OS.has_environ
 static var rendered := false
 ## The soft key's strength in the room now played.
 static var soft := SOFT_LIGHT
+## The room now played's mood (Mood4.of) and its stone's story (Mood4.stone); none before a room is entered.
+static var mood := {}
+static var story := {}
 ## The strokes' strength on every body dressed from now on (0: none, the bench's cost line).
 static var paint := 1.0
 ## Render layers by material: a rig light for some materials only lights these.
@@ -93,6 +96,8 @@ static func enter(_id := "") -> void:
 	rendered = look == "render"
 	var room := Hub.find(_id)
 	soft = SOFT_LIGHT * (SOFT_KEYED if room and room.key else 1.0) * (DIM if room and not room.lamp_lit else 1.0)
+	mood = Mood4.of(room.id) if room and rendered else {}
+	story = Mood4.stone(room) if room and rendered else {}
 	if was != rendered:
 		_graded.clear()
 		if _table:
@@ -107,8 +112,11 @@ static func dress(body: Loft4, material: String) -> void:
 	if rendered and RENDER_MATERIALS.has(material):
 		var r: Dictionary = RENDER_MATERIALS[material]
 		mat.shader = RENDER
-		mat.set_shader_parameter("albedo", shown(r.color))
+		var stony := material in ["stone", "step"]
+		mat.set_shader_parameter("albedo", shown(r.color * mood.stone if stony and mood else r.color))
 		mat.set_shader_parameter("emission", 0.0)
+		for k in story:
+			mat.set_shader_parameter(k, story[k] if stony or k in ["pool", "pool_under"] else null)
 		for k in ["rough", "tile", "relief", "grain", "damp"]:
 			mat.set_shader_parameter(k, r[k])
 		mat.set_shader_parameter("cracks", r.get("cracks", 0.0))
@@ -117,9 +125,9 @@ static func dress(body: Loft4, material: String) -> void:
 		mat.set_shader_parameter("tone", r.get("tone", 1.0))
 		mat.set_shader_parameter("fill_from", Pack4.TO_GODOT * FILL_FROM.normalized())
 		mat.set_shader_parameter("fill_under", FILL_UNDER)
-		mat.set_shader_parameter("soft_from", Pack4.TO_GODOT * SOFT_FROM.normalized())
-		mat.set_shader_parameter("soft", shown(SOFT))
-		mat.set_shader_parameter("soft_light", soft)
+		mat.set_shader_parameter("soft_from", Pack4.TO_GODOT * (mood.soft_from if mood else SOFT_FROM).normalized())
+		mat.set_shader_parameter("soft", shown(mood.soft if mood else SOFT))
+		mat.set_shader_parameter("soft_light", soft * (mood.soft_k if mood else 1.0))
 		for k in STONE_MAPS:
 			mat.set_shader_parameter(k, STONE_MAPS[k])
 		return

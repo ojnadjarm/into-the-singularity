@@ -45,6 +45,20 @@ uniform float soft_light = 0.0;
 // A face's edges: shaded this deep over EDGE m (stone meeting stone), an arris this much paler (worn, it catches the light).
 uniform float edge_shade = 0.3;
 uniform float edge_pale = 0.3;
+// The room's story on its stone (T2281, Mood4; 0: none): its patches stained stain_k toward stain, grime in its hollows,
+// damp run down its walls, moss (low and on what faces up), soot (high and under what faces down), frost on what faces up.
+uniform vec3 stain : source_color = vec3(1.0);
+uniform float stain_k = 0.0;
+uniform float grime = 0.0;
+uniform float streak = 0.0;
+uniform vec3 moss : source_color = vec3(0.0);
+uniform float moss_k = 0.0;
+uniform float soot = 0.0;
+uniform float frost = 0.0;
+// The room's floor and ceiling (world y); where its light pools (world, m about it) and the fill's share far off.
+uniform vec2 storey = vec2(0.0, 4.0);
+uniform vec4 pool = vec4(0.0, 0.0, 0.0, 1.0);
+uniform float pool_under = 1.0;
 uniform bool baked = false;
 uniform vec3 lamp = vec3(0.0);
 
@@ -140,6 +154,40 @@ void fragment() {
 		ao *= 1.0 - 0.7 * crack;
 		r = mix(r, 1.0, crack);
 	}
+	// the room's story, by where the stone stands and the way its face looks
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float up = (mat3(INV_VIEW_MATRIX) * n).y;
+	float high = clamp((wp.y - storey.x) / max(storey.y - storey.x, 0.1), 0.0, 1.0);
+	// the height map's own spread (0.36 to 0.78) as 0..1: the stone's hollows, its lie, its patches a stride across (a
+	// set mip: no anisotropic taps, 0.3 ms a room on the Iris Xe)
+	float hollow = (0.78 - orh.b) / 0.42;
+	float lie = (lay - 0.36) / 0.42;
+	float mid = (textureLod(stone_orh, place.xy * 0.37 + place.z * vec2(0.21, 0.29) + 0.43, 2.0).b - 0.36) / 0.42;
+	c = mix(c, c * stain, stain_k * smoothstep(0.38, 0.62, 0.5 * (lie + 1.0 - mid)));
+	c *= 1.0 - grime * smoothstep(0.45, 0.9, hollow + 0.5 * (mid - 0.5));
+	if (streak > 0.0) {
+		float run = (textureLod(stone_orh, vec2(dot(wp.xz, vec2(0.92, 0.39)) * 1.3, wp.y * 0.05), 2.0).b - 0.36) / 0.42;
+		run = streak * smoothstep(0.5, 0.8, run + 0.4 * (high - 0.5)) * (1.0 - abs(up));
+		c *= 1.0 - 0.55 * run;
+		r = mix(r, 0.4, 0.5 * run);
+	}
+	if (soot > 0.0) {
+		float black = soot * smoothstep(0.4, 1.0, high + 0.5 * (lie - 0.5) + 0.35 * max(-up, 0.0));
+		c *= 1.0 - 0.7 * black;
+		r = mix(r, 1.0, black);
+	}
+	float soft_face = 0.0;
+	if (moss_k > 0.0) {
+		float g = smoothstep(0.0, 0.15, 0.6 * mid + 0.3 * hollow + 0.1 * max(up, 0.0) + 0.25 * (1.0 - high) * (1.0 - high) + 0.6 * moss_k - 1.15);
+		c = mix(c, moss * (0.5 + orh.b), g);
+		r = mix(r, 0.95, g);
+		soft_face = g;
+	}
+	if (frost > 0.0) {
+		float f = frost * smoothstep(0.5, 0.75, 0.45 * max(up, 0.0) + 0.45 * orh.b + 0.25 * lay);
+		c = mix(c, vec3(0.34, 0.37, 0.42), f);
+		r = mix(r, 0.22, f);
+	}
 	// the map's relief on the face, along the anchor's axes in view space
 	vec2 qx = dFdx(q);
 	vec2 qy = dFdy(q);
@@ -149,7 +197,7 @@ void fragment() {
 	if (abs(det) > 0.0) {
 		vec3 tu = normalize((px * qy.y - py * qx.y) / det);
 		vec3 tv = normalize((py * qx.x - px * qy.x) / det);
-		n = normalize(n + relief * (nt.x * tu + nt.y * tv));
+		n = normalize(n + relief * (1.0 - 0.6 * soft_face) * (nt.x * tu + nt.y * tv));
 	}
 	if (marked == 1 && marks > 0.0) {
 		vec3 way;
@@ -173,7 +221,10 @@ void fragment() {
 	METALLIC = metal;
 	// lit from one side of the sky: a face turned away keeps fill_under of it
 	vec3 nw = mat3(INV_VIEW_MATRIX) * n;
-	AO = ao * mix(fill_under, 1.0, 0.5 + 0.5 * dot(nw, fill_from));
+	// the fill pools about the room's light
+	vec3 off = (wp - pool.xyz) / pool.w;
+	float pooled = mix(pool_under, 1.0, exp(-dot(off, off)));
+	AO = ao * pooled * mix(fill_under, 1.0, 0.5 + 0.5 * dot(nw, fill_from));
 	// a lamp's or the key's own light takes the stone's occlusion only, not the fill's side
 	AO_LIGHT_AFFECT = 0.6 * (1.0 - ao) / max(1.0 - AO, 1e-4);
 	EMISSION = albedo * emission;
@@ -183,7 +234,7 @@ void fragment() {
 		ROUGHNESS = 1.0;
 		EMISSION = SEAM_LIGHT * (end > 0.0 ? ANA : KATA);
 	} else {
-		EMISSION += soft * soft_light * max(dot(nw, soft_from), 0.0) * mix(1.0, ao, 0.6) * ALBEDO * (1.0 - metal);
+		EMISSION += soft * soft_light * pooled * max(dot(nw, soft_from), 0.0) * mix(1.0, ao, 0.6) * ALBEDO * (1.0 - metal);
 		if (baked) {
 			float e = max(dot(n, lamps.xyz), 0.0);
 			EMISSION += e * lamp * ALBEDO * (1.0 - metal);
@@ -191,10 +242,16 @@ void fragment() {
 	}
 }
 
+// Light (its luminance on the face) under which a light's own colour fades to grey.
+const float WARM_OVER = 0.12;
+
 // A rod widened past its own width takes only its own share of the light.
 void light() {
 	float e = max(dot(NORMAL, LIGHT), 0.0) * ATTENUATION * sqrt(thin);
-	DIFFUSE_LIGHT += e * LIGHT_COLOR / PI;
+	// warm only by the flame: its light's far end falls grey
+	float lum = dot(LIGHT_COLOR, vec3(0.2126, 0.7152, 0.0722));
+	vec3 lc = mix(vec3(lum), LIGHT_COLOR, smoothstep(0.0, WARM_OVER, e * lum));
+	DIFFUSE_LIGHT += e * lc / PI;
 	// a light off stone (a bounce, a wash) glints on nothing
 	if (SPECULAR_AMOUNT > 0.0) {
 		vec3 h = normalize(VIEW + LIGHT);

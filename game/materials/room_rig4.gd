@@ -137,8 +137,9 @@ static func hang(l: Room4.Lit, i: int, space: Space4 = null) -> Light3D:
 	out.position = l.at
 	var c := Look4.warm(l.color)
 	if Look4.rendered and l.kind in ["moon", "shaft", "bounce"] and c.b > c.r:
-		# every light through an opening is the great hole's
-		c = Look4.KEY
+		# every light through an opening is the great hole's, or the room's own
+		c = Look4.mood.key if Look4.mood.get("key") else Look4.KEY
+		out.light_volumetric_fog_energy *= Look4.mood.get("beam", 1.0)
 	out.light_color = (Look4.shown(c).srgb_to_linear() * held).linear_to_srgb()
 	out.add_to_group(Room4.LIGHTS)
 	return out
@@ -205,6 +206,8 @@ func air(env: Environment, room: Room4) -> void:
 		_air.append([motes, l4, 0.2])
 	if Look4.rendered and not room.lamp_lit:
 		env.ambient_light_energy *= Look4.DIM
+	if Look4.rendered and Look4.mood:
+		_mood(env, room, Look4.mood)
 	if _key and _key.light_volumetric_fog_energy > 0.0:
 		env.volumetric_fog_density = 0.0
 		if room.shafts:
@@ -215,6 +218,26 @@ func air(env: Environment, room: Room4) -> void:
 	_sky = env.sky.sky_material if env.sky else null
 	Vista4.hang(self, env, Vector3(room.start.x, room.start.y, room.start.z))
 	_seen = NAN
+
+## The room's mood m on env (T2281): its fill, its depth haze and floor mist, its lit haze, what drifts in its air.
+func _mood(env: Environment, room: Room4, m: Dictionary) -> void:
+	env.ambient_light_color = Look4.shown(m.fill)
+	env.ambient_light_energy *= m.fill_k
+	if not room.key:
+		# shut from the sky: none of its violet on the ceiling
+		env.ambient_light_sky_contribution = 0.0
+	env.fog_enabled = true
+	env.fog_light_color = Look4.shown(m.fog)
+	env.fog_density = m.fog_k
+	env.fog_sky_affect = 0.0
+	env.fog_sun_scatter = 0.0
+	env.fog_height = (Pack4.TO_GODOT * Vector3(0.0, 0.0, room.start.z + 0.5)).y
+	env.fog_height_density = m.mist
+	if m.haze:
+		env.volumetric_fog_albedo = Look4.shown(m.haze)
+	env.volumetric_fog_density *= m.haze_k
+	if m.motes.n > 0:
+		add_child(Mood4.motes(m))
 
 ## The room's haze as a box about its stone (HAZE_PAST beyond it).
 static func _haze(room: Room4, density: float, albedo: Color) -> FogVolume:

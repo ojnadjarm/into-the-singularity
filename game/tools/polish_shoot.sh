@@ -16,7 +16,7 @@ trap 'kill $wp 2>/dev/null; rm -f "$wlog"' EXIT
 for _ in $(seq 400); do grep -q "listening on display" "$wlog" && break; sleep 0.05; done
 export DISPLAY=$(grep -o "listening on display :[0-9]*" "$wlog" | grep -o ":[0-9]*")
 run() {
-	FOURD_LOOK=render timeout 120 godot --path "$game" --display-driver x11 --audio-driver Dummy --resolution 1920x1080 res://tools/art_sheet.tscn 2>&1
+	FOURD_LOOK=${LOOK:-render} timeout 120 godot --path "$game" --display-driver x11 --audio-driver Dummy --resolution 1920x1080 res://tools/art_sheet.tscn 2>&1
 }
 rooms=("$@")
 [ ${#rooms[@]} -gt 0 ] || rooms=($(ART_LIST=1 run | grep -o "^ART rooms=.*" | cut -d= -f2 | tr , ' ') hall)
