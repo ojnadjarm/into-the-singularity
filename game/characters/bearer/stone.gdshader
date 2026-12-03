@@ -5,6 +5,9 @@ render_mode cull_disabled;
 #include "res://characters/bearer/phase.gdshaderinc"
 varying vec2 phase;
 #endif
+#ifdef EVENT
+varying float heat;
+#endif
 
 uniform sampler2D stone_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D stone_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -22,6 +25,9 @@ void vertex() {
 	face = NORMAL;
 #ifdef SHARDS
 	phase = shard(VERTEX, UV2);
+#endif
+#ifdef EVENT
+	heat = shift(vec3(UV2.x, COLOR.a * 2.4, UV2.y - 1.0), VERTEX, NORMAL);
 #endif
 }
 
@@ -46,6 +52,9 @@ void fragment() {
 		ALBEDO = vec3(0.0);
 		float veins = smoothstep(0.3, 0.7, texture(stone_albedo, at.xz * 3.0 + at.y).g * 2.0);
 		EMISSION = glow * strength * (0.12 + 0.5 * veins);
+#ifdef EVENT
+		EMISSION = glow * strength * (0.1 + veins * veins) * (0.4 + 2.0 * heat);
+#endif
 #ifdef ECHOES
 		EMISSION = glow * strength * (0.03 + veins * veins) * (0.6 + 0.8 * clamp(abs(slide) + burst, 0.0, 1.0) + torn);
 #endif
@@ -59,7 +68,12 @@ void fragment() {
 	vec2 ny = texture(stone_normal, at.xz).rg * 2.0 - 1.0;
 	vec2 nz = texture(stone_normal, at.xy).rg * 2.0 - 1.0;
 	n = normalize(n + relief * (w.x * vec3(0.0, nx.y, nx.x) + w.y * vec3(ny.x, 0.0, ny.y) + w.z * vec3(nz.x, nz.y, 0.0)));
+#ifdef EVENT
+	// a turned chunk keeps its own normal, the rock's relief on it
+	NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (MODEL_NORMAL_MATRIX * (n - normalize(face))));
+#else
 	NORMAL = normalize(mat3(VIEW_MATRIX) * (MODEL_NORMAL_MATRIX * n));
+#endif
 	float open = COLOR.g;
 	float wear = COLOR.b;
 	float grey = dot(rock, vec3(0.2126, 0.7152, 0.0722)) * 2.0;
@@ -76,6 +90,11 @@ void fragment() {
 	EMISSION = glow * strength * 0.7 * k * k * k * (0.4 + 1.2 * grey);
 #ifdef ECHOES
 	EMISSION += glow * (torn + 2.5 * burst * burst * pow(1.0 - abs(dot(NORMAL, normalize(VIEW))), 2.0));
+#endif
+#ifdef EVENT
+	// a sawn face: dark crust, his light deeper in, hotter the farther out
+	ALBEDO *= 1.0 - 0.6 * k;
+	EMISSION = glow * k * k * (0.06 + 1.1 * heat * heat) * (0.3 + 1.4 * grey) + glow * 0.03 * heat;
 #endif
 #ifdef SHARDS
 	EMISSION += glow * 1.6 * shard_edge(phase);

@@ -1,0 +1,24 @@
+shader_type spatial;
+// The bearer's wake (T2288): his outline in a slice beside ours (slot), left by an event.
+render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, cull_back;
+#define EVENT
+#include "res://characters/bearer/phase.gdshaderinc"
+
+uniform vec3 tint : source_color = vec3(1.0, 0.8, 0.62);
+uniform float slot = 1.0;
+
+varying vec3 at;
+varying float level;
+
+void vertex() {
+	at = VERTEX;
+	level = wake(VERTEX, NORMAL, slot);
+}
+
+void fragment() {
+	float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 4.0);
+	// no texture read: four of him blended over the frame is his dearest moment
+	float grain = 0.5 + 0.5 * sin(at.y * 23.0 + at.x * 17.0) * sin(at.z * 19.0 - at.y * 7.0);
+	ALBEDO = tint;
+	ALPHA = (0.02 + 1.5 * rim) * (0.5 + grain) * level;
+}

@@ -6,11 +6,17 @@ render_mode cull_disabled;
 uniform vec3 glow : source_color = vec3(1.0, 0.7, 0.42);
 varying vec2 phase;
 varying vec3 at;
+#ifdef EVENT
+varying float heat;
+#endif
 
 void vertex() {
 	at = VERTEX;
 #ifdef SHARDS
 	phase = shard(VERTEX, UV2);
+#endif
+#ifdef EVENT
+	heat = shift(vec3(UV2.x, COLOR.a * 2.4, UV2.y - 1.0), VERTEX, NORMAL);
 #endif
 }
 #endif
@@ -64,6 +70,9 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.6;
 #ifdef ECHOES
 	EMISSION = glow * (tear_light(dr, 0.0, away) + 2.5 * burst * burst * rim);
+#endif
+#ifdef EVENT
+	EMISSION = glow * 0.04 * heat;
 #endif
 #ifdef SHARDS
 	EMISSION = glow * 1.2 * shard_edge(phase);

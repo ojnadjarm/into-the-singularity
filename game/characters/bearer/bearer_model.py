@@ -889,6 +889,98 @@ def banded(o, cuts, caps=False):
     bm.free()
 
 
+def chunked(st, cloth, n=44):
+    """T2288: him cut in solid chunks (Voronoi cells): his own skin and cloth a cell, closed by sawn faces (material 1, Col.r deeper in) of his solid; UV band: a chunk's middle x y, Col.a its z / 2.4."""
+    S, col = scene()
+    parts = []
+    for o, thick in ((st, 0), (cloth, 0.03)):
+        c = o.copy()
+        c.data = o.data.copy()
+        col.objects.link(c)
+        if thick:
+            c.modifiers.new("s", "SOLIDIFY").thickness = thick
+            c = baked(c)
+        parts.append(c)
+    solid = remesh(join(parts, "solid"), 0.016, 4)
+    solid.modifiers.new("d", "DECIMATE").ratio = 14000 / sum(len(p.vertices) - 2 for p in solid.data.polygons)
+    solid = baked(solid)
+    core = bmesh.new()
+    core.from_mesh(solid.data)
+    core.normal_update()
+    for v in core.verts:
+        v.co -= v.normal * 0.013
+    bpy.data.objects.remove(solid)
+    skin = bmesh.new()
+    skin.from_mesh(st.data)
+    n0 = len(skin.faces)
+    skin.from_mesh(cloth.data)
+    skin.faces.ensure_lookup_table()
+    for f in skin.faces[n0:]:
+        f.material_index += 2
+    tri = skin.copy()
+    bmesh.ops.triangulate(tri, faces=tri.faces)
+    bvh = BVHTree.FromBMesh(tri)
+    rng = np.random.default_rng(7)
+    core.verts.ensure_lookup_table()
+    seeds = []
+    while len(seeds) < n:
+        v = core.verts[int(rng.integers(len(core.verts)))]
+        s = v.co - v.normal * rng.uniform(0.0, 0.07) + V(rng.uniform(-0.02, 0.02, 3))
+        if all((s - q).length > 0.105 for q in seeds):
+            seeds.append(s)
+    out = bmesh.new()
+    for i, s in enumerate(seeds):
+        near = sorted((q for q in seeds if q is not s), key=lambda q: (q - s).length)
+        pieces = []
+        for src, fill in ((skin, False), (core, True)):
+            bm = src.copy()
+            for q in near:
+                if not bm.verts or (q - s).length / 2 > max((v.co - s).length for v in bm.verts):
+                    break
+                pn = (q - s).normalized()
+                r = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=(q + s) / 2, plane_no=pn, clear_outer=True)
+                edges = [g for g in r["geom_cut"] if isinstance(g, bmesh.types.BMEdge)]
+                if fill and edges:
+                    for f in bmesh.ops.triangle_fill(bm, use_beauty=True, edges=edges)["geom"]:
+                        if isinstance(f, bmesh.types.BMFace):
+                            f.material_index, f.smooth = 9, False
+                            if f.normal.dot(pn) < 0:
+                                f.normal_flip()
+            if fill:
+                bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index != 9], context="FACES")
+                cl = bm.loops.layers.float_color.get("Col") or bm.loops.layers.float_color.new("Col")
+                for f in bm.faces:
+                    f.material_index = 1
+                    for l in f.loops:
+                        l[cl] = (min(1.0, bvh.find_nearest(l.vert.co)[3] / 0.05), 1, 0, 1)
+            pieces.append(bm)
+        allv = [v.co for bm in pieces for v in bm.verts]
+        if not allv:
+            continue
+        mid = sum(allv, V()) / len(allv)
+        for bm in pieces:
+            uv = bm.loops.layers.uv.get("band") or bm.loops.layers.uv.new("band")
+            cl = bm.loops.layers.float_color.get("Col") or bm.loops.layers.float_color.new("Col")
+            for f in bm.faces:
+                for l in f.loops:
+                    l[uv].uv = (mid.x, mid.y)
+                    l[cl] = (*l[cl][:3], mid.z / 2.4)
+            tmp = bpy.data.meshes.new("t")
+            bm.to_mesh(tmp)
+            bm.free()
+            out.from_mesh(tmp)
+            bpy.data.meshes.remove(tmp)
+        print("CHUNK", i, len(out.faces), flush=True)
+    for b in (skin, core, tri):
+        b.free()
+    o = new_obj("chunks", out, False)
+    for name in ("bstone", "cut", "soot", "void"):
+        o.data.materials.append(bpy.data.materials[name])
+    for p in o.data.polygons:
+        p.use_smooth = p.material_index != 1
+    return o
+
+
 def stage_phase():
     """T2283, build.blend to phase.blend: body, the stone whole (never sawn), and it and the cloth in thin bands across N."""
     bpy.ops.wm.open_mainfile(filepath=f"{CACHE}/build.blend")
@@ -913,6 +1005,12 @@ def stage_phase():
         p.use_smooth = True
     cloth = bpy.data.objects["cloth"]
     shade([st], [cloth, bpy.data.objects["prop"]])
+    whole = st.copy()
+    whole.data = st.data.copy()
+    whole.name = "whole"
+    col.objects.link(whole)
+    ch = chunked(st, cloth)
+    print("TRIS", ch.name, sum(len(p.vertices) - 2 for p in ch.data.polygons))
     cuts, rng = [-0.3], np.random.default_rng(11)
     while cuts[-1] < 2.4:
         cuts.append(cuts[-1] + rng.uniform(0.022, 0.075))
@@ -1066,7 +1164,7 @@ def looks(lit=True):
     nt.links.new(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
 
 
-PARTS = ("stone", "cloth", "ember", "prop", "glass", "flame", "echo", "body")
+PARTS = ("stone", "cloth", "ember", "prop", "glass", "flame", "echo", "body", "whole", "chunks")
 
 
 def stage_glb():
