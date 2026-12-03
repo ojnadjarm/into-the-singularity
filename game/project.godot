@@ -60,3 +60,23 @@ twist_up={
 "type": "vec3",
 "value": Vector3(0, 0, 1)
 }
+slide_v={
+"type": "float",
+"value": 0.0
+}
+fall_0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+fall_1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+fall_2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+fall_depth={
+"type": "float",
+"value": 0.0
+}

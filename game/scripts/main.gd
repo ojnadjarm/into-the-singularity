@@ -49,6 +49,8 @@ var _card := CanvasLayer.new()
 var _pad := false
 var _use: Control
 var settings := Settings.new()
+## The atmosphere (T2290): the room's mood as a zone, the fall's field.
+var atmos := Atmos4.new()
 ## Launched as the game (not under the tests, a tool or a smoke run): its settings file, its window, the brightness card.
 var _game := false
 static var _chamber: Array[Pack4.Loft]
@@ -62,6 +64,7 @@ func _ready() -> void:
 	readout.position = Vector2(16, 12)
 	add_child(readout)
 	add_child(_card)
+	add_child(atmos)
 	_game = get_tree().current_scene == self and smoke_seconds == 0.0
 	if _game:
 		settings = Settings.load_from()
@@ -168,6 +171,7 @@ func play(r: Room4) -> void:
 	move_child(_stage, 0)
 	add_child(_env)
 	Twist4.flat(r.start.w).show()
+	Field4.reset()
 	player = Player4.new(space, r.start, r.up)
 	player.walker = r.walker()
 	for m in player.mechanics:
@@ -202,6 +206,9 @@ func _light() -> void:
 	_lit = RoomRig4.new(room)
 	_stage.add_child(_lit)
 	_lit.air(_env.environment, room)
+	atmos.drop(&"room")
+	atmos.sinks = [EnvSink.new(_env.environment)]
+	atmos.add(Mood4Adapter.zones(room, _env.environment), &"room")
 	if is_ancestor_of(_stage):
 		add_child(_env)
 
@@ -263,6 +270,7 @@ func _process(delta: float) -> void:
 	if _use:
 		_use.modulate.a = 1.0 if player.hand.now.kind != "" else 0.45
 	_carry(delta)
+	atmos.tick(player.walker.feet, delta)
 	if Loft4.w != Tet4.slice.o.w:
 		Tet4.slice_at(CutRef.Slice.make(Loft4.w))
 	if smoke_seconds > 0.0:
