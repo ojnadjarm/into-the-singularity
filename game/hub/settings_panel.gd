@@ -54,7 +54,7 @@ func _init() -> void:
 		grid.add_child(row[2])
 		# the note in a box of its own: a hidden grid cell would shift the cells after it
 		var note := HBoxContainer.new()
-		note.add_child(SettingsPanel.reading(row[2]) if row[2] is HSlider else notes.get(row[1], Control.new()))
+		note.add_child(SettingsPanel.reading(row[2]) if row[2] is HSlider else notes[row[1]] if notes.has(row[1]) else Control.new())
 		grid.add_child(note)
 		_rows[row[1]] = row[2]
 		_marks[row[1]] = mark

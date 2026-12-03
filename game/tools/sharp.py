@@ -7,7 +7,8 @@ import sys
 import numpy as np
 from PIL import Image, ImageFilter
 
-APPROVED = os.path.expanduser("~/drop/T2063/hall-wide.jpg")
+# the approved T2063 hall still (its ~/drop copy is gone)
+APPROVED = os.path.expanduser(os.environ.get("FOURD_APPROVED", "~/agent-work/motion/T2063/sheet/hall-wide.jpg"))
 
 
 def lightness(im):
