@@ -1,0 +1,39 @@
+shader_type spatial;
+// The bearer's hood and mantle: coarse dark wool, its weave as relief, its folds' depth from COLOR.g, both sides drawn.
+render_mode cull_disabled;
+
+uniform sampler2D stone_orh : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 tint : source_color = vec3(0.105, 0.1, 0.098);
+uniform float threads = 260.0;
+uniform float relief = 0.5;
+
+float weave(vec2 q) {
+	vec2 c = floor(q);
+	vec2 f = fract(q) - 0.5;
+	bool over = mod(c.x + c.y, 2.0) < 1.0;
+	return over ? cos(f.x * 3.14159) * (0.6 + 0.4 * cos(f.y * 6.28318)) : cos(f.y * 3.14159) * (0.6 + 0.4 * cos(f.x * 6.28318));
+}
+
+void fragment() {
+	vec2 q = UV * threads;
+	float fine = 1.0 - smoothstep(0.25, 0.7, max(fwidth(q.x), fwidth(q.y)));
+	float h = weave(q);
+	vec2 d = vec2(weave(q + vec2(0.08, 0.0)) - h, weave(q + vec2(0.0, 0.08)) - h) / 0.08;
+	vec3 m = NORMAL;
+	vec2 qx = dFdx(UV);
+	vec2 qy = dFdy(UV);
+	float det = qx.x * qy.y - qx.y * qy.x;
+	vec3 worn = texture(stone_orh, UV * 1.7).rgb;
+	if (abs(det) > 0.0 && fine > 0.0) {
+		vec3 tu = normalize((dFdx(VERTEX) * qy.y - dFdy(VERTEX) * qx.y) / det);
+		vec3 tv = normalize((dFdy(VERTEX) * qx.x - dFdx(VERTEX) * qy.x) / det);
+		m = normalize(m - fine * relief * 0.35 * (d.x * tu + d.y * tv));
+	}
+	NORMAL = m;
+	float open = COLOR.g;
+	float rim = pow(1.0 - abs(dot(m, normalize(VIEW))), 3.0);
+	ALBEDO = tint * mix(0.18, 1.0, open * open) * (1.0 + 1.4 * COLOR.b) * (0.6 + 0.8 * worn.b) * (1.0 + 0.25 * fine * h) * (1.0 + 1.2 * rim);
+	ROUGHNESS = 0.95;
+	AO = open;
+	AO_LIGHT_AFFECT = 0.6;
+}
