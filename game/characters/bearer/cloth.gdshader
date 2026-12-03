@@ -28,6 +28,13 @@ float weave(vec2 q) {
 }
 
 void fragment() {
+#ifdef ECHOES
+	vec3 dr = drift(at);
+	float away = gone(dr, 0.0, texture(stone_orh, at.xy * 1.6 + at.z).b);
+	if (away > 0.5) {
+		discard;
+	}
+#endif
 #ifdef POCKETS
 	float wall = pocket(at);
 	if (wall < 0.0) {
@@ -56,7 +63,7 @@ void fragment() {
 	AO = open;
 	AO_LIGHT_AFFECT = 0.6;
 #ifdef ECHOES
-	EMISSION = glow * flare() * rim;
+	EMISSION = glow * (tear_light(dr, 0.0, away) + 2.5 * burst * burst * rim);
 #endif
 #ifdef SHARDS
 	EMISSION = glow * 1.2 * shard_edge(phase);

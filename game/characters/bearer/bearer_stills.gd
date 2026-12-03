@@ -2,6 +2,7 @@ extends Node3D
 ## T2275 stills: the bearer standing in SMOKE_ROOM (STILL_AT "x y z w yaw": his feet in the pack, the way he faces) from
 ## the follow and the wide view to STILL_DIR/<room>-<view>.png; a BEARER line: his GPU ms at rest in the follow view
 ## (the frame with him less the frame without, medians of four turns each). STILL_LIT: his lantern burns. STILL_VIEWS: "name back side high;..." in m.
+## STILL_ACT: his state (rest, slide, burst, hero), measured and shot in it.
 
 const MAIN := preload("res://main.tscn")
 const BEARER := preload("res://characters/bearer/bearer.tscn")
@@ -47,6 +48,7 @@ func _ready() -> void:
 		p.camera.look_at_from_position(eye, feet + Vector3.UP * 1.05, Vector3.UP)
 		if first:
 			first = false
+			_act(him, OS.get_environment("STILL_ACT"), 0.6)
 			await get_tree().create_timer(2.0).timeout
 			var with := PackedFloat32Array()
 			var without := PackedFloat32Array()
@@ -65,16 +67,37 @@ func _ready() -> void:
 			him.clock = float(OS.get_environment("STILL_CLOCK"))
 			him._process(0.0)
 		if s[0] == "clip":
-			for f in 30:
+			var act := OS.get_environment("STILL_ACT")
+			for f in (90 if act == "hero" else 30):
+				_act(him, act, f / 30.0)
 				him._process(1.0 / 30.0 if f else 0.0)
 				for i in 3:
 					await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_png("%s/%s-clip%02d.png" % [OS.get_environment("STILL_DIR"), room, f])
 			continue
+		_act(him, OS.get_environment("STILL_ACT"), 0.6)
+		if OS.get_environment("STILL_ACT") == "burst":
+			him.slide = 0.3
+			him.burst = 0.75
+		him._process(0.0)
 		for i in 6:
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/%s-%s.png" % [OS.get_environment("STILL_DIR"), room, s[0]])
 	get_tree().quit()
+
+## STILL_ACT at t s: rest; slide (into it over 0.3 s); burst (in a slide, the snap at 0.2 s); hero (rest, slide from 0.6 s, snap at 1.8 s).
+func _act(him: Bearer, act: String, t: float) -> void:
+	match act:
+		"slide":
+			him.slide = smoothstep(0.0, 0.3, t)
+		"burst":
+			him.slide = 1.0 - smoothstep(0.2, 0.26, t)
+			if is_equal_approx(t, 0.2):
+				him.snap()
+		"hero":
+			him.slide = smoothstep(0.6, 1.0, t) * (1.0 - smoothstep(1.8, 1.86, t))
+			if is_equal_approx(t, 1.8):
+				him.snap()
 
 ## The viewport's GPU ms over 30 frames, after 6 to settle.
 func _gpu(vp: RID) -> PackedFloat32Array:

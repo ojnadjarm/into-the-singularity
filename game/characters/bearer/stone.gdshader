@@ -26,6 +26,14 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef ECHOES
+	vec3 d = drift(at * tile);
+	float away = gone(d, 0.0, texture(stone_albedo, at.xy * 1.6 + at.z).g * 2.0);
+	if (away > 0.5) {
+		discard;
+	}
+	float torn = tear_light(d, 0.0, away);
+#endif
 #ifdef POCKETS
 	float wall = pocket(at * tile);
 	if (wall < 0.0) {
@@ -36,7 +44,11 @@ void fragment() {
 	// his hollow seen through a cut: his light
 	if (!FRONT_FACING) {
 		ALBEDO = vec3(0.0);
-		EMISSION = glow * strength * (0.12 + 0.5 * smoothstep(0.3, 0.7, texture(stone_albedo, at.xz * 3.0 + at.y).g * 2.0));
+		float veins = smoothstep(0.3, 0.7, texture(stone_albedo, at.xz * 3.0 + at.y).g * 2.0);
+		EMISSION = glow * strength * (0.12 + 0.5 * veins);
+#ifdef ECHOES
+		EMISSION = glow * strength * (0.03 + veins * veins) * (0.6 + 0.8 * clamp(abs(slide) + burst, 0.0, 1.0) + torn);
+#endif
 	} else {
 #endif
 	vec3 n = normalize(face);
@@ -63,7 +75,7 @@ void fragment() {
 #endif
 	EMISSION = glow * strength * 0.7 * k * k * k * (0.4 + 1.2 * grey);
 #ifdef ECHOES
-	EMISSION += glow * flare() * pow(1.0 - abs(dot(NORMAL, normalize(VIEW))), 2.0);
+	EMISSION += glow * (torn + 2.5 * burst * burst * pow(1.0 - abs(dot(NORMAL, normalize(VIEW))), 2.0));
 #endif
 #ifdef SHARDS
 	EMISSION += glow * 1.6 * shard_edge(phase);
