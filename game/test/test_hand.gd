@@ -189,7 +189,7 @@ func test_the_bar_s_mark_lies_on_the_bar_and_stays_until_his_look_strays() -> vo
 	var room := BAR.new()
 	var w := room.play(room.path.slice(0, 2))
 	var hand := Hand4.new()
-	hand.view()
+	autofree(hand.view())
 	hand.step(w, hold)
 	assert_eq(hand.now.kind, "hold")
 	var at: Vector3 = hand._frame[0]
