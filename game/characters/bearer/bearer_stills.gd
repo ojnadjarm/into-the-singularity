@@ -1,0 +1,72 @@
+extends Node3D
+## T2275 stills: the bearer standing in SMOKE_ROOM (STILL_AT "x y z w yaw": his feet in the pack, the way he faces) from
+## the follow and the wide view to STILL_DIR/<room>-<view>.png; a BEARER line: his GPU ms at rest in the follow view
+## (the frame with him less the frame without, medians of four turns each). STILL_LIT: his lantern burns. STILL_VIEWS: "name back side high;..." in m.
+
+const MAIN := preload("res://main.tscn")
+const BEARER := preload("res://characters/bearer/bearer.tscn")
+
+var views := OS.get_environment("STILL_VIEWS") if OS.has_environment("STILL_VIEWS") else "follow 3.0 0.8 2.0;wide 6.5 2.2 2.6"
+
+func _ready() -> void:
+	var at := OS.get_environment("STILL_AT").split_floats(" ")
+	var yaw := at[4]
+	var room := OS.get_environment("SMOKE_ROOM")
+	var main := MAIN.instantiate()
+	add_child(main)
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var p: Player4 = main.player
+	p.set_physics_process(false)
+	p.walker.place(Vector4(at[0], at[1], at[2], at[3]))
+	p.walker.slice.yaw(yaw)
+	p.step()
+	main.readout.visible = false
+	main._card.visible = false
+	main.lantern.visible = false
+	main.lamp.on = false
+	var feet := Pack4.TO_GODOT * Vector3(p.walker.feet.x, p.walker.feet.y, p.walker.feet.z)
+	var fwd := Pack4.TO_GODOT * Vector3(cos(yaw), sin(yaw), 0)
+	var right := fwd.cross(Vector3.UP)
+	var him: Bearer = BEARER.instantiate()
+	add_child(him)
+	him.global_transform = Transform3D(Basis.looking_at(-fwd, Vector3.UP), feet)
+	him.lit = OS.has_environment("STILL_LIT")
+	# STILL_OFF: parts of him left out (echo, light, cloth, stone), for the cost of each
+	for part in OS.get_environment("STILL_OFF").split(",", false):
+		if part == "light":
+			him.light.visible = false
+		else:
+			(him.find_child(part, true, false) as Node3D).visible = false
+	var first := true
+	for v in views.split(";"):
+		var s := v.split(" ")
+		var eye := feet - fwd * float(s[1]) + right * float(s[2]) + Vector3.UP * float(s[3])
+		p.camera.look_at_from_position(eye, feet + Vector3.UP * 1.05, Vector3.UP)
+		if first:
+			first = false
+			await get_tree().create_timer(2.0).timeout
+			var with := PackedFloat32Array()
+			var without := PackedFloat32Array()
+			for turn in 8:
+				him.visible = turn % 2 == 0
+				(with if him.visible else without).append_array(await _gpu(vp))
+			him.visible = true
+			with.sort()
+			without.sort()
+			var a := with[with.size() / 2]
+			var b := without[without.size() / 2]
+			print("BEARER room=%s lit=%s with_ms=%.2f without_ms=%.2f his_ms=%.2f" % [room, him.lit, a, b, a - b])
+		for i in 6:
+			await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/%s-%s.png" % [OS.get_environment("STILL_DIR"), room, s[0]])
+	get_tree().quit()
+
+## The viewport's GPU ms over 30 frames, after 6 to settle.
+func _gpu(vp: RID) -> PackedFloat32Array:
+	var ms := PackedFloat32Array()
+	for i in 36:
+		await RenderingServer.frame_post_draw
+		if i >= 6:
+			ms.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+	return ms
