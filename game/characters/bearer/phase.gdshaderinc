@@ -120,15 +120,20 @@ float pocket(vec3 p) {
 #endif
 
 #ifdef EVENT
-// T2288: he is whole until an event: kind plays once from since = 0 s, then he is whole again. His solid chunks (a chunk's middle c) each move in w alone:
-// a chunk w slices from ours stands a step ASIDE and is thinner, as a 4D body's section is.
+// T2288: he is whole until an event: kind plays once from since = 0 s, then he is whole again. His solid chunks (a chunk's middle c) each move in w alone.
+// T2289: an event has a cause and so a way it goes: aim (xyz in his frame, w the side of w); a chunk w slices from ours stands a STEP along aim and is thinner, as a 4D body's section is.
 uniform int kind = 0;
 uniform float since = 0.0;
 uniform float power = 1.0;
 uniform float seed = 0.0;
+uniform vec4 aim = vec4(0.906, 0.0, -0.423, 1.0);
+// the stutter: where all of him stands this step, a step ago, two ago (his metres)
+uniform vec3 hops[3];
+// the tear: the normal of the fault he slips along (it holds aim)
+uniform vec3 fault = vec3(0.0, 1.0, 0.0);
 
 const int TEAR = 1, SCATTER = 2, STUTTER = 3, DRIFT = 4, BURST = 5, FOLD = 6, SWEEP = 7, SHIVER = 8;
-const float STEP = 1.35;
+const float STEP = 0.2;
 // his half thickness in w, slices
 const float THICK = 2.3;
 const vec3 HEART = vec3(0.03, 0.95, 0.0);
@@ -142,44 +147,50 @@ float out_cubic(float x) {
 	return 1.0 - x * x * x;
 }
 
-// the tear: how open (0..1), and a point's signed metres from the plane he splits along
+// a way square to aim
+vec3 across() {
+	return normalize(cross(aim.xyz, abs(aim.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+}
+
+// the tear: how far he has slipped (0..1; the seam lights first, he knocks home past 0)
 float tear_open() {
-	float shut = clamp((since - 0.72) / 0.3, 0.0, 1.0);
-	return out_cubic(since / 0.3) * (1.0 - shut * shut * (3.0 - 2.0 * shut));
+	float shut = smoothstep(0.74, 0.98, since);
+	return out_cubic((since - 0.14) / 0.26) * (1.0 - shut) - 0.1 * sin(3.14159 * clamp((since - 0.94) / 0.16, 0.0, 1.0));
 }
 
+// a point's signed metres from the fault he slips along
 float tear_side(vec3 c) {
-	vec3 m = normalize(normalize(ASIDE) + UP * (hash(seed * 5.0) - 0.5) * 1.3 + vec3(0.0, 0.0, 1.0) * (hash(seed * 9.0) - 0.5) * 0.5);
-	return dot(c - HEART - UP * (hash(seed * 3.0) - 0.5) * 0.4 - normalize(ASIDE) * (hash(seed * 13.0) - 0.5) * 0.12, m);
+	return dot(c - HEART - fault * (hash(seed * 13.0) - 0.5) * 0.3, fault);
 }
 
-// the stutter: all of him in slice whole(q) at step q (16 a second)
-float skip(float q) {
-	float r = hash(q * 7.3 + seed * 91.0);
-	return r < 0.25 ? 0.0 : (r < 0.47 ? 1.0 : (r < 0.69 ? -1.0 : (r < 0.85 ? 2.0 : -2.0)));
+// the scatter: a blow along aim, the struck side first; x how far out a point is (0..1), and the way it is thrown
+float scatter_out(vec3 c, float h) {
+	float first = 0.1 * clamp(dot(c - HEART, aim.xyz) / 0.7 + 0.5, 0.0, 1.0);
+	float back = 0.95 - 3.5 * first + 0.1 * h;
+	return out_cubic((since - first) / 0.2) * (1.0 - smoothstep(back, back + 0.34, since));
 }
 
-// the drift: how much a point is of the part that lags (seed: hood, his lantern side, his robe's foot) and how far it is out (0..1)
+// the drift: how much a point is of the part that lags (seed: hood, his lantern side, his robe's foot) and how far it is behind (0..1, caught up past 0)
 float drift_part(vec3 c) {
 	float part = floor(seed * 3.0);
 	return part < 1.0 ? smoothstep(1.22, 1.5, c.y) : (part < 2.0 ? smoothstep(-0.02, 0.16, c.x) * smoothstep(0.75, 1.0, c.y) : smoothstep(0.78, 0.5, c.y));
 }
 
 float drift_out(float lag) {
-	float x = sin(3.14159 * clamp(since / 1.9 * 1.15 - 0.15 * lag, 0.0, 1.0));
-	return x * x;
+	float x = clamp(since / 1.9 * 1.15 - 0.15 * lag, 0.0, 1.0);
+	return smoothstep(0.0, 0.45, x) * (1.0 - smoothstep(0.7, 0.88, x)) - 0.15 * sin(3.14159 * clamp((x - 0.86) / 0.14, 0.0, 1.0));
 }
 
-// the fold: his width left as he turns out of our slice (1 whole, a sliver, a pop past 1, whole)
+// the burst: where the blow lands
+vec3 burst_from() {
+	return HEART - aim.xyz * 0.25;
+}
+
+// the fold: his width along aim left as he turns out of our slice (a breath wider, a sliver, a pop past 1, whole)
 float fold_width() {
-	float thin = mix(1.0, 0.035, smoothstep(0.0, 0.24, since) * smoothstep(0.0, 0.24, since));
+	float thin = mix(1.0, 0.035, smoothstep(0.06, 0.26, since) * smoothstep(0.06, 0.26, since)) + 0.06 * sin(3.14159 * clamp(since / 0.1, 0.0, 1.0));
 	float pop = clamp((since - 0.42) / 0.07, 0.0, 1.0);
 	return mix(thin, 1.0, pop) + 0.16 * sin(clamp((since - 0.42) / 0.3, 0.0, 1.0) * 6.283) * exp(-(since - 0.42) * 9.0) * step(0.42, since);
-}
-
-// the sweep: the height of the gap passing up him
-float sweep_at() {
-	return mix(-0.25, 2.1, smoothstep(0.0, 1.0, since / 1.05));
 }
 
 // a chunk's vertex and normal moved for the event; gives its heat (0 home, 1 far out or crossing)
@@ -187,47 +198,52 @@ float shift(vec3 c, inout vec3 v, inout vec3 n) {
 	float h = hash3(c * 7.0 + seed);
 	float g = hash(h * 91.0 + 3.0);
 	float k = hash(h * 37.0 + 1.0);
-	// its place in w, the step aside it shows at, metres moved in our slice, its tumble, its heat
+	vec3 A = aim.xyz;
+	// its place in w (TEAR: it stands that many STEPs along aim), metres moved in our slice, its tumble, its heat
 	float w = 0.0;
-	float side = 0.0;
 	vec3 off = vec3(0.0);
 	float ang = 0.0;
 	float heat = 0.0;
-	bool stand = true;
+	bool stand = false;
 	bool thins = true;
 	vec3 away = normalize(c - HEART + (vec3(h, g, k) - 0.5) * 0.7);
 	if (kind == TEAR) {
+		// a fault: his halves slip past each other along aim, the gap between them a hair
 		float d = tear_side(c);
 		float open = tear_open();
 		// the chunks along the seam hang between the halves, turning
 		float seam = smoothstep(0.07, 0.02, abs(d)) * step(0.68, g) * (0.4 + 0.6 * k);
-		w = sign(d) * open * (1.0 - 0.9 * seam);
+		w = sign(d) * aim.w * 1.3 * open * (1.0 - 0.9 * seam);
+		off = fault * sign(d) * 0.05 * open * (1.0 - seam);
 		ang = open * seam * 1.6;
-		heat = open * (0.12 + seam);
+		heat = max(open * (0.12 + seam), smoothstep(0.2, 0.0, abs(d)) * smoothstep(0.0, 0.14, since) * (1.0 - smoothstep(0.74, 1.0, since)));
+		stand = true;
 	} else if (kind == SCATTER) {
-		// thrown out at once, hanging, then home feet first
-		float back = 0.62 + 0.42 * clamp(c.y / 1.8, 0.0, 1.0) + 0.1 * h;
-		float amt = out_cubic(since / 0.2) * (1.0 - smoothstep(back, back + 0.34, since));
-		off = away * (0.16 + 0.42 * g) * amt * (1.0 + 0.35 * since);
-		w = (h * 2.0 - 1.0) * 1.9 * amt;
-		ang = amt * (1.5 + 4.0 * k) + 1.2 * since * amt;
+		// knocked loose along the blow, most a hand's width, hanging, the last struck home first
+		float amt = scatter_out(c, h);
+		off = normalize(away + A * 1.3) * (0.05 + 0.26 * g * g) * amt * (1.0 + 0.15 * since) + A * 0.03 * out_cubic(since / 0.06) * (1.0 - smoothstep(0.9, 1.4, since));
+		w = (h * 2.0 - 1.0) * 1.4 * amt;
+		ang = amt * (0.8 + 2.5 * k) + 0.8 * since * amt;
 		heat = amt;
 	} else if (kind == STUTTER) {
+		// bands of him square to aim a step behind the rest
 		float q = floor(since * 16.0);
-		float row = floor(c.y * 5.0 + hash(q + seed) * 5.0);
-		float r = hash(row * 3.1 + q * 1.7 + seed * 13.0);
-		w = since < 0.5 ? (skip(q) + (r > 0.8 ? 0.6 : (r < 0.16 ? -0.6 : 0.0))) * 0.8 : 0.0;
-		heat = min(1.0, abs(w)) * 0.5;
+		float r = hash(floor(dot(c, cross(A, across())) * 5.0 + hash(q + seed) * 5.0) * 3.1 + q * 1.7 + seed * 13.0);
+		off = hops[0] + across() * (r > 0.8 ? 0.05 : (r < 0.16 ? -0.05 : 0.0)) * step(since, 0.5);
+		heat = min(1.0, length(off) / STEP) * 0.5;
 		thins = false;
 	} else if (kind == DRIFT) {
-		float part = drift_part(c);
-		float e = drift_out(1.0 - part + 0.5 * h);
-		w = part * e * 1.3 * (hash(seed * 17.0) > 0.5 ? 1.0 : -1.0);
-		off = UP * 0.05 * part * e;
-		heat = e * (0.25 * part + 2.4 * part * (1.0 - part));
+		// he leans into the move, the part is left behind and above, then caught up; the vertex's own share: no gap at the joint
+		float part = mix(drift_part(v), drift_part(c), 0.3);
+		float e = drift_out(1.0 - part + 0.15 * h);
+		w = part * e * aim.w;
+		off = A * 0.025 * sin(3.14159 * clamp(since / 0.3, 0.0, 1.0)) * c.y / 1.8 - A * 0.3 * part * e + UP * 0.05 * part * sin(3.14159 * clamp(e, 0.0, 1.0));
+		heat = abs(e) * (0.25 * part + 2.4 * part * (1.0 - part));
 	} else if (kind == BURST) {
-		float squeeze = 0.07 * sin(3.14159 * clamp(since / 0.06, 0.0, 1.0));
-		v = mix(v, vec3(HEART.x, v.y, HEART.z), squeeze);
+		// drawn in to where the blow lands, then thrown out from there
+		vec3 from = burst_from();
+		vec3 to = normalize(c - from + (vec3(h, g, k) - 0.5) * 0.5);
+		v = mix(v, from, 0.07 * sin(3.14159 * clamp(since / 0.06, 0.0, 1.0)));
 		float flash = exp(-since * 3.5);
 		if (h > 0.42) {
 			// blown out of our slice, then growing back in place as its section does
@@ -235,46 +251,47 @@ float shift(vec3 c, inout vec3 v, inout vec3 n) {
 			float grow = smoothstep(home, home + 0.3, since);
 			float e = out_cubic((since - 0.05) / 0.24);
 			if (since < home) {
-				off = away * (0.45 + 0.7 * k) * e;
-				w = (k > 0.5 ? 1.0 : -1.0) * (THICK - 0.02) * e * e;
+				off = to * (0.1 + 0.24 * k * k) * e;
+				w = (THICK - 0.02) * e * e;
 				ang = e * (1.0 + 3.0 * k);
 			} else {
 				w = THICK * (1.0 - grow) * 0.98;
-				stand = false;
 			}
 			heat = max(flash, 1.0 - grow);
 		} else {
-			off = away * 0.04 * out_cubic(since / 0.08) * exp(-since * 6.0);
+			off = to * 0.04 * out_cubic(since / 0.08) * exp(-since * 6.0);
 			heat = flash;
 		}
 	} else if (kind == FOLD) {
 		heat = 1.0 - min(1.0, fold_width());
 	} else if (kind == SWEEP) {
-		float gap = sweep_at();
-		float d = c.y + 0.12 * (h - 0.5) - gap;
-		// the band in the gap is out of our slice: gone where it stands, back as the gap passes
-		float b = (1.0 - smoothstep(0.12, 0.3, abs(d))) * step(since, 1.05);
+		// a gap passing through him along aim: the band in it out of our slice, back as it passes
+		float len = 0.35 + 0.6 * abs(A.y);
+		float d = (dot(c - HEART, A) + 0.1 * (h - 0.5) - mix(-len - 0.25, len + 0.25, smoothstep(0.0, 1.0, since / 1.05))) / (0.4 + 0.6 * abs(A.y));
+		float live = step(since, 1.05);
+		float b = (1.0 - smoothstep(0.12, 0.3, abs(d))) * live;
 		w = b * THICK;
-		stand = false;
-		// what is above the gap rides up a little
-		off = UP * 0.06 * smoothstep(0.0, 0.2, d) * sin(3.14159 * clamp(since / 1.05, 0.0, 1.0));
-		heat = max(b, 0.8 * (1.0 - smoothstep(0.2, 0.5, abs(d))) * step(since, 1.05));
+		// ahead of the gap he swells from it, and rides on a little
+		vec3 round = away - A * dot(away, A);
+		off = (round * 0.09 * smoothstep(0.2, 0.32, d) * smoothstep(0.62, 0.36, d) + A * 0.04 * smoothstep(0.0, 0.3, d) * sin(3.14159 * clamp(since / 1.05, 0.0, 1.0))) * live;
+		heat = max(b, (1.0 - smoothstep(0.25, 0.6, abs(d))) * live);
 	} else if (kind == SHIVER) {
-		float q = floor(since * 14.0);
-		bool on = hash3(c * 3.0 + seed * 5.0) < 0.16 && hash(q * 3.3 + h * 31.0) > 0.35 && since < 0.32;
-		w = on ? (g > 0.5 ? 0.9 : -0.9) : 0.0;
-		heat = abs(w) * 0.5;
+		// a ripple through him from one spot: the chunks it passes start from his skin
+		float on = (1.0 - smoothstep(0.08, 0.34, abs(length(c - HEART - A * 0.3 - UP * (hash(seed * 7.0) - 0.5)) - since * 3.6))) * (0.3 + 0.7 * h);
+		off = away * 0.08 * on;
+		w = on * 1.7;
+		ang = on * (k - 0.5);
+		heat = on;
 	}
 	w *= power;
 	ang *= power;
-	side = stand ? w : 0.0;
 	// whole within a slice of ours, then thinning to nothing at his edge in w
 	float thin = mix(1.0, sqrt(max(0.0, 1.0 - w * w / (THICK * THICK))), thins ? smoothstep(0.8, 1.5, abs(w)) : 0.0);
 	vec3 axis = normalize(vec3(h, g, k) - 0.5);
 	vec3 r = v - c;
 	r = mix(axis * dot(axis, r), r, cos(ang)) + cross(axis, r) * sin(ang);
 	n = mix(axis * dot(axis, n), n, cos(ang)) + cross(axis, n) * sin(ang);
-	v = c + r * thin + off * power + ASIDE * STEP * side;
+	v = c + r * thin + off * power + A * STEP * (stand ? w : 0.0);
 	return clamp(heat, 0.0, 1.0);
 }
 
@@ -284,22 +301,24 @@ float wake(inout vec3 v, vec3 n, float slot) {
 	if (kind == TEAR) {
 		// all of him, faint, where each half went
 		float open = tear_open();
-		v += ASIDE * STEP * slot * open;
-		return far < 1.5 ? 0.2 * open : 0.0;
+		v += aim.xyz * STEP * slot * open * power;
+		return far < 1.5 ? 0.2 * max(0.0, open) : 0.0;
 	} else if (kind == STUTTER) {
 		// where he was a step and two ago
-		float q = floor(since * 16.0);
-		v += ASIDE * STEP * skip(q - far) * 0.8 * power;
-		return since < 0.5 + 0.0625 * far && slot > 0.0 && skip(q - far) != (since < 0.5 ? skip(q) : 0.0) ? 0.9 / far : 0.0;
+		int i = int(far);
+		v += hops[i] * power;
+		return since < 0.5 + 0.0625 * far && slot > 0.0 && hops[i] != hops[0] ? 0.9 / far : 0.0;
 	} else if (kind == BURST) {
-		// the shock: his outlines thrown out both ways, swelling, fading
+		// the shock: four shells of him swelling from where the blow landed, the far side ahead, fading
 		float e = out_cubic((since - 0.04) / 0.55);
-		v = HEART + (v - HEART) * (1.0 + 0.1 * far * e) + ASIDE * STEP * slot * e * 1.15 * power + n * 0.02 * e;
-		return step(0.04, since) * (1.0 - smoothstep(0.12, 0.75, since)) * 1.2 / far;
+		float shell = far - (slot < 0.0 ? 0.5 : 0.0);
+		vec3 from = burst_from();
+		v = from + (v - from) * (1.0 + 0.085 * shell * e * power) + aim.xyz * 0.03 * shell * e * power + n * 0.015 * e;
+		return step(0.04, since) * (1.0 - smoothstep(0.12, 0.75, since)) * 0.8 / (0.5 + shell);
 	} else if (kind == FOLD) {
-		// the pop: one ring of him each way
+		// the pop: one ring of him each way along the fold
 		float e = out_cubic((since - 0.42) / 0.33);
-		v += ASIDE * STEP * slot * e * 0.55 * power;
+		v += aim.xyz * STEP * slot * e * 0.9 * power;
 		return far < 1.5 && since > 0.42 ? 1.2 * (1.0 - e) : 0.0;
 	}
 	return 0.0;
@@ -309,18 +328,18 @@ float wake(inout vec3 v, vec3 n, float slot) {
 float mote(inout vec3 at, float r) {
 	vec3 away = normalize(at - HEART + (vec3(hash(r * 7.0), hash(r * 13.0), hash(r * 29.0)) - 0.5) * 1.2);
 	if (kind == TEAR) {
-		// strewn across the gap from the seam
-		float open = tear_open();
+		// ground out of the seam, dragged each way along the slip
+		float open = max(0.0, tear_open());
 		float near = smoothstep(0.12, 0.02, abs(tear_side(at)));
-		at += ASIDE * STEP * (r * 2.0 - 1.0) * open + UP * 0.05 * sin(since * 5.0 + r * 40.0) * open;
+		at += (aim.xyz * STEP * (r * 2.0 - 1.0) + fault * 0.05 * sin(since * 5.0 + r * 40.0)) * open * power;
 		return near * open;
 	} else if (kind == SCATTER) {
-		float amt = out_cubic(since / 0.25) * (1.0 - smoothstep(0.7, 1.3, since));
-		at += away * (0.25 + 0.6 * r) * amt * (1.0 + 0.3 * since) + ASIDE * (hash(r * 51.0) - 0.5) * 2.0 * amt;
+		float amt = scatter_out(at, r);
+		at += normalize(away + aim.xyz * 1.3) * (0.08 + 0.3 * r * r) * amt * (1.0 + 0.15 * since) * power;
 		return amt;
 	} else if (kind == BURST) {
 		float e = out_cubic((since - 0.05) / 0.5);
-		at += away * (0.4 + 1.1 * r) * e + ASIDE * (hash(r * 51.0) - 0.5) * 2.5 * e;
+		at += normalize(at - burst_from() + away * 0.6) * (0.12 + 0.32 * r * r) * e * power;
 		return step(0.05, since) * (1.0 - smoothstep(0.25, 0.9, since));
 	}
 	return 0.0;

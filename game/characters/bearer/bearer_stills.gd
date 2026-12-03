@@ -2,7 +2,7 @@ extends Node3D
 ## T2275 stills: the bearer standing in SMOKE_ROOM (STILL_AT "x y z w yaw": his feet in the pack, the way he faces) from
 ## the follow and the wide view to STILL_DIR/<room>-<view>.png; a BEARER line: his GPU ms at rest in the follow view
 ## (the frame with him less the frame without, medians of four turns each). STILL_LIT: his lantern burns. STILL_VIEWS: "name back side high;..." in m.
-## STILL_ACT: his state (rest, slide, burst, hero), measured and shot in it; T2288: a Bearer.Kind's name (its event, STILL_SEED its number, held at STILL_T s for a still and the GPU ms; STILL_GPU: every state's GPU ms in one run; a clip STILL_FRAMES long, STILL_STEP s a frame), or events (STILL_CUES "s KIND seed;..." over 3 s).
+## STILL_ACT: his state (rest, slide, burst, hero), measured and shot in it; T2288: a Bearer.Kind's name (its event, STILL_SEED its number, STILL_AIM its way "right up near w" by the camera, held at STILL_T s for a still and the GPU ms; STILL_GPU: every state's GPU ms in one run; a clip STILL_FRAMES long, STILL_STEP s a frame), or events (STILL_CUES "s KIND seed [right up near w];..." over 3 s).
 
 const MAIN := preload("res://main.tscn")
 const BEARER := preload("res://characters/bearer/bearer.tscn")
@@ -94,7 +94,7 @@ func _act(him: Bearer, act: String, t: float) -> void:
 	if act in Bearer.Kind:
 		him.set_process(false)
 		if is_zero_approx(t) or (OS.has_environment("STILL_T") and not him.kind):
-			him.phase(Bearer.Kind[act], 1.0, float(OS.get_environment("STILL_SEED")))
+			him.phase(Bearer.Kind[act], 1.0, float(OS.get_environment("STILL_SEED")), _dir(OS.get_environment("STILL_AIM").split_floats(" ")))
 		if OS.has_environment("STILL_T"):
 			him.since = float(OS.get_environment("STILL_T"))
 			him._process(0.0)
@@ -104,7 +104,7 @@ func _act(him: Bearer, act: String, t: float) -> void:
 		for c in OS.get_environment("STILL_CUES").split(";"):
 			var cue := c.split(" ")
 			if is_equal_approx(t, float(cue[0])):
-				him.phase(Bearer.Kind[cue[1]], 1.0, float(cue[2]))
+				him.phase(Bearer.Kind[cue[1]], 1.0, float(cue[2]), _dir(Array(cue.slice(3)).map(func(x: String) -> float: return float(x))))
 		return
 	match act:
 		"slide":
@@ -118,7 +118,14 @@ func _act(him: Bearer, act: String, t: float) -> void:
 			if is_equal_approx(t, 1.8):
 				him.snap()
 
-## STILL_GPU "rest;KIND s seed;...": his GPU ms in each state (an event held at s), the median of six with-less-without pairs, all in one run.
+## An event's way from "right up near w" (the camera's own: right, up, toward it; the side of w); none: the event's own.
+func _dir(a: Array) -> Vector4:
+	if a.size() < 4:
+		return Vector4.ZERO
+	var way := get_viewport().get_camera_3d().global_basis * Vector3(a[0], a[1], a[2])
+	return Vector4(way.x, way.y, way.z, a[3])
+
+## STILL_GPU "rest;KIND s seed [right up near w];...": his GPU ms in each state (an event held at s), the median of six with-less-without pairs, all in one run.
 func _costs(him: Bearer, vp: RID, room: String) -> void:
 	him.set_process(false)
 	for state in OS.get_environment("STILL_GPU").split(";"):
@@ -126,7 +133,7 @@ func _costs(him: Bearer, vp: RID, room: String) -> void:
 		him.kind = Bearer.Kind.NONE
 		him._settle()
 		if st.size() > 1:
-			him.phase(Bearer.Kind[st[0]], 1.0, float(st[2]))
+			him.phase(Bearer.Kind[st[0]], 1.0, float(st[2]), _dir(Array(st.slice(3)).map(func(x: String) -> float: return float(x))))
 			him.since = float(st[1])
 			him._process(0.0)
 		var pairs := PackedFloat32Array()

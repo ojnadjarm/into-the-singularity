@@ -6,9 +6,9 @@ extends Node3D
 ## SHARDS his body in thin bands thrown out across w, thinning as they go, falling back; POCKETS balls of the next slice passing through him.
 ## EVENTS (T2288): whole stone at rest; phase() plays one event's animation on his solid chunks, then he is whole again.
 enum Phasing { SLABS, ECHOES, SHARDS, POCKETS, EVENTS }
-## An event's animation: TEAR he splits in two halves a slice each way and rejoins; SCATTER his chunks thrown out, hanging, home feet first; STUTTER all of him skipping between slices;
-## DRIFT one part of him (hood, lantern side or robe's foot) lagging a slice over; BURST a shock, half his chunks blown out of our slice, growing back; FOLD he turns out of our slice to a sliver and pops back;
-## SWEEP a gap passing up him; SHIVER a few chunks skipping (the idle flicker).
+## An event's animation, each along the event's aim (T2289): TEAR his halves slip past each other along a fault and knock home; SCATTER a blow knocks his chunks loose, the struck side first, home last;
+## STUTTER all of him skipping about, each skip nearer home; DRIFT one part of him (hood, lantern side or robe's foot) left behind as he leans in, caught up; BURST drawn in to where the blow lands, half his chunks blown out of our slice, growing back;
+## FOLD he turns out of our slice to a sliver and pops back; SWEEP a gap passing through him; SHIVER a ripple through him from one spot (the idle flicker).
 enum Kind { NONE, TEAR, SCATTER, STUTTER, DRIFT, BURST, FOLD, SWEEP, SHIVER }
 ## How long each lasts in s.
 const LASTS: Array[float] = [0.0, 1.1, 1.5, 0.6, 2.0, 1.4, 0.75, 1.1, 0.4]
@@ -37,6 +37,8 @@ const GLOW := 0.22
 const REACH := 3.5
 ## His echo from him (his own frame): where he stands one slice over.
 const ASIDE := Vector3(0.3, 0.0, -0.14)
+## His middle (the model's metres): an event's blows and folds turn about it.
+const HEART := Vector3(0.03, 0.95, 0.0)
 
 @export var phasing := Phasing.EVENTS:
 	set(v):
@@ -57,6 +59,8 @@ var kind := Kind.NONE
 var since := 0.0
 var power := 1.0
 var seed := 0.0
+## The way the event goes, his frame (T2289): xyz a unit way, w the side of w (1 or -1).
+var aim := Vector4(0.906, 0.0, -0.423, 1.0)
 var _rng := RandomNumberGenerator.new()
 var _idle := 12.0
 ## He carries the crook and its lantern.
@@ -192,14 +196,19 @@ func snap() -> void:
 	burst = 1.0
 
 ## An event: he plays its animation once (strength 0..1 and over), then is whole again; seeded: its own number, else a new one each time.
-func phase(k: Kind, strength := 1.0, seeded := -1.0) -> void:
+## dir: the way its cause goes (xyz the world's: a blow's way, his step's; w the side of w he is pulled to); none: a way of the event's own, plain to the camera, w his slide's.
+func phase(k: Kind, strength := 1.0, seeded := -1.0, dir := Vector4.ZERO) -> void:
 	if phasing != Phasing.EVENTS or k == Kind.NONE:
 		return
 	kind = k
 	since = 0.0
 	power = strength
 	seed = seeded if seeded >= 0.0 else _rng.randf()
+	aim = _aim(dir)
+	var fault := _fault()
 	for m in _phased:
+		m.set_shader_parameter("aim", aim)
+		m.set_shader_parameter("fault", fault)
 		m.set_shader_parameter("kind", int(kind))
 		m.set_shader_parameter("since", 0.0)
 		m.set_shader_parameter("power", power)
@@ -207,9 +216,32 @@ func phase(k: Kind, strength := 1.0, seeded := -1.0) -> void:
 	_settle()
 
 ## A game event (slide_start, slide_end, blink, hit, idle): one of its animations, picked anew.
-func react(event: StringName, strength := 1.0) -> void:
+func react(event: StringName, strength := 1.0, dir := Vector4.ZERO) -> void:
 	var kinds: Array = REACTS[event]
-	phase(kinds[_rng.randi_range(0, kinds.size() - 1)], strength)
+	phase(kinds[_rng.randi_range(0, kinds.size() - 1)], strength, -1.0, dir)
+
+## The tear's fault, its normal in his frame: it holds his aim, edge on to the camera within a tilt by his seed.
+func _fault() -> Vector3:
+	var way := Vector3(aim.x, aim.y, aim.z)
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var eye := global_basis.orthonormalized().inverse() * cam.global_basis.z if cam else Vector3.BACK
+	var flat := way.cross(eye)
+	flat = (flat if flat.length() > 0.1 else way.cross(Vector3.UP if absf(way.y) < 0.9 else Vector3.RIGHT)).normalized()
+	var tilt := (_hash(seed * 5.0) - 0.5) * 1.2
+	return flat * cos(tilt) + way.cross(flat) * sin(tilt)
+
+## An event's aim in his frame from its cause's way; none: any way round him by his seed, at most half into the camera's depth.
+func _aim(dir: Vector4) -> Vector4:
+	var way := Vector3(dir.x, dir.y, dir.z)
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if way.is_zero_approx():
+		var turn := _hash(seed * 23.0) * TAU
+		var deep := _hash(seed * 41.0) - 0.5
+		var eye := cam.global_basis if cam else global_basis
+		way = (eye.x * cos(turn) + eye.y * sin(turn)) * sqrt(1.0 - deep * deep) + eye.z * deep
+	way = (global_basis.orthonormalized().inverse() * way).normalized()
+	var side := signf(dir.w) if dir.w else (signf(slide) if slide else (1.0 if _hash(seed * 17.0) > 0.5 else -1.0))
+	return Vector4(way.x, way.y, way.z, side)
 
 ## EVENTS: his parts for the event playing, or whole.
 func _settle() -> void:
@@ -225,49 +257,64 @@ func _settle() -> void:
 
 ## EVENTS: what no chunk shader moves: crook and lantern, his light, his width in a fold.
 func _carry() -> void:
-	var w := 0.0
+	var way := Vector3(aim.x, aim.y, aim.z)
+	var carried := Vector3.ZERO
 	var width := 1.0
 	var flare := 0.0
 	match kind:
 		Kind.TEAR:
-			flare = 0.4 * _out(since / 0.3) * (1.0 - smoothstep(0.72, 1.02, since))
+			flare = 0.6 * smoothstep(0.0, 0.3, since) * (1.0 - smoothstep(0.74, 1.0, since))
 		Kind.SCATTER:
+			carried = way * 0.03 * _out(since / 0.06) * (1.0 - smoothstep(0.9, 1.4, since))
 			flare = 1.2 * _out(since / 0.2) * (1.0 - smoothstep(0.7, 1.3, since))
 		Kind.STUTTER:
-			w = _skip(floorf(since * 16.0)) * 0.8 if since < 0.5 else 0.0
-			flare = 0.5 * absf(w)
+			var q := floorf(since * 16.0)
+			var hops := PackedVector3Array([_hop(q), _hop(q - 1.0), _hop(q - 2.0)])
+			for m in _phased:
+				m.set_shader_parameter("hops", hops)
+			carried = hops[0] * power
+			flare = 2.5 * carried.length()
 		Kind.DRIFT:
 			# his lantern side: crook and lantern go with it
-			var out := sin(PI * clampf(since / 1.9 * 1.15, 0.0, 1.0)) ** 2
-			w = out * 1.3 * (1.0 if _hash(seed * 17.0) > 0.5 else -1.0) if floorf(seed * 3.0) == 1.0 else 0.0
-			flare = 0.4 * out
+			var x := clampf(since / 1.9 * 1.15, 0.0, 1.0)
+			var out := smoothstep(0.0, 0.45, x) * (1.0 - smoothstep(0.7, 0.88, x)) - 0.15 * sin(PI * clampf((x - 0.86) / 0.14, 0.0, 1.0))
+			carried = (Vector3.UP * 0.05 * sin(PI * clampf(out, 0.0, 1.0)) - way * 0.3 * out) * power if floorf(seed * 3.0) == 1.0 else Vector3.ZERO
+			flare = 0.4 * absf(out)
 		Kind.BURST:
 			flare = 3.0 * exp(-since * 3.5)
 		Kind.FOLD:
-			var thin := lerpf(1.0, 0.035, smoothstep(0.0, 0.24, since) ** 2)
+			var thin := lerpf(1.0, 0.035, smoothstep(0.06, 0.26, since) ** 2) + 0.06 * sin(PI * clampf(since / 0.1, 0.0, 1.0))
 			width = lerpf(thin, 1.0, clampf((since - 0.42) / 0.07, 0.0, 1.0))
 			if since > 0.42:
 				width += 0.16 * sin(clampf((since - 0.42) / 0.3, 0.0, 1.0) * TAU) * exp(-(since - 0.42) * 9.0)
 			flare = 2.5 * exp(-(since - 0.42) * 7.0) if since > 0.42 else -0.7 * (1.0 - width)
 		Kind.SWEEP:
-			flare = 0.5 * sin(PI * clampf(since / 1.05, 0.0, 1.0))
-	var aside := ASIDE.normalized()
-	var carried := ASIDE / SIZE * 1.35 * 1.08 * w * power
+			flare = 0.9 * sin(PI * clampf(since / 1.05, 0.0, 1.0))
+		Kind.SHIVER:
+			flare = 0.5 * sin(PI * clampf(since / 0.4, 0.0, 1.0))
 	for part in ["prop", "glass", "flame"]:
 		(_model.find_child(part) as Node3D).position = carried
-	var squash := Basis(aside * (width - 1.0) * aside.x + Vector3.RIGHT, aside * (width - 1.0) * aside.y + Vector3.UP, aside * (width - 1.0) * aside.z + Vector3.BACK)
-	_model.transform = Transform3D(squash * SIZE, Vector3.ZERO)
+	# thin along his aim, about his heart
+	var squash := Basis(way * (width - 1.0) * way.x + Vector3.RIGHT, way * (width - 1.0) * way.y + Vector3.UP, way * (width - 1.0) * way.z + Vector3.BACK)
+	_model.transform = Transform3D(squash * SIZE, (HEART - squash * HEART) * SIZE)
 	_place()
 	light.position += carried * SIZE
 	light.light_energy = _energy * (1.0 + flare * power)
 
-## The shaders' hash and stutter (phase.gdshaderinc), for what the script moves with them.
+## The shaders' hash (phase.gdshaderinc), for what the script moves with them.
 static func _hash(n: float) -> float:
 	return fposmod(sin(n * 127.1) * 43758.5453, 1.0)
 
-func _skip(q: float) -> float:
-	var r := _hash(q * 7.3 + seed * 91.0)
-	return 0.0 if r < 0.25 else (1.0 if r < 0.47 else (-1.0 if r < 0.69 else (2.0 if r < 0.85 else -2.0)))
+## The stutter: where all of him stands at step q (16 a second, his metres): the first skip along his aim, the next any way, each nearer home, home from step 8.
+func _hop(q: float) -> Vector3:
+	if q < 0.0 or q > 7.5:
+		return Vector3.ZERO
+	var way := Vector3(aim.x, aim.y, aim.z)
+	var far := 2.0 if _hash(q * 7.3 + seed * 91.0) > 0.6 else 1.0
+	var turn := _hash(q * 3.7 + seed * 53.0) * TAU
+	var along := lerpf(1.0, _hash(q * 5.9 + seed * 29.0) * 2.0 - 1.0, minf(1.0, q))
+	var square := way.cross(Vector3.UP if absf(way.y) < 0.9 else Vector3.RIGHT).normalized()
+	return (way * along + (square * cos(turn) + way.cross(square) * sin(turn)) * sqrt(1.0 - along * along)) * 0.16 * far * (1.0 - 0.09 * q)
 
 static func _out(x: float) -> float:
 	return 1.0 - (1.0 - clampf(x, 0.0, 1.0)) ** 3
