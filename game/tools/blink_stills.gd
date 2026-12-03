@@ -3,6 +3,7 @@ extends Node
 ## rock (refused), the preview held at dial 2, after landing; GPU ms at rest and held, CPU us of a held tick; then quit.
 
 const ROOM := preload("res://rooms/blink.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var p: Player4
 var dir := OS.get_environment("STILL_DIR")
@@ -33,26 +34,26 @@ func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_feed([], 30)
 	await _still("1-before")
-	var rest := await _gpu()
-	_key(KEY_SPACE, true)
+	var rest := await Kit.gpu(get_viewport())
+	Kit.key(KEY_SPACE, true)
 	for n in 4:
 		_wheel()
 	_feed([], 1)
 	await _still("4-refused")
-	_key(KEY_SPACE, false)
+	Kit.key(KEY_SPACE, false)
 	_feed([], 1)
 	print("STILL refused: events %s feet %s" % [p.walker.events, p.walker.feet])
-	_key(KEY_SPACE, true)
-	_key(KEY_E, true)
+	Kit.key(KEY_SPACE, true)
+	Kit.key(KEY_E, true)
 	_feed([], 50)
-	_key(KEY_E, false)
+	Kit.key(KEY_E, false)
 	_feed([], 1)
 	await _still("2-preview")
-	var held := await _gpu()
+	var held := await Kit.gpu(get_viewport())
 	var t0 := Time.get_ticks_usec()
 	_feed([], 100)
 	var tick := (Time.get_ticks_usec() - t0) / 100.0
-	_key(KEY_SPACE, false)
+	Kit.key(KEY_SPACE, false)
 	_feed([], 1)
 	var t1 := Time.get_ticks_usec()
 	_feed([], 100)
@@ -66,25 +67,11 @@ func _feed(_k: Array, ticks: int) -> void:
 	for t in ticks:
 		p.step()
 
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
-
 static func _wheel() -> void:
 	var e := InputEventMouseButton.new()
 	e.button_index = MOUSE_BUTTON_WHEEL_UP
 	e.pressed = true
 	Input.parse_input_event(e)
-
-## Mean GPU ms of 60 frames as they are.
-func _gpu() -> float:
-	var s := 0.0
-	for i in 60:
-		await RenderingServer.frame_post_draw
-		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
-	return s / 60.0
 
 func _still(name: String) -> void:
 	p._place()

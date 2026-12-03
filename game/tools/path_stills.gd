@@ -4,6 +4,7 @@ extends Node3D
 
 const MAIN := preload("res://main.tscn")
 const ART := preload("res://tools/art_sheet.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var every := int(OS.get_environment("PATH_EVERY")) if OS.has_environment("PATH_EVERY") else 30
 var out := OS.get_environment("PATH_OUT")
@@ -42,9 +43,9 @@ func _process(_delta: float) -> void:
 func _feed(d: Dictionary) -> void:
 	for k in ART.KEYS:
 		var v := float(d.get(k, 0.0))
-		ART._key(ART.KEYS[k][0], v > 0.0)
+		Kit.key(ART.KEYS[k][0], v > 0.0)
 		if ART.KEYS[k].size() > 1:
-			ART._key(ART.KEYS[k][1], v < 0.0)
+			Kit.key(ART.KEYS[k][1], v < 0.0)
 	if d.has("pitch") or d.has("yaw"):
 		var m := InputEventMouseMotion.new()
 		m.relative = Vector2(-d.get("yaw", 0.0) / Player4.MOUSE, -d.get("pitch", 0.0) / Player4.MOUSE)
@@ -53,5 +54,5 @@ func _feed(d: Dictionary) -> void:
 	main.player.step()
 	for k in ART.KEYS:
 		for code in ART.KEYS[k]:
-			ART._key(code, false)
+			Kit.key(code, false)
 	Input.flush_buffered_events()

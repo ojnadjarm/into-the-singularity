@@ -5,6 +5,7 @@ extends Node
 
 const MAIN := preload("res://main.tscn")
 const MOTHS := preload("res://rooms/moths.gd")
+const Kit := preload("res://tools/still_kit.gd")
 ## His look toward the niche from the start, and from the door back to it (yaw, pitch).
 const NICHE := Vector2(0.42, -0.12)
 const BACK := Vector2(2.2, -0.12)
@@ -79,16 +80,16 @@ static func _seen(s: Moth4.Swarm) -> int:
 	return n
 
 func _tap(key: Key) -> void:
-	_key(key, true)
+	Kit.key(key, true)
 	Input.flush_buffered_events()
 	p.step()
-	_key(key, false)
+	Kit.key(key, false)
 	Input.flush_buffered_events()
 	p.step()
 
 ## Intent d as keys and mouse for n ticks through the player.
 func _feed(d: Dictionary, n: int) -> void:
-	_key(KEY_W, d.get("fwd", 0.0) > 0.0)
+	Kit.key(KEY_W, d.get("fwd", 0.0) > 0.0)
 	if d.has("pitch") or d.has("yaw"):
 		var m := InputEventMouseMotion.new()
 		m.relative = Vector2(-d.get("yaw", 0.0) / Player4.MOUSE, -d.get("pitch", 0.0) / Player4.MOUSE)
@@ -96,14 +97,8 @@ func _feed(d: Dictionary, n: int) -> void:
 	Input.flush_buffered_events()
 	for t in n:
 		p.step()
-	_key(KEY_W, false)
+	Kit.key(KEY_W, false)
 	Input.flush_buffered_events()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
 
 ## Mean GPU ms of 60 frames, the moths flying a tick a frame.
 func _gpu() -> float:

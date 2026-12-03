@@ -5,6 +5,7 @@ extends Node
 
 const MAIN := preload("res://main.tscn")
 const THICKET := preload("res://rooms/thicket.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var main: Node
 var p: Player4
@@ -24,7 +25,7 @@ func _ready() -> void:
 	_feed({}, 30)
 	_feed({"pitch": -0.08}, 1)
 	await _still("1-hooded")
-	var rest := await _gpu()
+	var rest := await Kit.gpu(get_viewport())
 	_press()
 	_feed({}, 21)
 	await _still("2-fleeing")
@@ -65,8 +66,8 @@ func _chamber_gpu() -> Array:
 			Look4.dress(n, lo.material)
 			main.get_child(0).add_child(n)
 			b.show(n)
-	await _gpu()
-	var rest := await _gpu()
+	await Kit.gpu(get_viewport())
+	var rest := await Kit.gpu(get_viewport())
 	for b in room.space().bodies:
 		b.kept = true
 	var s := 0.0
@@ -89,24 +90,24 @@ func _moving_gpu() -> float:
 
 ## Forward until his feet pass x.
 func _walk_to(x: float) -> void:
-	_key(KEY_W, true)
+	Kit.key(KEY_W, true)
 	Input.flush_buffered_events()
 	while p.walker.feet.x < x:
 		p.step()
-	_key(KEY_W, false)
+	Kit.key(KEY_W, false)
 	Input.flush_buffered_events()
 
 ## The lamp key down for one tick.
 func _press() -> void:
-	_key(KEY_H, true)
+	Kit.key(KEY_H, true)
 	Input.flush_buffered_events()
 	p.step()
-	_key(KEY_H, false)
+	Kit.key(KEY_H, false)
 	Input.flush_buffered_events()
 
 ## Intent d as keys and mouse for n ticks through the player.
 func _feed(d: Dictionary, n: int) -> void:
-	_key(KEY_W, d.get("fwd", 0.0) > 0.0)
+	Kit.key(KEY_W, d.get("fwd", 0.0) > 0.0)
 	if d.has("pitch"):
 		var m := InputEventMouseMotion.new()
 		m.relative = Vector2(0.0, -d.pitch / Player4.MOUSE)
@@ -114,20 +115,6 @@ func _feed(d: Dictionary, n: int) -> void:
 	Input.flush_buffered_events()
 	for t in n:
 		p.step()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
-
-## Mean GPU ms of 60 frames as they are.
-func _gpu() -> float:
-	var s := 0.0
-	for i in 60:
-		await RenderingServer.frame_post_draw
-		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
-	return s / 60.0
 
 func _still(name: String) -> void:
 	p._place()

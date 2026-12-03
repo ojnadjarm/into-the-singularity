@@ -6,6 +6,7 @@ extends Node3D
 ## "hooded"; ART_LAMP overrides it), fov (the hall; a room: a closer view), target.
 
 const MAIN := preload("res://main.tscn")
+const Kit := preload("res://tools/still_kit.gd")
 ## Intent fields as keys (a negative fwd or slide: the second key).
 const KEYS := {"fwd": [KEY_W, KEY_S], "slide": [KEY_E, KEY_Q], "use": [KEY_F], "blink": [KEY_SPACE], "lamp": [KEY_H], "turn": [KEY_R], "alt": [KEY_G]}
 
@@ -62,9 +63,9 @@ func _room() -> void:
 func _feed(d: Dictionary, n: int) -> void:
 	for k in KEYS:
 		var v := float(d.get(k, 0.0))
-		_key(KEYS[k][0], v > 0.0)
+		Kit.key(KEYS[k][0], v > 0.0)
 		if KEYS[k].size() > 1:
-			_key(KEYS[k][1], v < 0.0)
+			Kit.key(KEYS[k][1], v < 0.0)
 	for i in n:
 		if d.has("pitch") or d.has("yaw"):
 			var m := InputEventMouseMotion.new()
@@ -74,14 +75,8 @@ func _feed(d: Dictionary, n: int) -> void:
 		p.step()
 	for k in KEYS:
 		for code in KEYS[k]:
-			_key(code, false)
+			Kit.key(code, false)
 	Input.flush_buffered_events()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
 
 ## The whole hall with the look as tools/hall_bench.gd draws it (BENCH_LOOK), from the camera file's eye.
 func _hall() -> void:

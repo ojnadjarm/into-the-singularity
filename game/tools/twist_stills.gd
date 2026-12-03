@@ -4,6 +4,7 @@ extends Node
 ## chamber at the L0 start, level and under a bowl of 0.4; CPU us of a tick on the bend; then quit.
 
 const ROOM := preload("res://rooms/twist.gd")
+const Kit := preload("res://tools/still_kit.gd")
 const CHAMBER := Vector4(7.6, -8.5, -4.6, 0.0)
 
 var p: Player4
@@ -33,12 +34,12 @@ func _ready() -> void:
 	_feed([KEY_W], 25)
 	_feed([], 1)
 	await _still("1-flat")
-	var room_flat := await _gpu()
+	var room_flat := await Kit.gpu(get_viewport())
 	_feed([KEY_G], 1)
 	_feed([KEY_E], 150)
 	_feed([], 1)
 	await _still("2-staked")
-	var room_bent := await _gpu()
+	var room_bent := await Kit.gpu(get_viewport())
 	print("STILL staked at %s wb %.2f" % [tw.stake, tw.wb])
 	_feed([KEY_G], 1)
 	_feed([KEY_R, KEY_E], 60)
@@ -64,10 +65,10 @@ func _ready() -> void:
 	sp._place()
 	Loft4.slice_at(0.0)
 	Twist4.flat(0.0).show()
-	var ch_flat := await _gpu()
+	var ch_flat := await Kit.gpu(get_viewport())
 	await _save("4-chamber-flat")
 	Twist4.bowl(CHAMBER, 0.4).show()
-	var ch_bent := await _gpu()
+	var ch_bent := await Kit.gpu(get_viewport())
 	await _save("5-chamber-bowl")
 	Twist4.flat(0.0).show()
 	print("STILL cost gpu_ms room level %.2f staked %.2f; chamber level %.2f bowl 0.4 %.2f; ridden tick us %.0f" % [room_flat, room_bent, ch_flat, ch_bent, tick])
@@ -93,14 +94,6 @@ func _feed(keys: Array, ticks: int) -> void:
 	Input.flush_buffered_events()
 	for t in ticks:
 		p.step()
-
-## Mean GPU ms of 60 frames as they are.
-func _gpu() -> float:
-	var s := 0.0
-	for i in 60:
-		await RenderingServer.frame_post_draw
-		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
-	return s / 60.0
 
 func _still(name: String) -> void:
 	p._place()

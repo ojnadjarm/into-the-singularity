@@ -6,6 +6,7 @@ extends Node
 
 const MAIN := preload("res://main.tscn")
 const BED := preload("res://rooms/bed.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var main: Node
 var p: Player4
@@ -21,7 +22,7 @@ func _ready() -> void:
 	_feed({"fwd": 1.0}, BED.new().path[0][1])
 	_feed({"pitch": -0.5}, 1)
 	await _still("1-bare")
-	var bare := await _gpu()
+	var bare := await Kit.gpu(get_viewport())
 	_feed({"pitch": BED.LOOK + 0.5}, 1)
 	_tap(KEY_F)
 	_feed({"pitch": -BED.LOOK - 0.5}, 1)
@@ -35,17 +36,17 @@ func _ready() -> void:
 	var sliding := await _slide_gpu(KEY_E, 1.2)
 	print("STILL slide wall %d ms" % (Time.get_ticks_msec() - t0))
 	await _still("4-tree")
-	var tree := await _gpu()
+	var tree := await Kit.gpu(get_viewport())
 	_slide(KEY_Q, -2.7)
 	await _still("6-kata")
 	# back at the bed, up the boughs onto the gallery, turned to look down them
 	_slide(KEY_E, 2.7)
 	_stand(Vector3(BED.X0 + 2.92, Sow4.WALK, 0.0))
-	_key(KEY_W, true)
+	Kit.key(KEY_W, true)
 	Input.flush_buffered_events()
 	while p.walker.feet.x < main.room.bed.boughs[-1].hi.x + 0.45:
 		p.step()
-	_key(KEY_W, false)
+	Kit.key(KEY_W, false)
 	_feed({"yaw": PI * 0.86, "pitch": -0.5}, 10)
 	await _still("5-gallery")
 	print("STILL cost gpu_ms bed rest bare %.2f tree %.2f sliding %.2f" % [bare, tree, sliding])
@@ -59,17 +60,17 @@ func _stand(at: Vector3) -> void:
 ## The slide key held until he has slid dw.
 func _slide(key: Key, dw: float) -> void:
 	var w0 := p.walker.feet.w
-	_key(key, true)
+	Kit.key(key, true)
 	Input.flush_buffered_events()
 	while absf(p.walker.feet.w - w0) < absf(dw) - 1e-4:
 		p.step()
-	_key(key, false)
+	Kit.key(key, false)
 	Input.flush_buffered_events()
 
 ## Mean GPU ms of the frames of a slide of dw, a tick a frame.
 func _slide_gpu(key: Key, dw: float) -> float:
 	var w0 := p.walker.feet.w
-	_key(key, true)
+	Kit.key(key, true)
 	Input.flush_buffered_events()
 	var s := 0.0
 	var n := 0
@@ -78,21 +79,21 @@ func _slide_gpu(key: Key, dw: float) -> float:
 		await RenderingServer.frame_post_draw
 		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
 		n += 1
-	_key(key, false)
+	Kit.key(key, false)
 	Input.flush_buffered_events()
 	return s / n
 
 func _tap(key: Key) -> void:
-	_key(key, true)
+	Kit.key(key, true)
 	Input.flush_buffered_events()
 	p.step()
-	_key(key, false)
+	Kit.key(key, false)
 	Input.flush_buffered_events()
 	p.step()
 
 ## Intent d as keys and mouse for n ticks through the player.
 func _feed(d: Dictionary, n: int) -> void:
-	_key(KEY_W, d.get("fwd", 0.0) > 0.0)
+	Kit.key(KEY_W, d.get("fwd", 0.0) > 0.0)
 	if d.has("pitch") or d.has("yaw"):
 		var m := InputEventMouseMotion.new()
 		m.relative = Vector2(-d.get("yaw", 0.0) / Player4.MOUSE, -d.get("pitch", 0.0) / Player4.MOUSE)
@@ -100,22 +101,8 @@ func _feed(d: Dictionary, n: int) -> void:
 	Input.flush_buffered_events()
 	for t in n:
 		p.step()
-	_key(KEY_W, false)
+	Kit.key(KEY_W, false)
 	Input.flush_buffered_events()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
-
-## Mean GPU ms of 60 frames as they are.
-func _gpu() -> float:
-	var s := 0.0
-	for i in 60:
-		await RenderingServer.frame_post_draw
-		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
-	return s / 60.0
 
 func _still(name: String) -> void:
 	p._place()

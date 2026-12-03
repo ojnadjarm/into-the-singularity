@@ -5,6 +5,7 @@ extends Node
 
 const MAIN := preload("res://main.tscn")
 const SEAL := preload("res://rooms/seal.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var main: Node
 var p: Player4
@@ -86,19 +87,19 @@ func _stand(feet: Vector3, look: Vector2) -> void:
 	_feed({"yaw": look.x, "pitch": look.y}, 1)
 
 func _tap(code: Key) -> void:
-	_key(code, true)
+	Kit.key(code, true)
 	Input.flush_buffered_events()
 	p.step()
-	_key(code, false)
+	Kit.key(code, false)
 	Input.flush_buffered_events()
 	p.step()
 
 ## Intent d as keys and mouse for n ticks through the player.
 func _feed(d: Dictionary, n: int) -> void:
-	_key(KEY_W, d.get("fwd", 0.0) > 0.0)
-	_key(KEY_E, d.get("slide", 0.0) > 0.0)
-	_key(KEY_Q, d.get("slide", 0.0) < 0.0)
-	_key(KEY_F, d.get("use", false))
+	Kit.key(KEY_W, d.get("fwd", 0.0) > 0.0)
+	Kit.key(KEY_E, d.get("slide", 0.0) > 0.0)
+	Kit.key(KEY_Q, d.get("slide", 0.0) < 0.0)
+	Kit.key(KEY_F, d.get("use", false))
 	if d.has("pitch") or d.has("yaw"):
 		var m := InputEventMouseMotion.new()
 		m.relative = Vector2(-d.get("yaw", 0.0) / Player4.MOUSE, -d.get("pitch", 0.0) / Player4.MOUSE)
@@ -106,12 +107,6 @@ func _feed(d: Dictionary, n: int) -> void:
 	Input.flush_buffered_events()
 	for t in n:
 		p.step()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
 
 ## Prints the GPU ms of parts and of lights' projectors: median with, without the projectors, without all, in short turns.
 func _cost(where: String, parts: Array, lights: Array) -> void:

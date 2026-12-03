@@ -6,6 +6,7 @@ extends Node
 const MAIN := preload("res://main.tscn")
 const THICKET := preload("res://rooms/thicket.gd")
 const BED := preload("res://rooms/bed.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var main: Node
 var p: Player4
@@ -32,7 +33,7 @@ func _thicket() -> void:
 	_feed({}, 30)
 	_look(0.0, -0.04)
 	await _still("thicket-1-flame")
-	var rest := await _gpu()
+	var rest := await Kit.gpu(get_viewport())
 	_tap(KEY_H)
 	_feed({}, 17)
 	await _still("thicket-2-leaving")
@@ -66,7 +67,7 @@ func _bed() -> void:
 	_look(0.5, 0.12)
 	_slide(KEY_E, 1.2)
 	await _still("tree-2-tree")
-	var rest := await _gpu()
+	var rest := await Kit.gpu(get_viewport())
 	_slide(KEY_E, 0.8)
 	_look(0.5, 0.5)
 	await _still("tree-3-crown")
@@ -106,24 +107,24 @@ func _stand(at: Vector3) -> void:
 ## The slide key held until he has slid dw.
 func _slide(key: Key, dw: float) -> void:
 	var w0 := p.walker.feet.w
-	_key(key, true)
+	Kit.key(key, true)
 	Input.flush_buffered_events()
 	while absf(p.walker.feet.w - w0) < absf(dw) - 1e-4:
 		p.step()
-	_key(key, false)
+	Kit.key(key, false)
 	Input.flush_buffered_events()
 
 func _tap(key: Key) -> void:
-	_key(key, true)
+	Kit.key(key, true)
 	Input.flush_buffered_events()
 	p.step()
-	_key(key, false)
+	Kit.key(key, false)
 	Input.flush_buffered_events()
 	p.step()
 
 ## Intent d as keys and mouse for n ticks through the player.
 func _feed(d: Dictionary, n: int) -> void:
-	_key(KEY_W, d.get("fwd", 0.0) > 0.0)
+	Kit.key(KEY_W, d.get("fwd", 0.0) > 0.0)
 	if d.has("pitch") or d.has("yaw"):
 		var m := InputEventMouseMotion.new()
 		m.relative = Vector2(-d.get("yaw", 0.0) / Player4.MOUSE, -d.get("pitch", 0.0) / Player4.MOUSE)
@@ -131,22 +132,8 @@ func _feed(d: Dictionary, n: int) -> void:
 	Input.flush_buffered_events()
 	for t in n:
 		p.step()
-	_key(KEY_W, false)
+	Kit.key(KEY_W, false)
 	Input.flush_buffered_events()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
-
-## Mean GPU ms of 60 frames as they are.
-func _gpu() -> float:
-	var s := 0.0
-	for i in 60:
-		await RenderingServer.frame_post_draw
-		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
-	return s / 60.0
 
 func _still(name: String) -> void:
 	p._place()

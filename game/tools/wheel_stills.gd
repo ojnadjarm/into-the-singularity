@@ -7,6 +7,7 @@ extends Node
 const MAIN := preload("res://main.tscn")
 const UNFOLD := preload("res://rooms/unfold.gd")
 const OVERTURN := preload("res://rooms/overturn.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var main: Node
 var p: Player4
@@ -28,10 +29,10 @@ func _unfold() -> void:
 	_stand(Vector3(UNFOLD.X0 + 1.4, 0.0, 0.0))
 	_feed({"pitch": -0.22}, 1)
 	await _still("1-stub")
-	var rest := await _gpu()
+	var rest := await Kit.gpu(get_viewport())
 	# to the wheel, F held and E pressed, then the look back over the gap while it turns
 	_feed({"yaw": 1.01, "pitch": 0.22}, 1)
-	_key(KEY_F, true)
+	Kit.key(KEY_F, true)
 	_tap(KEY_E)
 	_feed({"yaw": -0.74, "pitch": -0.22}, 1)
 	while wh.t < 0.5 - 1e-6:
@@ -44,15 +45,15 @@ func _unfold() -> void:
 		await RenderingServer.frame_post_draw
 		turning += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
 		n += 1
-	_key(KEY_F, false)
+	Kit.key(KEY_F, false)
 	Input.flush_buffered_events()
 	await _still("3-bridge")
 	_feed({"yaw": -0.27}, 1)
-	_key(KEY_W, true)
+	Kit.key(KEY_W, true)
 	Input.flush_buffered_events()
 	while p.walker.feet.x < UNFOLD.MID.x - 0.6:
 		p.step()
-	_key(KEY_W, false)
+	Kit.key(KEY_W, false)
 	_feed({"pitch": -0.42}, 1)
 	await _still("4-walk")
 	print("STILL cost gpu_ms unfold rest %.2f turning %.2f (%d frames)" % [rest, turning / maxi(n, 1), n])
@@ -65,10 +66,10 @@ func _overturn() -> void:
 	_stand(Vector3(OVERTURN.X0 + 1.6, -0.9, 0.0))
 	_feed({"yaw": 0.12, "pitch": 0.08}, 1)
 	await _still("5-upright")
-	var rest := await _gpu()
+	var rest := await Kit.gpu(get_viewport())
 	_stand(Vector3(OVERTURN.X0 + 2.0, 0.0, 0.0))
 	_feed({"yaw": 1.01}, 1)
-	_key(KEY_F, true)
+	Kit.key(KEY_F, true)
 	_tap(KEY_E)
 	_feed({"yaw": -1.01 + 0.52, "pitch": 0.05}, 1)
 	var turning := 0.0
@@ -86,20 +87,20 @@ func _overturn() -> void:
 	_feed({"yaw": -1.01}, 1)
 	while wh.turning != 0:
 		p.step()
-	_key(KEY_F, false)
+	Kit.key(KEY_F, false)
 	Input.flush_buffered_events()
 	_stand(Vector3(OVERTURN.EDGE - 1.5, -1.0, 0.0))
 	_feed({"yaw": 0.2, "pitch": -0.28}, 1)
 	await _still("7-hung")
 	# onto it with the flip, down it upside down toward the door
 	_stand(Vector3(OVERTURN.EDGE - 0.6, 0.0, 0.0))
-	_key(KEY_W, true)
+	Kit.key(KEY_W, true)
 	Input.flush_buffered_events()
 	for i in 400:
 		if p.walker.up.z < 0.0 and p.walker.feet.x > OVERTURN.EDGE + 3.5 * OVERTURN.RUN:
 			break
 		p.step()
-	_key(KEY_W, false)
+	Kit.key(KEY_W, false)
 	Input.flush_buffered_events()
 	for i in 40:
 		p.step()
@@ -113,10 +114,10 @@ func _stand(at: Vector3) -> void:
 	p.step()
 
 func _tap(key: Key) -> void:
-	_key(key, true)
+	Kit.key(key, true)
 	Input.flush_buffered_events()
 	p.step()
-	_key(key, false)
+	Kit.key(key, false)
 	Input.flush_buffered_events()
 
 ## Intent d as keys and mouse for n ticks through the player.
@@ -128,20 +129,6 @@ func _feed(d: Dictionary, n: int) -> void:
 	Input.flush_buffered_events()
 	for t in n:
 		p.step()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
-
-## Mean GPU ms of 60 frames as they are.
-func _gpu() -> float:
-	var s := 0.0
-	for i in 60:
-		await RenderingServer.frame_post_draw
-		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
-	return s / 60.0
 
 func _still(name: String) -> void:
 	p._place()

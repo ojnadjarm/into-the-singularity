@@ -5,6 +5,7 @@ extends Node
 ## HAND_NATIVE: rendered at full scale without FSR (the chalk without the upscaler's sharpening).
 
 const MAIN := preload("res://main.tscn")
+const Kit := preload("res://tools/still_kit.gd")
 
 var main: Node
 var p: Player4
@@ -51,10 +52,10 @@ func _shot(id: String, n: int, more: Array, name: String) -> void:
 ## Intent d as keys and mouse for n ticks through the player (yaw and pitch each tick, as Room4.play).
 func _feed(d: Dictionary, n: int) -> void:
 	var slide := float(d.get("slide", 0.0))
-	_key(KEY_W, d.get("fwd", 0.0) > 0.0)
-	_key(KEY_E, slide > 0.0)
-	_key(KEY_Q, slide < 0.0)
-	_key(KEY_F, d.get("use", false))
+	Kit.key(KEY_W, d.get("fwd", 0.0) > 0.0)
+	Kit.key(KEY_E, slide > 0.0)
+	Kit.key(KEY_Q, slide < 0.0)
+	Kit.key(KEY_F, d.get("use", false))
 	for t in n:
 		if d.has("pitch") or d.has("yaw"):
 			var m := InputEventMouseMotion.new()
@@ -63,12 +64,6 @@ func _feed(d: Dictionary, n: int) -> void:
 		Input.flush_buffered_events()
 		p.step()
 	Input.flush_buffered_events()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
 
 func _frames(n: int) -> void:
 	for i in n:

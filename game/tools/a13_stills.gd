@@ -5,6 +5,7 @@ extends Node
 
 const MAIN := preload("res://main.tscn")
 const MOTHS := preload("res://rooms/moths.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var main: Node
 var p: Player4
@@ -62,9 +63,9 @@ func _slide() -> void:
 	p.set_physics_process(false)
 	_feed({"pitch": -0.75}, 2)
 	await _still("4-cue")
-	_key(KEY_E, true)
+	Kit.key(KEY_E, true)
 	_feed({}, 30)
-	_key(KEY_E, false)
+	Kit.key(KEY_E, false)
 	_feed({"yaw": 0.6}, 4)
 	await _still("5-cue-turned")
 
@@ -73,24 +74,24 @@ func _blink() -> void:
 	p = main.player
 	p.set_physics_process(false)
 	_feed({}, 10)
-	_key(KEY_SPACE, true)
+	Kit.key(KEY_SPACE, true)
 	for k in 4:
 		_wheel()
 	_feed({}, 1)
 	await _still("6-rim-shut")
-	_key(KEY_E, true)
+	Kit.key(KEY_E, true)
 	_feed({}, 50)
-	_key(KEY_E, false)
+	Kit.key(KEY_E, false)
 	await _still("7-rim-ana")
-	_key(KEY_SPACE, false)
+	Kit.key(KEY_SPACE, false)
 	_feed({}, 1)
 	_feed({"fwd": 1.0}, 140)
-	_key(KEY_SPACE, true)
-	_key(KEY_Q, true)
+	Kit.key(KEY_SPACE, true)
+	Kit.key(KEY_Q, true)
 	_feed({}, 50)
-	_key(KEY_Q, false)
+	Kit.key(KEY_Q, false)
 	await _still("8-rim-kata")
-	_key(KEY_SPACE, false)
+	Kit.key(KEY_SPACE, false)
 	_feed({}, 1)
 
 ## The moth nearest the middle of his view that the slice cuts whole.
@@ -128,16 +129,16 @@ static func _seen(s: Moth4.Swarm) -> int:
 	return n
 
 func _tap(key: Key) -> void:
-	_key(key, true)
+	Kit.key(key, true)
 	Input.flush_buffered_events()
 	p.step()
-	_key(key, false)
+	Kit.key(key, false)
 	Input.flush_buffered_events()
 	p.step()
 
 ## Intent d as keys and mouse for n ticks through the player.
 func _feed(d: Dictionary, n: int) -> void:
-	_key(KEY_W, d.get("fwd", 0.0) > 0.0)
+	Kit.key(KEY_W, d.get("fwd", 0.0) > 0.0)
 	if d.has("pitch") or d.has("yaw"):
 		var m := InputEventMouseMotion.new()
 		m.relative = Vector2(-d.get("yaw", 0.0) / Player4.MOUSE, -d.get("pitch", 0.0) / Player4.MOUSE)
@@ -145,14 +146,8 @@ func _feed(d: Dictionary, n: int) -> void:
 	Input.flush_buffered_events()
 	for t in n:
 		p.step()
-	_key(KEY_W, false)
+	Kit.key(KEY_W, false)
 	Input.flush_buffered_events()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
 
 static func _wheel() -> void:
 	var e := InputEventMouseButton.new()

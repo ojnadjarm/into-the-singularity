@@ -6,6 +6,7 @@ extends Node
 
 const MAIN := preload("res://main.tscn")
 const SEAL := preload("res://rooms/seal.gd")
+const Kit := preload("res://tools/still_kit.gd")
 
 var main: Node
 var p: Player4
@@ -39,12 +40,12 @@ func _ready() -> void:
 	_feed({"pitch": -0.22}, 1)
 	_feed({}, 10)
 	await _still("4-seal-shaded")
-	var on := await _gpu()
+	var on := await Kit.gpu(get_viewport())
 	var sliding := await _sliding()
 	for t in Shade4._one._twins:
 		t[1].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	Light4.stir += 1
-	var off := await _gpu()
+	var off := await Kit.gpu(get_viewport())
 	var sliding_off := await _sliding()
 	print("STILL twins %d; gpu_ms rest with twins %.2f without %.2f; sliding with %.2f without %.2f" % [Shade4._one._twins.size(),
 		on, off, sliding, sliding_off])
@@ -52,10 +53,10 @@ func _ready() -> void:
 
 ## Intent d as keys and mouse for n ticks through the player.
 func _feed(d: Dictionary, n: int) -> void:
-	_key(KEY_W, d.get("fwd", 0.0) > 0.0)
-	_key(KEY_E, d.get("slide", 0.0) > 0.0)
-	_key(KEY_Q, d.get("slide", 0.0) < 0.0)
-	_key(KEY_F, d.get("use", false))
+	Kit.key(KEY_W, d.get("fwd", 0.0) > 0.0)
+	Kit.key(KEY_E, d.get("slide", 0.0) > 0.0)
+	Kit.key(KEY_Q, d.get("slide", 0.0) < 0.0)
+	Kit.key(KEY_F, d.get("use", false))
 	if d.has("pitch") or d.has("yaw"):
 		var m := InputEventMouseMotion.new()
 		m.relative = Vector2(-d.get("yaw", 0.0) / Player4.MOUSE, -d.get("pitch", 0.0) / Player4.MOUSE)
@@ -63,20 +64,6 @@ func _feed(d: Dictionary, n: int) -> void:
 	Input.flush_buffered_events()
 	for t in n:
 		p.step()
-
-static func _key(code: Key, down: bool) -> void:
-	var e := InputEventKey.new()
-	e.physical_keycode = code
-	e.pressed = down
-	Input.parse_input_event(e)
-
-## Mean GPU ms of 60 frames as they are.
-func _gpu() -> float:
-	var s := 0.0
-	for i in 60:
-		await RenderingServer.frame_post_draw
-		s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
-	return s / 60.0
 
 ## Mean GPU ms of 60 frames with the slice moving every frame (shadows drawn again), back where it was.
 func _sliding() -> float:
