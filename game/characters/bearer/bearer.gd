@@ -1,12 +1,17 @@
 class_name Bearer
 extends Node3D
-## The bearer, static (T2280): a carved stone pilgrim sawn in slabs out of step, a hood and torn mantle fallen on him, his light warm inside the cuts, his echo one slice over; the crook and its lantern a prop.
+## The bearer, static (T2280): a carved stone pilgrim under a hood and torn mantle, the crook and its lantern a prop; his 4D side is his phasing (T2283): a body unsteady across w.
+
+## How his 4D side shows: SLABS sawn slabs out of step (T2280); ECHOES him in the slices beside ours, peeling off and snapping back;
+## SHARDS his body in thin bands thrown out across w, thinning as they go, falling back; POCKETS balls of the next slice passing through him.
+enum Phasing { SLABS, ECHOES, SHARDS, POCKETS }
 
 const MODEL := preload("res://characters/bearer/bearer.glb")
 const ECHO := preload("res://characters/bearer/echo.gdshader")
 const STONE := preload("res://characters/bearer/stone.gdshader")
 const CLOTH := preload("res://characters/bearer/cloth.gdshader")
 const EMBER := preload("res://characters/bearer/ember.gdshader")
+const ECHOES := preload("res://characters/bearer/echoes.gdshader")
 ## The model's metres to his (his hood's top at 1.72).
 const SIZE := 0.925
 const EMBERS := Color(1.0, 0.7, 0.42)
@@ -17,6 +22,14 @@ const REACH := 3.5
 ## His echo from him (his own frame): where he stands one slice over.
 const ASIDE := Vector3(0.3, 0.0, -0.14)
 
+@export var phasing := Phasing.SHARDS:
+	set(v):
+		phasing = v
+		_look()
+## How unsteady he is in w (0 still, 1 at rest): the game's to raise with his w speed.
+var unrest := 1.0
+## His phasing's time in s; an event every 3 s.
+var clock := 0.0
 ## He carries the crook and its lantern.
 var lantern := true:
 	set(v):
@@ -31,6 +44,7 @@ var light := OmniLight3D.new()
 var _model: Node3D
 var _flame := StandardMaterial3D.new()
 var _horn := _plain(Color(0.16, 0.1, 0.05, 0.75), 0.35)
+var _phased: Array[ShaderMaterial] = []
 
 func _ready() -> void:
 	_model = MODEL.instantiate()
@@ -38,25 +52,56 @@ func _ready() -> void:
 	add_child(_model)
 	_horn.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_horn.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var stone := _shader(STONE, {"glow": EMBERS, "strength": GLOW})
-	var looks := {"bstone": stone, "cut": stone, "ember": _shader(EMBER, {"glow": EMBERS, "strength": GLOW * 1.3}), "soot": _shader(CLOTH, {}),
-		"void": _plain(Color.BLACK, 1.0), "wood": _plain(Color(0.085, 0.055, 0.034), 0.75), "cord": _plain(Color(0.2, 0.17, 0.12), 0.9),
-		"iron": _plain(Color(0.055, 0.05, 0.048), 0.42, 0.9), "glass": _horn, "flame": _flame, "echo": _shader(ECHO, {})}
-	looks.void.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	for name in ["wood", "cord", "iron"]:
-		looks[name].vertex_color_use_as_albedo = true
-	for n in _model.find_children("*", "MeshInstance3D", true, false):
-		var m: MeshInstance3D = n
-		for i in m.mesh.get_surface_count():
-			m.set_surface_override_material(i, looks[m.mesh.surface_get_material(i).resource_name])
-	var echo: MeshInstance3D = _model.find_child("echo")
-	echo.position = ASIDE / SIZE
-	echo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	(_model.find_child("ember") as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for slot in [-1.0, 2.0, -2.0]:
+		var e: MeshInstance3D = _model.find_child("echo").duplicate()
+		e.name = "echo%d" % slot
+		_model.add_child(e)
+	_look()
 	light.omni_range = REACH
 	light.omni_attenuation = 2.0
 	add_child(light)
 	_dress()
+
+## His materials and parts for his phasing.
+func _look() -> void:
+	if not _model:
+		return
+	var how: String = ["", "#define PHASE\n#define ECHOES\n", "#define PHASE\n#define SHARDS\n", "#define PHASE\n#define POCKETS\n"][phasing]
+	var stone := _shader(STONE, {"glow": EMBERS, "strength": GLOW}, how)
+	var looks := {"bstone": stone, "cut": stone, "ember": _shader(EMBER, {"glow": EMBERS, "strength": GLOW * 1.3}), "soot": _shader(CLOTH, {}, how),
+		"void": _plain(Color.BLACK, 1.0), "wood": _plain(Color(0.085, 0.055, 0.034), 0.75), "cord": _plain(Color(0.2, 0.17, 0.12), 0.9),
+		"iron": _plain(Color(0.055, 0.05, 0.048), 0.42, 0.9), "glass": _horn, "flame": _flame, "echo": _shader(ECHO, {"strength": 0.3, "tint": Color(0.86, 0.74, 0.6)} if phasing == Phasing.POCKETS else {})}
+	looks.void.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if how:
+		looks.void = _shader(CLOTH, {"tint": Color.BLACK}, how)
+	for name in ["wood", "cord", "iron"]:
+		looks[name].vertex_color_use_as_albedo = true
+	_phased.clear()
+	for n in _model.find_children("*", "MeshInstance3D", true, false):
+		var m: MeshInstance3D = n
+		for i in m.mesh.get_surface_count():
+			var look: Material = looks[m.mesh.surface_get_material(i).resource_name]
+			if m.name.begins_with("echo") and phasing == Phasing.ECHOES:
+				look = _shader(ECHOES, {"slot": 1.0 if m.name == &"echo" else float(String(m.name).trim_prefix("echo"))})
+			m.set_surface_override_material(i, look)
+			for p in [look, look.next_pass]:
+				if p is ShaderMaterial:
+					_phased.append(p)
+		if m.name.begins_with("echo"):
+			m.visible = phasing == Phasing.ECHOES or (phasing != Phasing.SHARDS and m.name == &"echo")
+			m.position = ASIDE / SIZE if phasing == Phasing.SLABS else Vector3.ZERO
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for part in ["stone", "ember"]:
+		(_model.find_child(part) as Node3D).visible = phasing == Phasing.SLABS
+	(_model.find_child("body") as Node3D).visible = phasing != Phasing.SLABS
+	(_model.find_child("ember") as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_dress()
+
+func _process(delta: float) -> void:
+	clock += delta
+	for m in _phased:
+		m.set_shader_parameter("clock", clock)
+		m.set_shader_parameter("unrest", unrest)
 
 ## The prop shown or not, his one light at the flame or in his chest.
 func _dress() -> void:
@@ -74,7 +119,8 @@ func _dress() -> void:
 	_horn.emission_energy_multiplier = 1.2
 	light.light_color = WARM if burns else EMBERS
 	light.light_energy = 1.6 if burns else 0.55
-	light.position = Vector3(0.215, 1.83, 0.52) * SIZE if burns else Vector3(0.0, 1.05, 0.42) * SIZE
+	# whole (never sawn), his chest's light stands clear of his hands
+	light.position = Vector3(0.215, 1.83, 0.52) * SIZE if burns else Vector3(0.0, 1.05, 0.42 if phasing == Phasing.SLABS else 0.68) * SIZE
 
 static func _plain(c: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -84,9 +130,12 @@ static func _plain(c: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
 	return m
 
 ## A material of one of his shaders, the rooms' rock maps on it.
-static func _shader(s: Shader, params: Dictionary) -> ShaderMaterial:
+static func _shader(s: Shader, params: Dictionary, defines := "") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = s
+	if defines:
+		m.shader = Shader.new()
+		m.shader.code = s.code.replace("shader_type spatial;", "shader_type spatial;\n" + defines)
 	for k in Look4.STONE_MAPS:
 		m.set_shader_parameter(k, Look4.STONE_MAPS[k])
 	for k in params:

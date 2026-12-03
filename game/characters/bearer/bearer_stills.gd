@@ -32,6 +32,8 @@ func _ready() -> void:
 	add_child(him)
 	him.global_transform = Transform3D(Basis.looking_at(-fwd, Vector3.UP), feet)
 	him.lit = OS.has_environment("STILL_LIT")
+	if OS.has_environment("STILL_PHASING"):
+		him.phasing = Bearer.Phasing[OS.get_environment("STILL_PHASING")]
 	# STILL_OFF: parts of him left out (echo, light, cloth, stone), for the cost of each
 	for part in OS.get_environment("STILL_OFF").split(",", false):
 		if part == "light":
@@ -57,6 +59,18 @@ func _ready() -> void:
 			var a := with[with.size() / 2]
 			var b := without[without.size() / 2]
 			print("BEARER room=%s lit=%s with_ms=%.2f without_ms=%.2f his_ms=%.2f" % [room, him.lit, a, b, a - b])
+		# STILL_CLOCK: his phasing held at that second; STILL_CLIP (with a view named clip): 30 frames of it from there, a second
+		if OS.has_environment("STILL_CLOCK"):
+			him.set_process(false)
+			him.clock = float(OS.get_environment("STILL_CLOCK"))
+			him._process(0.0)
+		if s[0] == "clip":
+			for f in 30:
+				him._process(1.0 / 30.0 if f else 0.0)
+				for i in 3:
+					await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s/%s-clip%02d.png" % [OS.get_environment("STILL_DIR"), room, f])
+			continue
 		for i in 6:
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/%s-%s.png" % [OS.get_environment("STILL_DIR"), room, s[0]])

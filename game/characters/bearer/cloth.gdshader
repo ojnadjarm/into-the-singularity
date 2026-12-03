@@ -1,6 +1,19 @@
 shader_type spatial;
 // The bearer's hood and mantle: coarse dark wool, its weave as relief, its folds' depth from COLOR.g, both sides drawn.
 render_mode cull_disabled;
+#ifdef PHASE
+#include "res://characters/bearer/phase.gdshaderinc"
+uniform vec3 glow : source_color = vec3(1.0, 0.7, 0.42);
+varying vec2 phase;
+varying vec3 at;
+
+void vertex() {
+	at = VERTEX;
+#ifdef SHARDS
+	phase = shard(VERTEX, UV2);
+#endif
+}
+#endif
 
 uniform sampler2D stone_orh : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 tint : source_color = vec3(0.105, 0.1, 0.098);
@@ -15,6 +28,12 @@ float weave(vec2 q) {
 }
 
 void fragment() {
+#ifdef POCKETS
+	float wall = pocket(at);
+	if (wall < 0.0) {
+		discard;
+	}
+#endif
 	vec2 q = UV * threads;
 	float fine = 1.0 - smoothstep(0.25, 0.7, max(fwidth(q.x), fwidth(q.y)));
 	float h = weave(q);
@@ -36,4 +55,13 @@ void fragment() {
 	ROUGHNESS = 0.95;
 	AO = open;
 	AO_LIGHT_AFFECT = 0.6;
+#ifdef ECHOES
+	EMISSION = glow * flare() * rim;
+#endif
+#ifdef SHARDS
+	EMISSION = glow * 1.2 * shard_edge(phase);
+#endif
+#ifdef POCKETS
+	EMISSION = glow * 0.5 * smoothstep(0.006, 0.0, wall);
+#endif
 }

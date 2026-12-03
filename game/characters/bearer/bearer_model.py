@@ -1,4 +1,4 @@
-"""T2280 the Mantled Bearer, modelled: blender -b -P bearer_model.py -- <body|cloth|glb|turn> <cache dir> [out] [views]"""
+"""T2280 the Mantled Bearer, modelled: blender -b -P bearer_model.py -- <body|cloth|build|phase|glb|turn> <cache dir> [out] [views]"""
 import bpy, bmesh, math, sys, os
 import numpy as np
 from mathutils import Vector, Matrix, noise
@@ -852,6 +852,76 @@ def stage_build():
     bpy.ops.wm.save_as_mainfile(filepath=f"{CACHE}/build.blend")
 
 
+def banded(o, cuts, caps=False):
+    """Cut an object across N at each height, no face left astride; UV layer band: a face's band, its middle and half its thickness along N. caps: each band closed by its sawn faces (material 1, lit: Col.r)."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    whole = bm.copy()
+    if not bm.loops.layers.uv:
+        bm.loops.layers.uv.new("UVMap")
+    for d in cuts[1:-1]:
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=N * d, plane_no=N)
+    uv = bm.loops.layers.uv.new("band")
+    for f in bm.faces:
+        d = f.calc_center_median().dot(N)
+        k = min(len(cuts) - 2, max(0, int(np.searchsorted(cuts, d)) - 1))
+        for l in f.loops:
+            l[uv].uv = ((cuts[k] + cuts[k + 1]) / 2, (cuts[k + 1] - cuts[k]) / 2)
+    col = bm.loops.layers.float_color.get("Col")
+    for k in range(1, len(cuts) - 1 if caps else 0):
+        sec = whole.copy()
+        bmesh.ops.bisect_plane(sec, geom=sec.verts[:] + sec.edges[:] + sec.faces[:], dist=1e-5, plane_co=N * cuts[k], plane_no=N, clear_inner=True, clear_outer=True)
+        bmesh.ops.remove_doubles(sec, verts=sec.verts, dist=0.002)
+        bmesh.ops.triangle_fill(sec, use_beauty=True, edges=sec.edges[:])
+        for f in sec.faces:
+            up = f.normal.dot(N) > 0
+            # the band below's top, the band above's underside
+            for b, top in ((k - 1, True), (k, False)):
+                vs = [bm.verts.new(v.co) for v in (f.verts if up == top else reversed(f.verts))]
+                nf = bm.faces.new(vs)
+                nf.material_index, nf.smooth = 1, False
+                for l in nf.loops:
+                    l[uv].uv = ((cuts[b] + cuts[b + 1]) / 2, (cuts[b + 1] - cuts[b]) / 2)
+                    l[col] = (0.9, 1, 0, 1)
+        sec.free()
+    whole.free()
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def stage_phase():
+    """T2283, build.blend to phase.blend: body, the stone whole (never sawn), and it and the cloth in thin bands across N."""
+    bpy.ops.wm.open_mainfile(filepath=f"{CACHE}/build.blend")
+    S, col = scene()
+    with bpy.data.libraries.load(f"{CACHE}/cloth.blend") as (src, dst):
+        dst.objects = ["statue"]
+    st = dst.objects[0]
+    col.objects.link(st)
+    st.modifiers.new("d", "DECIMATE").ratio = 0.16
+    st = skin_only(baked(st))
+    st.modifiers.new("d", "DECIMATE").ratio = 12500 / sum(len(p.vertices) - 2 for p in st.data.polygons)
+    st = baked(st, "body")
+    bm = bmesh.new()
+    bm.from_mesh(st.data)
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-6, plane_co=(0, 0, 1.535), plane_no=(0, 0, 1), clear_outer=True)
+    bm.to_mesh(st.data)
+    bm.free()
+    st.data.materials.clear()
+    st.data.materials.append(bpy.data.materials["bstone"])
+    st.data.materials.append(bpy.data.materials["cut"])
+    for p in st.data.polygons:
+        p.use_smooth = True
+    cloth = bpy.data.objects["cloth"]
+    shade([st], [cloth, bpy.data.objects["prop"]])
+    cuts, rng = [-0.3], np.random.default_rng(11)
+    while cuts[-1] < 2.4:
+        cuts.append(cuts[-1] + rng.uniform(0.022, 0.075))
+    for o in (st, cloth):
+        banded(o, cuts, o == st)
+        print("TRIS", o.name, sum(len(p.vertices) - 2 for p in o.data.polygons))
+    bpy.ops.wm.save_as_mainfile(filepath=f"{CACHE}/phase.blend")
+
+
 def nodes(m):
     """A material's node tree, its Principled and a link maker."""
     m.use_nodes = True
@@ -996,12 +1066,12 @@ def looks(lit=True):
     nt.links.new(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
 
 
-PARTS = ("stone", "cloth", "ember", "prop", "glass", "flame", "echo")
+PARTS = ("stone", "cloth", "ember", "prop", "glass", "flame", "echo", "body")
 
 
 def stage_glb():
-    """The game's model from build.blend."""
-    bpy.ops.wm.open_mainfile(filepath=f"{CACHE}/build.blend")
+    """The game's model from phase.blend."""
+    bpy.ops.wm.open_mainfile(filepath=f"{CACHE}/phase.blend")
     for o in list(bpy.data.objects):
         if o.name not in PARTS:
             bpy.data.objects.remove(o)
@@ -1067,6 +1137,8 @@ if STAGE == "build":
     stage_build()
     bpy.data.objects["echo"].hide_render = True
     clay_turn(["stone", "cloth", "prop", "glass", "flame", "ember"], f"{CACHE}/build")
+if STAGE == "phase":
+    stage_phase()
 if STAGE == "glb":
     stage_glb()
 if STAGE == "turn":

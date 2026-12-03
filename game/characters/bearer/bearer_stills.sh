@@ -17,7 +17,7 @@ export DISPLAY=$(grep -o "listening on display :[0-9]*" "$wlog" | grep -o ":[0-9
 declare -A at=([seal]="99.0 -0.5 0 0 0" [moths]="153.9 -0.2 0 0 0")
 declare -A views=([seal]="follow 2.4 0.7 1.75;wide 6.5 2.0 2.6;close -1.9 -0.9 1.5" [moths]="follow 2.4 0.6 1.75;wide 3.5 0.8 2.3;close -1.9 -0.8 1.5")
 for id in "$@"; do
-	SMOKE_ROOM=$id FOURD_LOOK=render STILL_AT="${at[$id]}" STILL_VIEWS="${views[$id]}" STILL_DIR="$dir" timeout 120 godot --path "$game" \
+	SMOKE_ROOM=$id FOURD_LOOK=render STILL_AT="${at[$id]}" STILL_VIEWS="${STILL_VIEWS:-${views[$id]}}" STILL_DIR="$dir" timeout 120 godot --path "$game" \
 		--display-driver x11 --audio-driver Dummy --resolution 1920x1080 res://characters/bearer/bearer_stills.tscn 2>&1 \
 		| grep -E "^BEARER|SCRIPT ERROR|Parse Error|SHADER ERROR|ERROR" | head -8
 done

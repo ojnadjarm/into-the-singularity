@@ -1,5 +1,10 @@
 shader_type spatial;
 // The bearer's stone: the rooms' rock by its own three sides, darker; COLOR: r his light on a cut's face (deeper in, more), g how open the point is, b how proud an edge.
+#ifdef PHASE
+render_mode cull_disabled;
+#include "res://characters/bearer/phase.gdshaderinc"
+varying vec2 phase;
+#endif
 
 uniform sampler2D stone_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D stone_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -15,9 +20,25 @@ varying vec3 face;
 void vertex() {
 	at = VERTEX / tile;
 	face = NORMAL;
+#ifdef SHARDS
+	phase = shard(VERTEX, UV2);
+#endif
 }
 
 void fragment() {
+#ifdef POCKETS
+	float wall = pocket(at * tile);
+	if (wall < 0.0) {
+		discard;
+	}
+#endif
+#ifdef PHASE
+	// his hollow seen through a cut: his light
+	if (!FRONT_FACING) {
+		ALBEDO = vec3(0.0);
+		EMISSION = glow * strength * (0.12 + 0.5 * smoothstep(0.3, 0.7, texture(stone_albedo, at.xz * 3.0 + at.y).g * 2.0));
+	} else {
+#endif
 	vec3 n = normalize(face);
 	vec3 w = pow(abs(n), vec3(4.0));
 	w /= w.x + w.y + w.z;
@@ -35,5 +56,22 @@ void fragment() {
 	AO = open;
 	AO_LIGHT_AFFECT = 0.5;
 	float k = COLOR.r;
+#ifdef SHARDS
+	// a sawn face: dark stone, his light in its veins
+	ALBEDO *= 1.0 - 0.6 * k;
+	k *= 0.75 + 0.6 * smoothstep(0.35, 0.65, texture(stone_albedo, at.xz * 2.0).g * 2.0);
+#endif
 	EMISSION = glow * strength * 0.7 * k * k * k * (0.4 + 1.2 * grey);
+#ifdef ECHOES
+	EMISSION += glow * flare() * pow(1.0 - abs(dot(NORMAL, normalize(VIEW))), 2.0);
+#endif
+#ifdef SHARDS
+	EMISSION += glow * 1.6 * shard_edge(phase);
+#endif
+#ifdef POCKETS
+	EMISSION += glow * 0.5 * smoothstep(0.006, 0.0, wall);
+#endif
+#ifdef PHASE
+	}
+#endif
 }
