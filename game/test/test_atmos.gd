@@ -81,3 +81,23 @@ func test_slide_v_is_0_at_rest_and_signed_on_a_slide() -> void:
 		Field4.tick(w, 1.0 / 60.0)
 	assert_eq(Field4.slide_v, 0.0)
 	Field4.reset()
+
+func test_a_ring_widens_on_a_slide_ana_and_with_depth() -> void:
+	Fall4.depth = 0.0
+	var rest := Fall4.ring(0, 0.0)
+	assert_gt(Fall4.ring(0, 0.4), rest)
+	assert_gt(Fall4.ring(0, -5.0), 0.0, "a ring never closes")
+	Fall4.depth = 1.0
+	assert_gt(Fall4.ring(0, 0.0), rest)
+	Fall4.depth = 0.0
+
+func test_the_lens_drops_in_shut_rooms_at_low() -> void:
+	var was := LensPass.tier
+	LensPass.tier = "low"
+	assert_true(LensPass.wanted(true))
+	assert_false(LensPass.wanted(false))
+	LensPass.tier = "medium"
+	assert_true(LensPass.wanted(false))
+	LensPass.tier = "off"
+	assert_false(LensPass.wanted(true))
+	LensPass.tier = was

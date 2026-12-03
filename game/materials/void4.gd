@@ -99,6 +99,14 @@ static func deepen(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("hole_at", at)
 	mat.set_shader_parameter("hole_x", x)
 
+## The black holes as hung: the way to each (world) and the half of its canvas (radians, as w).
+static func holes() -> Array[Vector4]:
+	var out: Array[Vector4] = []
+	for h: Array in HOLES:
+		var d := Pack4.TO_GODOT * Vector3(cos(h[2]) * cos(h[1]), cos(h[2]) * sin(h[1]), sin(h[2]))
+		out.append(Vector4(d.x, d.y, d.z, h[3]))
+	return out
+
 ## The holes' canvases at path, a layer each.
 static func _layers(path: String) -> Texture2DArray:
 	var layers: Array[Image] = []

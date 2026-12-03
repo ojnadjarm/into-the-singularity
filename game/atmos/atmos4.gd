@@ -66,9 +66,10 @@ func at(p: Vector4) -> Mood:
 		weights.append(s[z])
 	return moods[0] if moods.size() == 1 else Mood.mix(moods, weights)
 
-## A frame at eye: Field4 kept; the sinks given the mood there when it changed (none where no zone reaches: the last holds).
+## A frame at eye: Field4 and the fall kept; the sinks given the mood there when it changed (none where no zone reaches: the last holds).
 func tick(eye: Vector4, dt: float) -> void:
 	Field4.tick(Loft4.w, dt)
+	Fall4.tick(Loft4.w)
 	var m := at(eye)
 	if m == null or m.same(_now):
 		return

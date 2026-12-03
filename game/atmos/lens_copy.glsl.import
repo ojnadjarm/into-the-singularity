@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b6e1fxuj78ibh"
+path="res://.godot/imported/lens_copy.glsl-c5ce79febcc0b03674568c9a5a9ba8ae.res"
+
+[deps]
+
+source_file="res://atmos/lens_copy.glsl"
+dest_files=["res://.godot/imported/lens_copy.glsl-c5ce79febcc0b03674568c9a5a9ba8ae.res"]
+
+[params]
+

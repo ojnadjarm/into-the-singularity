@@ -172,6 +172,7 @@ func play(r: Room4) -> void:
 	add_child(_env)
 	Twist4.flat(r.start.w).show()
 	Field4.reset()
+	Fall4.depth = Fall4.depth_of(r)
 	player = Player4.new(space, r.start, r.up)
 	player.walker = r.walker()
 	for m in player.mechanics:
@@ -209,6 +210,11 @@ func _light() -> void:
 	atmos.drop(&"room")
 	atmos.sinks = [EnvSink.new(_env.environment)]
 	atmos.add(Mood4Adapter.zones(room, _env.environment), &"room")
+	if Look4.rendered:
+		var lens := LensPass.new()
+		lens.setup(room.key)
+		_env.compositor = Compositor.new()
+		_env.compositor.compositor_effects = [lens]
 	if is_ancestor_of(_stage):
 		add_child(_env)
 
