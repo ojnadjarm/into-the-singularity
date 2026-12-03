@@ -79,7 +79,12 @@ func _ready() -> void:
 	hub.picked.connect(play)
 	add_child(hub)
 	var first := Hub.find(OS.get_environment("SMOKE_ROOM"))
-	assert(first != null, "no room %s" % OS.get_environment("SMOKE_ROOM"))
+	if first == null:
+		push_error("no room %s: SMOKE_ROOM is chamber or one of %s (the hall: tools/hall_bench.sh, the project only)" % [
+			OS.get_environment("SMOKE_ROOM"), ",".join(Hub.rooms().map(func(r: Room4) -> String: return r.id))])
+		process_mode = Node.PROCESS_MODE_DISABLED
+		get_tree().quit(1)
+		return
 	play(first)
 	print("SMOKE room=%s rooms=%s" % [Hub.title(room), ",".join(hub.list.map(func(r: Room4) -> String: return r.id))])
 	if _game and not settings.seen:

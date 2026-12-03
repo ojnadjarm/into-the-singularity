@@ -157,3 +157,15 @@ static func _esc() -> InputEventAction:
 	e.action = "ui_cancel"
 	e.pressed = true
 	return e
+
+func test_a_smoke_run_in_a_room_the_hub_lacks_ends_with_an_error() -> void:
+	# T2297: SMOKE_ROOM=hall (the hall is tools/hall_bench's, the project only) hung the project and crashed the build
+	OS.set_environment("SMOKE_ROOM", "hall")
+	OS.set_environment("SMOKE_SECONDS", "1")
+	var out := []
+	var rc := OS.execute("timeout", ["20", OS.get_executable_path(), "--headless", "--audio-driver", "Dummy", "--path",
+		ProjectSettings.globalize_path("res://")], out, true)
+	OS.unset_environment("SMOKE_ROOM")
+	OS.unset_environment("SMOKE_SECONDS")
+	assert_eq(rc, 1, "the run ends at once, failed")
+	assert_string_contains(out[0], "no room hall")
