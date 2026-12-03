@@ -3,7 +3,7 @@ extends Node3D
 ## ART_SECONDS after ART_WARM s (ART line), then the still to ART_OUT; ART_LIST: print the hub's rooms and quit.
 ## A camera file: room (a hub id or "hall"), state ([intent, ticks] parts played through the player first, as a room's
 ## path), place (x y z w, pack: his feet; the hall: the eye), yaw (0 along +x, toward +y), pitch, lamp ("lit" or
-## "hooded"), fov (the hall; a room: a closer view), target.
+## "hooded"; ART_LAMP overrides it), fov (the hall; a room: a closer view), target.
 
 const MAIN := preload("res://main.tscn")
 ## Intent fields as keys (a negative fwd or slide: the second key).
@@ -22,6 +22,8 @@ func _ready() -> void:
 		get_tree().quit()
 		return
 	cam = JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("ART_CAM")))
+	if OS.has_environment("ART_LAMP"):
+		cam.lamp = OS.get_environment("ART_LAMP")
 	if cam.room == "hall":
 		_hall()
 	else:

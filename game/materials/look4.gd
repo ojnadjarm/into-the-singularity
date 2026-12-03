@@ -11,8 +11,8 @@ const RENDER := preload("res://materials/loft_render.gdshader")
 const STONE_MAPS := {"stone_albedo": preload("res://materials/stone/albedo.jpg"), "stone_normal": preload("res://materials/stone/normal.jpg"),
 	"stone_orh": preload("res://materials/stone/orh.jpg")}
 const RENDER_MATERIALS := {
-	"stone": {"color": Color(0.165, 0.172, 0.19), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
-	"step": {"color": Color(0.2, 0.207, 0.225), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
+	"stone": {"color": Color(0.172, 0.173, 0.18), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
+	"step": {"color": Color(0.208, 0.209, 0.217), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
 	"iron": {"color": Color(0.05, 0.045, 0.042), "rough": 0.5, "metal": 0.85, "tile": 0.35, "relief": 0.5, "grain": 0.7, "damp": 0.0},
 	"root": {"color": Color(0.075, 0.055, 0.04), "rough": 0.8, "tile": 0.5, "relief": 0.8, "grain": 0.8, "damp": 0.3, "hue": 1.0},
 	"wood": {"color": Color(0.09, 0.055, 0.032), "rough": 0.7, "tile": 0.5, "relief": 0.6, "grain": 0.7, "damp": 0.0, "hue": 1.0},
@@ -26,19 +26,29 @@ const TONE := 0.35
 const HUE := 0.15
 ## The rendered look's flames (a lantern's gold, not the paint's orange); its light on the room with no fire: the sky's
 ## share of it and a cold colour's (the void from every side, never the stone's own tan or the sky's violet).
-const RENDER_WARM := Color(1.0, 0.62, 0.28)
-const SKY_LIGHT := 0.75
-const SKY_SHARE := 0.35
-const FILL := Color(0.3, 0.42, 0.8)
+const RENDER_WARM := Color(1.0, 0.68, 0.36)
+const SKY_LIGHT := 1.0
+const SKY_SHARE := 0.2
+const FILL := Color(0.42, 0.5, 0.7)
 ## The key (T2254): the great hole's light, warm, from where it hangs in the sky, on every room that opens onto it.
-const KEY := Color(1.0, 0.7, 0.42)
+const KEY := Color(1.0, 0.78, 0.56)
 const KEY_LIGHT := 4.0
+## T2272: the stone's form with his lamp off. The fill comes from one side of the sky (FILL_FROM, pack: a face turned
+## away keeps FILL_UNDER of it); every room takes a soft key (SOFT: no shadow, no light of Godot's: the sky's light
+## come round the stone, in the stone's shader) from the other side, SOFT_KEYED of it where the key falls too, DIM of
+## it in a dark room (soft: the room's now, set by enter).
+const FILL_FROM := Vector3(-0.45, -0.3, 0.84)
+const FILL_UNDER := 0.35
+const SOFT := Color(1.0, 0.82, 0.62)
+const SOFT_LIGHT := 2.0
+const SOFT_KEYED := 0.6
+const SOFT_FROM := Vector3(0.55, 0.6, 0.58)
 ## His lamp's watts in the rendered look by the painted one's: there the sky fills what his lamp alone lit.
 const HAND := 4.0
 ## A dark room's share of the sky's light (a room he comes into with his lamp hooded: its dark is its mechanic).
 const DIM := 0.4
 ## The rendered look's grade (as GRADE): the darks kept neutral, the light's own colour carried.
-const RENDER_GRADE := {"l0": -4.0, "lk": 1.12, "a_k": 1.05, "b_k": 1.15, "deep": 0.15, "dark": 45.0, "cool_a": 0.0, "cool_b": -8.0, "cool_l": 0.3, "black": 3.6, "flame_warm": 18.0, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
+const RENDER_GRADE := {"l0": -4.0, "lk": 1.12, "a_k": 0.97, "b_k": 1.0, "deep": 0.15, "dark": 45.0, "cool_a": 0.0, "cool_b": -4.0, "cool_l": 0.3, "black": 3.6, "flame_warm": 18.0, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
 ## A layer: colour, scale, lo, hi, amount (half the film's: here nothing else breaks a patch up).
 const WET := [Color(0.016, 0.018, 0.024), Vector3(1.7, 1.7, 0.13), 0.44, 0.6, 0.42]
 const PALE := [Color(0.36, 0.35, 0.3), Vector3(2.6, 2.6, 0.22), 0.6, 0.72, 0.28]
@@ -70,6 +80,8 @@ const LAMP_RANGE := 10.0
 ## settings', rendered unless he changed it), and whether the room now played is drawn rendered (enter).
 static var look := OS.get_environment("FOURD_LOOK").to_lower() if OS.has_environment("FOURD_LOOK") else "oil"
 static var rendered := false
+## The soft key's strength in the room now played.
+static var soft := SOFT_LIGHT
 ## The strokes' strength on every body dressed from now on (0: none, the bench's cost line).
 static var paint := 1.0
 ## Render layers by material: a rig light for some materials only lights these.
@@ -79,6 +91,8 @@ const LAYER := {"stone": 2, "step": 4, "cloak": 8}
 static func enter(_id := "") -> void:
 	var was := rendered
 	rendered = look == "render"
+	var room := Hub.find(_id)
+	soft = SOFT_LIGHT * (SOFT_KEYED if room and room.key else 1.0) * (DIM if room and not room.lamp_lit else 1.0)
 	if was != rendered:
 		_graded.clear()
 		if _table:
@@ -101,6 +115,11 @@ static func dress(body: Loft4, material: String) -> void:
 		mat.set_shader_parameter("metal", r.get("metal", 0.0))
 		mat.set_shader_parameter("hue", r.get("hue", HUE))
 		mat.set_shader_parameter("tone", r.get("tone", 1.0))
+		mat.set_shader_parameter("fill_from", Pack4.TO_GODOT * FILL_FROM.normalized())
+		mat.set_shader_parameter("fill_under", FILL_UNDER)
+		mat.set_shader_parameter("soft_from", Pack4.TO_GODOT * SOFT_FROM.normalized())
+		mat.set_shader_parameter("soft", shown(SOFT))
+		mat.set_shader_parameter("soft_light", soft)
 		for k in STONE_MAPS:
 			mat.set_shader_parameter(k, STONE_MAPS[k])
 		return

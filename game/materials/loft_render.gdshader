@@ -35,6 +35,16 @@ uniform float hue = 1.0;
 // up to 13 to 1 for the painted look) soften to a hint, the stone's own maps carrying the rest.
 uniform float tone = 1.0;
 // The rig's lamps' light baked at each vertex, as loft_lit.gdshader's.
+// The fill's form (T2272): the way its light comes from (world), and the share of it a face turned away keeps.
+uniform vec3 fill_from = vec3(0.0, 1.0, 0.0);
+uniform float fill_under = 0.3;
+// The soft key: the way it comes from (world), its colour, its strength.
+uniform vec3 soft_from = vec3(0.0, 1.0, 0.0);
+uniform vec3 soft : source_color = vec3(0.0);
+uniform float soft_light = 0.0;
+// A face's edges: shaded this deep over EDGE m (stone meeting stone), an arris this much paler (worn, it catches the light).
+uniform float edge_shade = 0.3;
+uniform float edge_pale = 0.3;
 uniform bool baked = false;
 uniform vec3 lamp = vec3(0.0);
 
@@ -53,6 +63,7 @@ varying vec4 lamps;
 const float ARRIS = 0.022;
 const float JOINT = 0.007;
 const float SHADE = 0.05;
+const float EDGE = 0.45;
 // A crack: m wide, the rock's height it runs along.
 const float CRACK = 0.006;
 const float CRACK_AT = 0.5;
@@ -150,6 +161,9 @@ void fragment() {
 		n = normalize(n - fade * 0.9 * k * k * mat3(VIEW_MATRIX * MODEL_MATRIX) * way);
 		float sunk = 1.0 - smoothstep(0.5 * JOINT, max(JOINT, 1.5 * mpp), d);
 		ao *= mix(1.0, (0.7 + 0.3 * smoothstep(0.0, SHADE, d)) * (1.0 - 0.5 * sunk), fade);
+		float near = 1.0 - smoothstep(0.0, EDGE, d);
+		ao *= 1.0 - edge_shade * near * near;
+		c *= 1.0 + edge_pale * k * (1.0 - sunk) * fade;
 		c *= 1.0 - 0.3 * sunk * fade;
 		r = mix(r, 1.0, sunk * fade);
 	}
@@ -157,29 +171,38 @@ void fragment() {
 	ALBEDO = c * pow(max(UV2.y, 0.0), tone);
 	ROUGHNESS = r;
 	METALLIC = metal;
-	AO = ao;
-	AO_LIGHT_AFFECT = 0.6;
+	// lit from one side of the sky: a face turned away keeps fill_under of it
+	vec3 nw = mat3(INV_VIEW_MATRIX) * n;
+	AO = ao * mix(fill_under, 1.0, 0.5 + 0.5 * dot(nw, fill_from));
+	// a lamp's or the key's own light takes the stone's occlusion only, not the fill's side
+	AO_LIGHT_AFFECT = 0.6 * (1.0 - ao) / max(1.0 - AO, 1e-4);
 	EMISSION = albedo * emission;
 	if (over <= 0.0 && over > -line) {
 		// the seam's line: its own light and no other
 		ALBEDO = vec3(0.0);
 		ROUGHNESS = 1.0;
 		EMISSION = SEAM_LIGHT * (end > 0.0 ? ANA : KATA);
-	} else if (baked) {
-		float e = max(dot(n, lamps.xyz), 0.0);
-		EMISSION += e * lamp * ALBEDO * (1.0 - metal);
+	} else {
+		EMISSION += soft * soft_light * max(dot(nw, soft_from), 0.0) * mix(1.0, ao, 0.6) * ALBEDO * (1.0 - metal);
+		if (baked) {
+			float e = max(dot(n, lamps.xyz), 0.0);
+			EMISSION += e * lamp * ALBEDO * (1.0 - metal);
+		}
 	}
 }
 
 // A rod widened past its own width takes only its own share of the light.
 void light() {
 	float e = max(dot(NORMAL, LIGHT), 0.0) * ATTENUATION * sqrt(thin);
-	vec3 h = normalize(VIEW + LIGHT);
-	float a = ROUGHNESS * ROUGHNESS;
-	float d = dot(NORMAL, h) * dot(NORMAL, h) * (a * a - 1.0) + 1.0;
-	// Schlick's fresnel: damp stone and worn iron glint at a grazing light
-	vec3 f0 = mix(vec3(0.04), ALBEDO, METALLIC);
-	vec3 f = f0 + (1.0 - f0) * pow(1.0 - max(dot(VIEW, h), 0.0), 5.0);
 	DIFFUSE_LIGHT += e * LIGHT_COLOR / PI;
-	SPECULAR_LIGHT += e * LIGHT_COLOR * f * a * a / (4.0 * PI * d * d);
+	// a light off stone (a bounce, a wash) glints on nothing
+	if (SPECULAR_AMOUNT > 0.0) {
+		vec3 h = normalize(VIEW + LIGHT);
+		float a = ROUGHNESS * ROUGHNESS;
+		float d = dot(NORMAL, h) * dot(NORMAL, h) * (a * a - 1.0) + 1.0;
+		// Schlick's fresnel: damp stone and worn iron glint at a grazing light
+		vec3 f0 = mix(vec3(0.04), ALBEDO, METALLIC);
+		vec3 f = f0 + (1.0 - f0) * pow(1.0 - max(dot(VIEW, h), 0.0), 5.0);
+		SPECULAR_LIGHT += e * LIGHT_COLOR * f * a * a / (4.0 * PI * d * d);
+	}
 }
