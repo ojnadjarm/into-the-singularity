@@ -41,6 +41,8 @@ var shift := 0.0:
 		for n in _views:
 			if is_instance_valid(n):
 				n.set_instance_shader_parameter("shift", v)
+				if n is Loft4:
+					n.fit()
 ## Drawn or not (a seed planted, a tree taken back): its views follow.
 var shown := true:
 	set(v):
@@ -71,6 +73,8 @@ func take_from(space: Space4) -> void:
 func show(node: GeometryInstance3D) -> void:
 	_views.append(node)
 	node.set_instance_shader_parameter("shift", shift)
+	if node is Loft4:
+		node.fit()
 	node.visible = shown
 
 ## The CPU cut of one of its lofts at w (Loft4.cut).

@@ -5,9 +5,11 @@ extends RefCounted
 ## takes them through shown().
 
 const LIT := preload("res://materials/loft_lit.gdshader")
+const LIT_SEAM := preload("res://materials/loft_lit_seam.gdshader")
 ## The rendered look (T2248; T2254: every room's): its shader, its stone's maps, its materials over MATERIALS' (colour;
 ## tile: m a repeat of the maps; relief, grain, damp: loft_render.gdshader's).
 const RENDER := preload("res://materials/loft_render.gdshader")
+const RENDER_SEAM := preload("res://materials/loft_render_seam.gdshader")
 const STONE_MAPS := {"stone_albedo": preload("res://materials/stone/albedo.jpg"), "stone_normal": preload("res://materials/stone/normal.jpg"),
 	"stone_orh": preload("res://materials/stone/orh.jpg")}
 const RENDER_MATERIALS := {
@@ -103,6 +105,11 @@ static func enter(_id := "") -> void:
 		if _table:
 			_table.update(_slices())
 
+## Each stone shader with its seam twin (Loft4.fit).
+static func _static_init() -> void:
+	Loft4.pair(RENDER, RENDER_SEAM)
+	Loft4.pair(LIT, LIT_SEAM)
+
 ## The body drawn lit, as the film's material of that name (kept on it: main's relook dresses it again).
 static func dress(body: Loft4, material: String) -> void:
 	var m: Dictionary = MATERIALS.get(material, MATERIALS.stone)
@@ -130,6 +137,7 @@ static func dress(body: Loft4, material: String) -> void:
 		mat.set_shader_parameter("soft_light", soft * (mood.soft_k if mood else 1.0))
 		for k in STONE_MAPS:
 			mat.set_shader_parameter(k, STONE_MAPS[k])
+		body.fit()
 		return
 	mat.shader = LIT
 	mat.set_shader_parameter("albedo", shown(m.color))
@@ -146,6 +154,7 @@ static func dress(body: Loft4, material: String) -> void:
 		mat.set_shader_parameter("layer_" + s, shown(l[0]))
 		mat.set_shader_parameter("scale_" + s, l[1])
 		mat.set_shader_parameter("band_" + s, Vector3(l[2], l[3], l[4]))
+	body.fit()
 
 ## A linear colour of the film as the colour Godot wants (it reads every Color as sRGB).
 static func shown(c: Color) -> Color:

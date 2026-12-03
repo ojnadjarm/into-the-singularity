@@ -35,20 +35,63 @@ var still := true
 var baked := false
 ## The lofts in the tree whose cut can change with w: the rest are one shape at every w.
 static var changing: Array[Loft4] = []
+## T2292: each loft shader drawn without the seam's discard and its twin with it (pair): a shader that may discard has
+## the depth pass run its whole fragment, so a loft takes the twin only while the slice may be past its ends (fit).
+static var _seam := {}
+static var _plain := {}
+## Every loft in the tree.
+static var _drawn := {}
+## w kept clear of its ends for the plain shader: the GPU cuts in 32-bit floats.
+const EDGE_W := 1e-4
+## It is drawn by the plain shader; the shift it was fitted at.
+var plain := false
+var _shift := 0.0
 
 ## Every loft is cut at w from now on.
 static func slice_at(w_: float) -> void:
 	w = w_
 	RenderingServer.global_shader_parameter_set("slice_w", w_)
+	for l in changing:
+		if l.holds(w_) != l.plain:
+			l.fit()
+
+## seam is plain's twin with the seam's discard.
+static func pair(plain_: Shader, seam: Shader) -> void:
+	_seam[plain_] = seam
+	_plain[seam] = plain_
+
+## Every loft fitted again (the slice bent or level now).
+static func refit() -> void:
+	for l: Loft4 in _drawn:
+		l.fit()
+
+## The slice at w cuts it level and inside its ends: the seam's discard cannot fire.
+func holds(at: float) -> bool:
+	return not Twist4.bent and at - _shift > ends.x + EDGE_W and at - _shift < ends.y - EDGE_W
+
+## Its shader the plain one while the slice holds it, else the twin with the seam's discard.
+func fit() -> void:
+	var s: Variant = get_instance_shader_parameter("shift")
+	_shift = s if s != null else 0.0
+	plain = holds(w)
+	var mat := mesh.surface_get_material(0) as ShaderMaterial if mesh else null
+	if mat == null:
+		return
+	var p: Shader = _plain.get(mat.shader, mat.shader)
+	if _seam.has(p):
+		mat.shader = p if plain else _seam[p]
 
 func _enter_tree() -> void:
 	if baked:
 		layers = layers & ~1 | BAKED
 	if not still or ends.x > -Lamp4.ALL or ends.y < Lamp4.ALL:
 		changing.append(self)
+	_drawn[self] = true
+	fit()
 
 func _exit_tree() -> void:
 	changing.erase(self)
+	_drawn.erase(self)
 
 ## Its cut differs somewhere between slices a and b (a <= b), its body's shift taken off.
 func changes(a: float, b: float) -> bool:

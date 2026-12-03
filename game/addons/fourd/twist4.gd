@@ -48,11 +48,14 @@ class Bent:
 
 	## Every loft and tet is cut on it from now on (twist4.gdshaderinc).
 	func show() -> void:
+		var was := Twist4.bent
 		Twist4.bent = kind != LEVEL
 		RenderingServer.global_shader_parameter_set("twist_kind", kind)
 		RenderingServer.global_shader_parameter_set("twist_c", c)
 		RenderingServer.global_shader_parameter_set("twist_p", p)
 		RenderingServer.global_shader_parameter_set("twist_up", up)
+		if Twist4.bent != was:
+			Loft4.refit()
 
 static func flat(w: float) -> Bent:
 	return Bent.new(Bent.LEVEL, Vector4(0, 0, 0, w))

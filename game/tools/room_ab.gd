@@ -1,6 +1,6 @@
 extends Node
 ## A hub room (SMOKE_ROOM) at rest, each part of its look named in ROOM_AB (proj, geo, turns, projcam, projroom, flameshadow, spotshadow, lights, lamp,
-## fog, fogvol, fogsize, soft, projfilter, atlas, atlasq, void, paint, marks, seam, roots, rootsmid, rootsthin, rootfade, rootshadow, allshadow, cast1, cast3 (bodies under 1, 3 m cast none), rootpaint, cube (shadowed omnis' cube against paraboloid), omnis, spots, mm, name=<light>; SMOKE_ROOM hall: the hall bench's) on and off by turns, AB_SECONDS each: its GPU cost (AB lines); ROOM_AB_LIST: what the room holds; AB_SLIDE: sliding.
+## fog, fogvol, fogsize, lens, soft, projfilter, atlas, atlasq, void, paint, marks, seam, roots, rootsmid, rootsthin, rootfade, rootshadow, allshadow, cast1, cast3 (bodies under 1, 3 m cast none), rootpaint, cube (shadowed omnis' cube against paraboloid), omnis, spots, mm, name=<light>; SMOKE_ROOM hall: the hall bench's) on and off by turns, AB_SECONDS each: its GPU cost (AB lines); ROOM_AB_LIST: what the room holds; AB_SLIDE: sliding.
 
 const MAIN := preload("res://main.tscn")
 const HALL := preload("res://tools/hall_bench.tscn")
@@ -100,6 +100,10 @@ func _toggle(what: String, show: bool) -> void:
 			"fogvol":
 				if n is FogVolume:
 					n.visible = show
+			"lens":
+				if n is WorldEnvironment and n.compositor:
+					for e in n.compositor.compositor_effects:
+						e.enabled = show
 			"void":
 				if n is WorldEnvironment and n.environment.sky:
 					n.environment.background_mode = Environment.BG_SKY if show else Environment.BG_COLOR
