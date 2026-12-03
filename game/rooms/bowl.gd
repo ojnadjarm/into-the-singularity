@@ -4,8 +4,6 @@ extends Room4
 ## cold eye; left in place, he walks up it.
 
 const TWIST := preload("res://rooms/twist.gd")
-const HALL_X := 9.0
-const ALCOVE_X := 11.0
 const ALCOVE_W := [1.0, 3.0, 5.0]
 const ALCOVE_H := 0.6
 const START := Vector4(1.5, 0, 0, 3.0)
