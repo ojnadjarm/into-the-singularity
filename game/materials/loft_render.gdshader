@@ -31,6 +31,9 @@ uniform float damp = 0.5;
 uniform float cracks = 0.0;
 // How much of the maps' own hue the material keeps: 0 their tone only.
 uniform float hue = 1.0;
+// How much of the pack's tone (uv2.y) the material keeps, as a power: under 1 the bent rooms' pale bands (T2205,
+// up to 13 to 1 for the painted look) soften to a hint, the stone's own maps carrying the rest.
+uniform float tone = 1.0;
 // The rig's lamps' light baked at each vertex, as loft_lit.gdshader's.
 uniform bool baked = false;
 uniform vec3 lamp = vec3(0.0);
@@ -151,7 +154,7 @@ void fragment() {
 		r = mix(r, 1.0, sunk * fade);
 	}
 	NORMAL = n;
-	ALBEDO = c * UV2.y;
+	ALBEDO = c * pow(max(UV2.y, 0.0), tone);
 	ROUGHNESS = r;
 	METALLIC = metal;
 	AO = ao;

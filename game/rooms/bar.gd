@@ -31,6 +31,7 @@ var _s: Space4
 func _init() -> void:
 	super()
 	id = "bar"
+	unlit = ["beam", "shaft"]
 	mechanic = "hold"
 	start = Vector4(-1.5, -5.0, FLOOR, 0.0)
 	heading = -PI / 2

@@ -52,6 +52,8 @@ func _room() -> void:
 					c.visible = false
 	if cam.has("fov"):
 		get_viewport().get_camera_3d().fov = cam.fov
+	# ART_OFF: parts of the look's light left out (look_trace.gd's TRACE_OFF)
+	preload("res://tools/look_trace.gd").off(main, OS.get_environment("ART_OFF"))
 	print("ART room=%s feet=%s lamp=%s" % [cam.room, p.walker.feet, main.lamp.on])
 
 ## Intent d as keys and mouse for n ticks through the player (yaw and pitch each tick, as Room4.play).

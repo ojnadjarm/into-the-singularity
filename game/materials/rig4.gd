@@ -30,13 +30,15 @@ const HAZE := 0.23
 var data: Dictionary
 ## Shadows off: the bench's cost line.
 var shadows := true
+## Lights of these names not built: the room's unlit (chamber.gd).
+var unlit: Array = []
 
 func _init(path := "res://pack/rig.json") -> void:
 	data = JSON.parse_string(FileAccess.get_file_as_string(path))
 
 func _ready() -> void:
 	for l: Dictionary in data.lights:
-		if l.name not in SKIPPED:
+		if l.name not in SKIPPED and l.name not in unlit:
 			add_child(light(l))
 	add_child(_flames())
 	add_child(_cages())

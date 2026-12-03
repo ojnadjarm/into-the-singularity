@@ -157,6 +157,7 @@ func play(r: Room4) -> void:
 	_rig = null
 	if r is CHAMBER:
 		_rig = Rig4.new()
+		_rig.unlit = r.unlit
 		_stage.add_child(_rig)
 		Rig4.share(lamp)
 	_light()

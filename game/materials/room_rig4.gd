@@ -35,6 +35,11 @@ const SOFT := 1.5
 ## its lit haze would veil the sky).
 const KEY_AIR := 0.22
 const HAZE_PAST := 1.5
+## T2262: a room with shafts lights its haze with SHAFT_AIR over FOG_LENGTH m (the froxels' depth slices inside the room:
+## the pillars' shadows cut the beams sharp), scattered with KEY_ANISOTROPY (low: no glow about the hole looking up).
+const SHAFT_AIR := 0.5
+const FOG_LENGTH := 20.0
+const KEY_ANISOTROPY := 0.3
 
 ## [mist FogVolume or motes, its Light4, density or gain at its own w].
 var _air: Array = []
@@ -60,7 +65,7 @@ func _init(room: Room4 = null) -> void:
 		if room.key:
 			_key = Look4.key()
 			# the hall's haze is the whole Well's: the key lit in it would veil the sky
-			_key.light_volumetric_fog_energy = KEY_AIR if room.has_method("lofts") else 0.0
+			_key.light_volumetric_fog_energy = (SHAFT_AIR if room.shafts else KEY_AIR) if room.has_method("lofts") else 0.0
 			add_child(_key)
 	for i in ls.size():
 		add_child(hang(ls[i], i, space))
@@ -202,6 +207,9 @@ func air(env: Environment, room: Room4) -> void:
 		env.ambient_light_energy *= Look4.DIM
 	if _key and _key.light_volumetric_fog_energy > 0.0:
 		env.volumetric_fog_density = 0.0
+		if room.shafts:
+			env.volumetric_fog_length = FOG_LENGTH
+			env.volumetric_fog_anisotropy = KEY_ANISOTROPY
 		add_child(_haze(room, a.haze, env.volumetric_fog_albedo))
 	Void4.hang(env)
 	_sky = env.sky.sky_material if env.sky else null

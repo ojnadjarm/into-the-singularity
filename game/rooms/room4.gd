@@ -13,6 +13,8 @@ var path: Array = []
 var lamp_lit := true
 ## It opens onto the sky: rendered, the great hole's light (Look4.key) falls on it.
 var key := false
+## Rendered: the key falls through its openings as shafts in its haze (RoomRig4.SHAFT_AIR).
+var shafts := false
 var _mech: Mechanic4
 
 ## The group of the lights the hub hangs for a room.

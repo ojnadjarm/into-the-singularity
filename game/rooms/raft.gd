@@ -23,6 +23,7 @@ var _s: Space4
 func _init() -> void:
 	id = "raft"
 	key = true
+	shafts = true
 	mechanic = "hold"
 	start = Vector4(X0 - 1.5, 0, 0, 0)
 	heading = 0.0

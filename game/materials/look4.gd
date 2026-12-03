@@ -11,14 +11,17 @@ const RENDER := preload("res://materials/loft_render.gdshader")
 const STONE_MAPS := {"stone_albedo": preload("res://materials/stone/albedo.jpg"), "stone_normal": preload("res://materials/stone/normal.jpg"),
 	"stone_orh": preload("res://materials/stone/orh.jpg")}
 const RENDER_MATERIALS := {
-	"stone": {"color": Color(0.165, 0.172, 0.19), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0},
-	"step": {"color": Color(0.2, 0.207, 0.225), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0},
+	"stone": {"color": Color(0.165, 0.172, 0.19), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
+	"step": {"color": Color(0.2, 0.207, 0.225), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
 	"iron": {"color": Color(0.05, 0.045, 0.042), "rough": 0.5, "metal": 0.85, "tile": 0.35, "relief": 0.5, "grain": 0.7, "damp": 0.0},
 	"root": {"color": Color(0.075, 0.055, 0.04), "rough": 0.8, "tile": 0.5, "relief": 0.8, "grain": 0.8, "damp": 0.3, "hue": 1.0},
 	"wood": {"color": Color(0.09, 0.055, 0.032), "rough": 0.7, "tile": 0.5, "relief": 0.6, "grain": 0.7, "damp": 0.0, "hue": 1.0},
 	"bone": {"color": Color(0.42, 0.4, 0.35), "rough": 0.55, "tile": 0.4, "relief": 0.3, "grain": 0.4, "damp": 0.0, "hue": 1.0},
 	"cloak": {"color": Color(0.022, 0.024, 0.032), "rough": 0.75, "tile": 0.3, "relief": 0.25, "grain": 0.3, "damp": 0.0},
 }
+## The stone's share of the pack's tone, a power (loft_render.gdshader's tone): the bent rooms' bands striped every wall
+## at 1 (T2262).
+const TONE := 0.35
 ## How much of the stone maps' own hue a material keeps (theirs is a tan rock; the look's stone is cold grey).
 const HUE := 0.15
 ## The rendered look's flames (a lantern's gold, not the paint's orange); its light on the room with no fire: the sky's
@@ -97,6 +100,7 @@ static func dress(body: Loft4, material: String) -> void:
 		mat.set_shader_parameter("cracks", r.get("cracks", 0.0))
 		mat.set_shader_parameter("metal", r.get("metal", 0.0))
 		mat.set_shader_parameter("hue", r.get("hue", HUE))
+		mat.set_shader_parameter("tone", r.get("tone", 1.0))
 		for k in STONE_MAPS:
 			mat.set_shader_parameter(k, STONE_MAPS[k])
 		return

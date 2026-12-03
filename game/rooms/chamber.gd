@@ -7,6 +7,8 @@ const RISE := 4.58 / 23
 const START := Vector4(7.6, -8.5, -4.6, 0.0)
 
 static var _space: Space4
+## The hall rig's lights that reach none of it, left unbuilt (T2262: each still sampled its shadow over the whole frame).
+var unlit: Array = []
 
 func _init() -> void:
 	start = START

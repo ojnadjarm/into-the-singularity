@@ -24,6 +24,7 @@ static var _cell: Space4
 func _init() -> void:
 	super()
 	id = "blink"
+	unlit = ["beam", "shaft"]
 	mechanic = "blink"
 	start = Vector4(-1.5, -5.0, FLOOR, 0.0)
 	heading = -PI / 2
