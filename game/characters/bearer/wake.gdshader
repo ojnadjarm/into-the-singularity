@@ -14,7 +14,14 @@ varying float level;
 void vertex() {
 	at = VERTEX;
 	level = wake(VERTEX, NORMAL, slot);
+	float down = rig_down(VERTEX.y);
+	float low = smoothstep(RIG_HEM + 0.1, RIG_HEM - 0.1, VERTEX.y);
 	rig(VERTEX, NORMAL, 0.0);
+	// T2317: in a slide his wisps stand in the slices beside ours too, fanned out along w, the far ones fainter
+	if (level == 0.0) {
+		level = abs(rig_slide) * 0.4 / abs(slot) * low;
+		VERTEX += RIG_ASIDE * slot * abs(rig_slide) * (0.1 + 0.22 * down);
+	}
 }
 
 void fragment() {
@@ -22,5 +29,5 @@ void fragment() {
 	// no texture read: four of him blended over the frame is his dearest moment
 	float grain = 0.5 + 0.5 * sin(at.y * 23.0 + at.x * 17.0) * sin(at.z * 19.0 - at.y * 7.0);
 	ALBEDO = tint;
-	ALPHA = (0.02 + 1.5 * rim) * (0.5 + grain) * level;
+	ALPHA = (0.02 + 1.5 * rim) * (0.5 + grain) * level * rig_wisp(at, FRAGCOORD.xy).x;
 }

@@ -1,12 +1,12 @@
 class_name BearerDust
 extends MultiMeshInstance3D
-## The bearer's dust (T2315, dust.gdshader moves it): a puff off the floor at each step he plants, grains of his stone shed now and then
-## at rest and in a burst when the slices shake him (shed()); a ring of COUNT, the oldest taken first; world coordinates.
+## The bearer's dust (T2315, dust.gdshader moves it): grains of his stone shed now and then at rest and in a burst when the slices shake him (shed());
+## T2317: no steps, no puffs: as he glides his wisps' tips leave a faint wake hung in the air; a ring of COUNT, the oldest taken first; world coordinates.
 
 const COUNT := 96
 const SHADER := preload("res://characters/bearer/dust.gdshader")
-## Where his feet stand at a plant and where a grain leaves him (his model's metres, his frame: +z ahead).
-const FOOT := Vector3(0.1, 0.02, 0.16)
+## s between his wake's motes at full pace; where a grain leaves him (his model's metres, his frame: +z ahead).
+const WAKE := 0.07
 const SHEDS: Array[Vector3] = [Vector3(0.36, 1.02, 0.05), Vector3(-0.34, 0.98, 0.0), Vector3(0.25, 0.8, 0.22), Vector3(-0.2, 1.3, -0.18), Vector3(0.05, 1.12, 0.3)]
 
 var him: Bearer
@@ -14,7 +14,7 @@ var him: Bearer
 var emitted := 0
 var _next := 0
 var _now := 0.0
-var _turns := INF
+var _wake := 0.0
 var _rest := 4.0
 var _rng := RandomNumberGenerator.new()
 var _mat := ShaderMaterial.new()
@@ -43,25 +43,21 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("now", _now)
 	_mat.set_shader_parameter("fill", Vector3(him.rig.rim.r, him.rig.rim.g, him.rig.rim.b))
 	var rig := him.rig
-	var turns := rig.gait / TAU
-	# a foot is planted as its phase comes round: +x his turns', -x half a turn on
-	if rig.walk > 0.25 and is_finite(_turns):
-		for side in [1.0, -1.0]:
-			var off := 0.0 if side > 0.0 else 0.5
-			if floorf(turns + off) != floorf(_turns + off):
-				_step(side, rig.walk)
-	_turns = turns
+	_wake -= delta * rig.glide
+	if rig.glide > 0.25 and _wake < 0.0:
+		_wake = WAKE
+		_trail()
 	_rest -= delta * rig.rest.w
 	if _rest < 0.0:
 		_rest = _rng.randf_range(4.0, 9.0)
 		shed(_rng.randi_range(3, 6), SHEDS[_rng.randi_range(0, SHEDS.size() - 1)])
 
-## A puff off the floor where a foot lands, kicked out ahead and to its side by his pace.
-func _step(side: float, pace: float) -> void:
-	var b := him.global_basis.orthonormalized()
-	var at := him.global_transform * (Vector3(FOOT.x * side, FOOT.y, FOOT.z) * Bearer.SIZE)
-	for k in roundi(lerpf(4.0, 8.0, pace)):
-		_emit(at + b * Vector3(_rng.randf_range(-0.06, 0.06), 0.0, _rng.randf_range(-0.05, 0.08)), 1.0, 0.0 if side > 0.0 else -0.5, _rng.randf_range(0.9, 1.5))
+## A mote of his wake, left where one of his wisps' tips is.
+func _trail() -> void:
+	var rig := him.rig
+	var round := _rng.randf() * TAU
+	var tip := Vector3(0.03 + 0.14 * sin(round), rig.hover + _rng.randf_range(0.02, 0.2), 0.14 * cos(round) - 0.06) + rig.tail
+	_emit(him.global_transform * (tip * Bearer.SIZE), 1.0, 2.0, _rng.randf_range(1.2, 2.2))
 
 ## n grains of his stone fall off him from a place on him (his model's metres), a little apart, each landing in a puff.
 func shed(n: int, from := Vector3.INF) -> void:

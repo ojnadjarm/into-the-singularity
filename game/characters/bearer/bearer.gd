@@ -90,6 +90,7 @@ var _carried := Vector3.ZERO
 var _fold := 1.0
 var _feet := Vector4.INF
 var _heading := Vector3.ZERO
+var _echoes: Array[Node] = []
 
 func _ready() -> void:
 	_model = MODEL.instantiate()
@@ -109,6 +110,7 @@ func _ready() -> void:
 		f.material_override = _shader(SMEAR, {"side": side})
 		f.position = flame.get_aabb().get_center()
 		flame.add_child(f)
+	_echoes = _model.find_children("echo*", "", true, false)
 	_model.add_child(_grit())
 	var motes := _grit()
 	motes.name = "motes"
@@ -128,7 +130,8 @@ func _look() -> void:
 	if not _model:
 		return
 	var how: String = ["", "#define PHASE\n#define ECHOES\n", "#define PHASE\n#define SHARDS\n", "#define PHASE\n#define POCKETS\n", ""][phasing]
-	var stone := _shader(STONE, {"glow": EMBERS, "strength": GLOW}, how)
+	# EVENTS: his whole stone drawn both sides: his light inside shows between his wisps (T2317)
+	var stone := _shader(STONE, {"glow": EMBERS, "strength": GLOW}, how if phasing != Phasing.EVENTS else "#define PHASE\n")
 	var looks := {"bstone": stone, "cut": stone, "ember": _shader(EMBER, {"glow": EMBERS, "strength": GLOW * 1.3}), "soot": _shader(CLOTH, {}, how),
 		"void": _plain(Color.BLACK, 1.0), "wood": _plain(Color(0.085, 0.055, 0.034), 0.75), "cord": _plain(Color(0.2, 0.17, 0.12), 0.9),
 		"iron": _plain(Color(0.055, 0.05, 0.048), 0.42, 0.9), "glass": _horn, "flame": _flame, "echo": _shader(ECHO, {"strength": 0.3, "tint": Color(0.86, 0.74, 0.6)} if phasing == Phasing.POCKETS else {})}
@@ -194,6 +197,10 @@ func _process(delta: float) -> void:
 		_pose()
 	if phasing != Phasing.EVENTS:
 		return
+	# his wake: an event's, and in a slide his wisps' echoes beside him
+	var wakes := absf(rig.slide) > 0.03 or kind in [Kind.TEAR, Kind.STUTTER, Kind.BURST, Kind.FOLD]
+	for n in (_echoes if wakes != _echoes[0].visible else []):
+		n.visible = wakes
 	if kind == Kind.NONE:
 		_idle -= delta
 		if idle_flicker and _idle < 0.0:
@@ -340,7 +347,7 @@ func _carry() -> void:
 	_pose()
 	light.light_energy = _energy * (1.0 + flare * power)
 
-## What no shader moves: his crook in his hands, its shoe on the ground; his lantern plumb from its hook; his light; all drawn in to his axis in a fold.
+## What no shader moves: his crook in his hands, its shoe hung with him; his lantern plumb from its hook; his light; all drawn in to his axis in a fold.
 func _pose() -> void:
 	var fold := Transform3D(Basis.from_scale(Vector3(_fold, 1.0, _fold)), Vector3(HEART.x, 0.0, HEART.z) * (1.0 - _fold))
 	var event := Transform3D(Basis(), _carried)

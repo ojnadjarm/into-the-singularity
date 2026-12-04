@@ -1,7 +1,7 @@
 shader_type spatial;
-// The bearer's dust (T2315): puffs kicked from the floor by his steps and grains of his stone that fall off him, each landing in a little puff; each faces the eye.
+// The bearer's dust (T2315): grains of his stone that fall off him, each landing in a little puff, and (T2317) the wake his wisps leave hung in the air; each faces the eye.
 // Instance (world): origin its start, its basis his (x his side, y his up, z ahead) by m it falls (a grain; a puff 1); INSTANCE_CUSTOM: born (s on now's clock),
-// kind (1 a grain; a puff: 0 off his +x foot, -0.5 off his -x foot), its own number, s it lasts.
+// kind (1 a grain, 2 a mote of his wake), its own number, s it lasts.
 render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 
 uniform float now = 0.0;
@@ -16,15 +16,13 @@ void vertex() {
 	float t = now - INSTANCE_CUSTOM.r;
 	float life = INSTANCE_CUSTOM.a;
 	float seed = INSTANCE_CUSTOM.b;
-	grain = step(0.75, INSTANCE_CUSTOM.g);
-	float side = INSTANCE_CUSTOM.g < -0.25 ? -1.0 : 1.0;
+	grain = step(0.75, INSTANCE_CUSTOM.g) * step(INSTANCE_CUSTOM.g, 1.5);
 	vec3 o = MODEL_MATRIX[3].xyz;
 	float drop = length(MODEL_MATRIX[1].xyz);
 	mat3 b = mat3(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz, MODEL_MATRIX[2].xyz) / drop;
 	vec3 up = b[1];
-	// a puff kicked out ahead and to its foot's side; a grain drifts a little as it falls
-	float a = (fract(seed * 3.7) - 0.5) * 2.4;
-	vec3 v = grain > 0.5 ? b * (vec3(fract(seed * 5.3), 0.0, fract(seed * 8.9)) - 0.5) * 0.2 : b * vec3(side * 0.6 + sin(a) * 0.5, 0.0, 0.7 + cos(a) * 0.3) * mix(0.25, 0.6, fract(seed * 11.1));
+	// a grain drifts a little as it falls
+	vec3 v = b * (vec3(fract(seed * 5.3), 0.0, fract(seed * 8.9)) - 0.5) * 0.2;
 	float alive = step(0.0, t) * step(t, life);
 	vec3 at;
 	float size;
@@ -38,10 +36,10 @@ void vertex() {
 		size = after < 0.0 ? 0.014 : mix(0.03, 0.14, 1.0 - exp(-4.0 * after));
 		cover = after < 0.0 ? 0.95 : 0.4 * (1.0 - smoothstep(0.0, 0.9, after));
 	} else {
-		float s = (1.0 - exp(-3.2 * t)) / 3.2;
-		at = o + v * s + up * (0.06 * t + 0.03 * sin(t * 2.0 + seed * 20.0));
-		size = mix(0.06, 0.36, 1.0 - exp(-2.2 * t)) * (0.7 + 0.6 * fract(seed * 7.3));
-		cover = 0.3 * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.2 * life, life, t));
+		// his wake: it stays where he left it, sinking, curling a little, spreading thin
+		at = o + v * 0.3 * t - up * 0.05 * t + b[0] * 0.03 * sin(t * 2.0 + seed * 20.0);
+		size = mix(0.04, 0.16, 1.0 - exp(-1.5 * t)) * (0.7 + 0.6 * fract(seed * 7.3));
+		cover = 0.2 * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.2 * life, life, t));
 	}
 	float away = length((VIEW_MATRIX * vec4(at, 1.0)).xyz);
 	// never under a pixel and a half across

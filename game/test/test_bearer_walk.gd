@@ -1,5 +1,5 @@
 extends GutTest
-## T2308: the bearer's rig: his feet on the tread, his crook's shoe planted, rest when he stands.
+## T2308: the bearer's rig; T2317 a ghost: he hovers clear of the tread, his crook hangs with him, rest when he stops.
 
 func _walked(seconds: float) -> BearerRig:
 	var rig := BearerRig.new()
@@ -7,41 +7,47 @@ func _walked(seconds: float) -> BearerRig:
 		rig.step(1.0 / 60.0, Vector3(0, 0, BearerRig.PACE), 0.0, 0.0)
 	return rig
 
-func test_his_feet_stay_within_2_cm_of_the_tread_through_a_walk() -> void:
+func test_he_hovers_clear_of_the_tread_through_a_glide_and_a_stop() -> void:
 	var rig := BearerRig.new()
-	var worst := 0.0
-	for k in 240:
-		rig.step(1.0 / 60.0, Vector3(0, 0, BearerRig.PACE), 0.4 if k > 120 else 0.0, 0.0)
-		for x in [-0.12, 0.0, 0.12]:
-			worst = maxf(worst, absf(rig.at(Vector3(x, 0.0, 0.05)).y))
-	assert_lt(worst, 0.02, "his soles within 2 cm of the ground")
+	var least := INF
+	var most := 0.0
+	for k in 480:
+		rig.step(1.0 / 60.0, Vector3(0, 0, BearerRig.PACE if k < 240 else 0.0), 0.4 if k > 120 else 0.0, 0.0)
+		least = minf(least, rig.hover)
+		most = maxf(most, rig.hover)
+	assert_gt(least, 0.08, "never down on the tread")
+	assert_lt(most, 0.3, "never far off it")
 
-func test_his_crook_s_shoe_does_not_slip_while_planted() -> void:
+func test_his_crook_s_shoe_hangs_off_the_ground_and_he_bobs_at_rest() -> void:
 	var rig := _walked(2.0)
-	var gone := 0.0
-	var planted := INF
-	var slip := 0.0
-	var seen := 0
-	for k in 240:
-		rig.step(1.0 / 60.0, Vector3(0, 0, BearerRig.PACE), 0.0, 0.0)
-		gone += BearerRig.PACE / 60.0
-		var tip := rig.crook() * BearerRig.TIP
-		if fposmod(rig.gait / TAU + 0.1, 1.0) < BearerRig.PLANT:
-			if is_inf(planted):
-				planted = tip.z + gone
-			slip = maxf(slip, absf(tip.z + gone - planted))
-			assert_almost_eq(tip.y, 0.0, 0.001, "planted on the ground")
-			seen += 1
-		else:
-			planted = INF
-	assert_gt(seen, 40, "it stands planted for a share of each cycle")
-	assert_lt(slip, 0.005, "planted, the shoe stays where it stood")
+	var low := INF
+	var high := 0.0
+	for k in 480:
+		rig.step(1.0 / 60.0, Vector3.ZERO, 0.0, 0.0)
+		assert_gt(rig.tip().y, 0.05, "the shoe off the ground")
+		if k > 240:
+			low = minf(low, rig.hover)
+			high = maxf(high, rig.hover)
+	assert_gt(high - low, 0.02, "a bob at rest")
+
+func test_his_wisps_trail_a_glide_and_swing_past_him_on_a_stop() -> void:
+	var rig := _walked(2.0)
+	assert_lt(rig.tail.z, -0.2, "his tips behind him")
+	assert_gt(rig.lean.x, 0.2, "he leans into it")
+	var past := 0.0
+	var back := 0.0
+	for k in 120:
+		rig.step(1.0 / 60.0, Vector3.ZERO, 0.0, 0.0)
+		past = maxf(past, rig.tail.z)
+		back = minf(back, rig.lean.x)
+	assert_gt(past, 0.02, "his tips swing on ahead")
+	assert_lt(back, -0.01, "he rocks back past upright")
 
 func test_he_comes_to_rest_and_still_breathes() -> void:
 	var rig := _walked(2.0)
 	for k in 240:
 		rig.step(1.0 / 60.0, Vector3.ZERO, 0.0, 0.0)
-	assert_eq(rig.walk, 0.0, "no walk left")
+	assert_eq(rig.glide, 0.0, "no glide left")
 	assert_lt(rig.lean.length(), 0.003, "upright")
 	var chest := Vector3(0.15, 1.2, 0.1)
 	var a := rig.at(chest)
@@ -59,4 +65,4 @@ func test_a_slide_sinks_and_turns_him_then_lets_go() -> void:
 	assert_lt(rig.at(head).y, up - 0.03, "he sinks into a slide")
 	for k in 120:
 		rig.step(1.0 / 60.0, Vector3.ZERO, 0.0, 0.0)
-	assert_almost_eq(rig.at(head).y, up, 0.01, "and stands again")
+	assert_almost_eq(rig.at(head).y - rig.hover, up - BearerRig.HOVER, 0.01, "and is upright again, his bob apart")

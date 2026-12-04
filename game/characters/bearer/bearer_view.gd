@@ -1,6 +1,6 @@
 class_name BearerView
 extends Node3D
-## The bearer in play (T2315): he stands where the player's walker stands and moves as it moves, his events from its own (slide, blink, fall);
+## The bearer in play (T2315): he hovers where the player's walker stands and moves as it moves, his events from its own (slide, blink, fall);
 ## two views: the eye (the player's camera, he is not drawn) and follow (a camera over his shoulder looking where the eye looks, pulled in
 ## before stone); V or the pad's right stick toggles. His lantern carries the hand lamp's light; the first-person lantern hides.
 

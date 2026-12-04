@@ -38,7 +38,7 @@ func _ready() -> void:
 	var events := OS.get_environment("ANIM_EVENTS").split(";", false)
 	var t := 0.0
 	var shot := 0
-	var worst := 0.0
+	var worst := INF
 	for act in OS.get_environment("ANIM_ACTS").split(";", false):
 		var a := act.split(" ")
 		for f in roundi(float(a[1]) * 30.0):
@@ -66,11 +66,8 @@ func _ready() -> void:
 					var way: Vector3 = p.camera.global_basis * Vector3(d[0], d[1], d[2]) if d.size() > 3 else Vector3.ZERO
 					him.phase(Bearer.Kind[cue[1]], 1.0, float(cue[2]), Vector4(way.x, way.y, way.z, d[3]) if d.size() > 3 else Vector4.ZERO)
 			him._process(1.0 / 30.0)
-			# his feet's ground: the lowest of his hem's points posed
-			for k in 24:
-				var hem := him.rig.at(Vector3(0.03 + 0.25 * cos(k * TAU / 24.0), 0.0, 0.25 * sin(k * TAU / 24.0)))
-				worst = maxf(worst, absf(hem.y))
-			worst = maxf(worst, absf(him.rig.tip().y) if him.rig.walk > 0.99 and fposmod(him.rig.gait / TAU + 0.1, 1.0) < BearerRig.PLANT else 0.0)
+			# the least he hovers
+			worst = minf(worst, him.rig.hover)
 			var now := him.global_position if OS.has_environment("ANIM_TRACK") else feet
 			p.camera.look_at_from_position(now - fwd * v[0] + right * v[1] + up * v[2], now + up * (v[3] if v.size() > 3 else 1.0), up)
 			t += 1.0 / 30.0
@@ -79,7 +76,7 @@ func _ready() -> void:
 					await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_png("%s/%s%03d.png" % [OS.get_environment("STILL_DIR"), OS.get_environment("ANIM_NAME"), shot])
 				shot += 1
-	print("ANIM frames=%d feet_off_ground_max_m=%.4f" % [shot, worst])
+	print("ANIM frames=%d hover_min_m=%.4f" % [shot, worst])
 	if OS.has_environment("ANIM_GPU"):
 		var vp := get_viewport().get_viewport_rid()
 		RenderingServer.viewport_set_measure_render_time(vp, true)

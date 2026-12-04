@@ -1,36 +1,37 @@
 class_name BearerRig
 extends RefCounted
-## The bearer's pose (T2308): his moves (his own frame: +z ahead, y up) go through springs to the numbers rig.gdshaderinc bends him by; his crook's and lantern's places from them.
+## The bearer's pose (T2308; T2317 a ghost: he hovers and glides, no steps): his moves (his own frame: +z ahead, y up) go through springs to the numbers rig.gdshaderinc bends him by; his crook's and lantern's places from them.
 
-## m he walks in two steps; m/s his full pace; w a second his full slide.
-const CYCLE := 1.7
+## m/s his full pace; w a second his full slide.
 const PACE := 2.4
 const SLIDE := 1.2
-## His crook at rest (his model's metres): the grip between his hands, its shoe on the ground; the hook the lantern hangs by, the lantern's length.
+## His crook at rest (his model's metres): the grip between his hands, its shoe; the hook the lantern hangs by, the lantern's length.
 const GRIP := Vector3(0.169, 1.19, 0.353)
 const TIP := Vector3(0.13, 0.0, 0.46)
 const HOOK := Vector3(0.215, 1.975, 0.52)
 const HANG := 0.27
-## The crook's step: the share of a cycle it stands planted, m it reaches ahead, m it lifts.
-const PLANT := 0.3
-const REACH := 0.25
-const LIFT := 0.07
+## m he hovers over the ground at rest, m his bob goes each way.
+const HOVER := 0.17
+const BOB := 0.03
 const AXIS := Vector2(0.03, 0.0)
 const NECK := Vector2(1.5, 0.02)
 
-var gait := 0.0
-var walk := 0.0
+var glide := 0.0
+var hover := HOVER
 var lean := Vector2.ZERO
 var twist := Vector2.ZERO
 var sway := Vector3.ZERO
 var hem := Vector3.ZERO
+## His wisps' tips left behind, and wound round him behind a turn.
+var tail := Vector3.ZERO
+var wind := 0.0
 var slide := 0.0
 var breath := 0.0
 var stir := 0.0
 var time := 0.0
 ## His lantern's swing: radians about his z and his x.
 var swing := Vector2.ZERO
-## At rest (T2315): his weight over one foot (-1..1, to his +x), his hood's look about (yaw, nod), how much he rests.
+## At rest (T2315): his slow sway (-1..1, to his +x), his hood's look about (yaw, nod), how much he rests.
 var rest := Vector4.ZERO
 ## The sky's light round his edge, its colour by its strength.
 var rim := Color(0.03, 0.034, 0.042)
@@ -38,6 +39,9 @@ var _lean_v := Vector2.ZERO
 var _twist_v := Vector2.ZERO
 var _sway_v := Vector3.ZERO
 var _hem_v := Vector3.ZERO
+var _tail_v := Vector3.ZERO
+var _wind_v := 0.0
+var _hover_v := 0.0
 var _slide_v := 0.0
 var _swing_v := Vector2.ZERO
 var _vel := Vector3.ZERO
@@ -51,33 +55,40 @@ func step(dt: float, vel: Vector3, yaw_rate: float, w_rate: float) -> void:
 	time += dt
 	var flat := Vector3(vel.x, 0.0, vel.z)
 	var pace := flat.length()
-	# backward his legs run backward
-	gait += pace * dt * TAU / CYCLE * (-1.0 if vel.z < -absf(vel.x) else 1.0)
-	walk = move_toward(walk, clampf(pace / PACE, 0.0, 1.0), dt * (5.0 if pace > 0.05 else 3.0))
+	glide = move_toward(glide, clampf(pace / PACE, 0.0, 1.0), dt * (5.0 if pace > 0.05 else 3.0))
 	var acc := ((flat - _vel) / dt).limit_length(14.0)
 	_vel = flat
 	var turn := clampf(yaw_rate, -4.0, 4.0)
-	# he leans into his pace and rocks past upright as he stops
-	var want := Vector2(0.11 * vel.z / PACE, -0.05 * vel.x / PACE - 0.02 * turn * walk)
-	_lean_v += ((want - lean) * 55.0 - _lean_v * 7.5) * dt
+	# he leans into his pace and banks into a turn; loose springs: he rocks past upright as he stops
+	var want := Vector2(0.3 * vel.z / PACE, -0.14 * vel.x / PACE - 0.06 * turn * glide)
+	_lean_v += ((want - lean) * 30.0 - _lean_v * 4.5) * dt
 	lean += _lean_v * dt
 	_twist_v += ((Vector2(-0.11, 0.09) * turn - twist) * 60.0 - _twist_v * 9.0) * dt
 	twist += _twist_v * dt
 	# cloth: pushed back by his start, thrown on by his stop, out and behind in a turn
-	var push := -acc * 0.011 + Vector3(-turn * 0.5, 0.0, 0.0) * 0.02 - flat * 0.012 - Vector3(signf(w_rate) * 0.5 * absf(slide), 0.0, 0.0)
+	var push := -acc * 0.011 + Vector3(-turn * 0.5, 0.0, 0.0) * 0.02 - flat * 0.02 - Vector3(signf(w_rate) * 0.5 * absf(slide), 0.0, 0.0)
 	_sway_v += ((push - sway) * 85.0 - _sway_v * 5.0) * dt
-	sway = (sway + _sway_v * dt).limit_length(0.09)
+	sway = (sway + _sway_v * dt).limit_length(0.11)
 	_hem_v += ((push * 0.8 - hem) * 40.0 - _hem_v * 5.5) * dt
-	hem = (hem + _hem_v * dt).limit_length(0.07)
+	hem = (hem + _hem_v * dt).limit_length(0.09)
+	# his wisps' tips: far behind his pace, slow to come, swung on past him by a stop
+	_tail_v += ((-flat * 0.15 - acc * 0.012 - tail) * 22.0 - _tail_v * 3.2) * dt
+	tail = (tail + _tail_v * dt).limit_length(0.42)
+	_wind_v += ((-0.45 * turn - wind) * 18.0 - _wind_v * 3.0) * dt
+	wind = clampf(wind + _wind_v * dt, -1.2, 1.2)
+	# he hovers: a slow bob at rest, lower and steadier at pace, late after a tread that rises or falls
+	var bob := BOB * (sin(time * TAU / 3.4) + 0.3 * sin(time * TAU / 1.9 + 1.0)) * (1.0 - 0.6 * glide)
+	_hover_v += ((HOVER + bob - 0.04 * glide - clampf(vel.y * 0.05, -0.08, 0.08) - hover) * 40.0 - _hover_v * 6.0) * dt
+	hover += _hover_v * dt
 	_slide_v += ((clampf(w_rate / SLIDE, -1.0, 1.0) - slide) * 60.0 - _slide_v * 11.0) * dt
 	slide += _slide_v * dt
-	breath += dt * TAU / lerpf(4.4, 2.6, walk)
-	# at rest: his weight goes over one foot and stays a while, then the other; now and then he looks about
-	var still := 1.0 - walk
+	breath += dt * TAU / lerpf(4.4, 3.4, glide)
+	# at rest: he sways from side to side, slow; now and then he looks about
+	var still := 1.0 - glide
 	var over := sin(time * TAU / 7.5 + 0.6 * sin(time * 0.29))
 	var look := Vector2(0.24 * sin(time * 0.19) * maxf(0.0, sin(time * 0.083 + 1.0)), 0.07 * sin(time * 0.27 + 2.0) - 0.03)
-	rest = Vector4(clampf(over * 1.7, -1.0, 1.0) * still, look.x * still, look.y * still, still)
-	stir = maxf(clampf(walk + 0.3 * absf(turn) + absf(slide) + 12.0 * _sway_v.length(), 0.0, 1.0), stir - dt * 0.6)
+	rest = Vector4(over * still, look.x * still, look.y * still, still)
+	stir = maxf(clampf(glide + 0.3 * absf(turn) + absf(slide) + 12.0 * _sway_v.length(), 0.0, 1.0), stir - dt * 0.6)
 	# the lantern: a pendulum on its hook, pushed by the hook's own moves, never quite still
 	var hook := crook() * HOOK
 	var hook_v := (hook - _hook) / dt if _hook.is_finite() else Vector3.ZERO
@@ -90,82 +101,47 @@ func step(dt: float, vel: Vector3, yaw_rate: float, w_rate: float) -> void:
 
 ## The numbers his shaders take.
 func uniforms() -> Dictionary:
-	return {"rig_gait": gait, "rig_walk": walk, "rig_lean": lean, "rig_twist": twist, "rig_sway": sway, "rig_hem": hem, "rig_slide": slide,
+	return {"rig_glide": glide, "rig_hover": hover, "rig_lean": lean, "rig_twist": twist, "rig_sway": sway, "rig_hem": hem, "rig_tail": tail, "rig_wind": wind, "rig_slide": slide,
 		"rig_breath": breath, "rig_stir": stir, "rig_time": time, "rig_rest": Vector4(rest.x, rest.y, rest.z, rest.w), "rig_rim": Vector3(rim.r, rim.g, rim.b)}
 
-static func foot(t: float) -> Vector2:
-	var u := fposmod(t, 1.0)
-	if u < 0.6:
-		return Vector2(1.0 - 2.0 * u / 0.6, 0.0)
-	var s := (u - 0.6) / 0.4
-	return Vector2(-1.0 + 2.0 * s * s * (3.0 - 2.0 * s), sin(PI * s))
-
-## A point of his stone posed (his model's metres): rig.gdshaderinc's rig_point with no cloth.
+## A point of his stone posed (his model's metres): rig.gdshaderinc's rig_point with no cloth and no wisps (they bend in the shader alone).
 func at(p: Vector3) -> Vector3:
 	var y := p.y
 	var hip := smoothstep(0.0, 0.9, y)
 	var spine := smoothstep(0.85, 1.5, y)
 	var head := smoothstep(1.42, 1.62, y)
-	var low := 1.0 - smoothstep(0.05, 1.0, y)
-	var robe := 1.0 - smoothstep(0.8, 1.05, y)
 	var a := absf(slide)
 	var q := p
-	var turns := gait / TAU
-	var left := smoothstep(-0.07, 0.13, p.x)
-	var f := foot(turns + 0.5).lerp(foot(turns), left)
-	var g := foot(turns + 0.38).lerp(foot(turns - 0.12), left)
-	var knee := smoothstep(0.05, 0.45, y) * (1.0 - smoothstep(0.45, 0.95, y))
-	var front := smoothstep(-0.2, 0.15, p.z)
-	var shin := 1.0 - smoothstep(0.05, 0.4, y)
-	var toe := smoothstep(0.22, 0.4, p.z)
-	q.z += walk * robe * (0.22 * knee * f.x * lerpf(0.35, 1.0, front if f.x > 0.0 else 1.0 - front) + 0.16 * low * g.x + 0.05 * shin * toe * g.y)
-	q.y += walk * robe * (0.014 * g.y * (1.0 - smoothstep(0.0, 0.3, y)) + 0.06 * g.y * shin * toe)
-	q.x += walk * robe * 0.03 * low * (left * 2.0 - 1.0) * g.y
-	q.x += rest.x * (0.034 * hip - 0.016 * spine)
-	q.z += robe * 0.03 * knee * front * maxf(0.0, -(left * 2.0 - 1.0) * rest.x)
-	q += Vector3(hem.x, 0.0, hem.z) * low * low
+	q.x += rest.x * (0.03 * hip - 0.012 * spine)
 	var br := sin(breath)
 	var chest := smoothstep(1.0, 1.25, y) * (1.0 - smoothstep(1.45, 1.62, y))
 	var shoulder := smoothstep(1.15, 1.4, y) * (1.0 - smoothstep(1.48, 1.6, y))
 	q.x += (p.x - AXIS.x) * 0.03 * br * chest
 	q.z += (p.z - AXIS.y) * 0.03 * br * chest
 	q.y += 0.004 * br * spine + 0.008 * br * shoulder
-	var nod := (walk * 0.045 * sin(2.0 * gait + 0.6) + 0.24 * a + rest.z) * head
+	var nod := (0.24 * a + rest.z) * head
 	var hn := Vector2(q.y, q.z) - NECK
 	q.y = NECK.x + hn.x * cos(nod) - hn.y * sin(nod)
 	q.z = NECK.y + hn.y * cos(nod) + hn.x * sin(nod)
-	q.y *= 1.0 - 0.035 * a * hip
-	var ang := twist.x * (1.0 - hip) + twist.y * head + walk * 0.13 * sin(gait) * (spine - 0.6 * (1.0 - hip)) + 0.16 * slide * spine \
-		+ 0.012 * sin(time * 0.23 + 1.0) * spine * (1.0 - walk) + rest.y * (head + 0.3 * spine)
+	var ang := twist.x * (1.0 - hip) + twist.y * head + 0.16 * slide * spine + 0.012 * sin(time * 0.23 + 1.0) * spine * (1.0 - glide) + rest.y * (head + 0.3 * spine)
 	var o := Vector2(q.x, q.z) - AXIS
 	q.x = AXIS.x + o.x * cos(ang) + o.y * sin(ang)
 	q.z = AXIS.y + o.y * cos(ang) - o.x * sin(ang)
 	var pitch := lean.x * (0.35 * hip + 0.65 * spine)
-	var roll := (lean.y + 0.1 * slide) * (0.4 * hip + 0.6 * spine) + walk * 0.025 * sin(gait) * spine - 0.012 * rest.x * spine
+	var roll := (lean.y + 0.1 * slide) * (0.4 * hip + 0.6 * spine) - 0.012 * rest.x * spine
 	var t := q
 	q.z = t.z * cos(pitch) + t.y * sin(pitch)
 	q.y = t.y * cos(pitch) - t.z * sin(pitch)
 	t = q
 	q.x = t.x * cos(roll) + t.y * sin(roll)
 	q.y = t.y * cos(roll) - t.x * sin(roll)
-	q.y += walk * 0.03 * -cos(2.0 * gait) * hip
-	q.x += (walk * 0.035 * sin(gait) + 0.004 * sin(time * 0.37) * (1.0 - walk)) * hip
+	q.y += hover - 0.05 * a
 	return q
 
-## Where the crook's shoe is (his model's metres): planted it stays on the ground as he goes past, then swings ahead; lifted and drawn in for a slide.
+## Where the crook's shoe hangs (his model's metres): off the ground with him, trailing a share of his wisps' lag, drawn in for a slide.
 func tip() -> Vector3:
-	var u := fposmod(gait / TAU + 0.1, 1.0)
-	var along := 0.0
-	var lift := 0.0
-	if u < PLANT:
-		along = REACH - CYCLE * u
-	else:
-		var s := (u - PLANT) / (1.0 - PLANT)
-		var e := s * s * (3.0 - 2.0 * s)
-		along = lerpf(REACH - CYCLE * PLANT, REACH, e)
-		lift = LIFT * sin(PI * s)
 	var a := absf(slide)
-	return TIP + Vector3(-0.05 * a, lift * walk + 0.09 * a, along * walk - 0.1 * a)
+	return at(TIP) + Vector3(tail.x, 0.0, tail.z) * 0.35 + Vector3(-0.05 * a, 0.04 * a, -0.1 * a)
 
 ## The crook's place: his hands carry its grip, its shoe at tip().
 func crook() -> Transform3D:
@@ -173,7 +149,7 @@ func crook() -> Transform3D:
 	var from := (TIP - GRIP).normalized()
 	var to := (tip() - grip).normalized()
 	var turn := Basis(Quaternion(from, to))
-	return Transform3D(turn, tip() - turn * TIP)
+	return Transform3D(turn, grip - turn * GRIP)
 
 ## The lantern's place: plumb from the hook, swung.
 func lamp() -> Transform3D:

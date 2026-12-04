@@ -34,6 +34,10 @@ void vertex() {
 }
 
 void fragment() {
+	vec3 wisp = rig_wisp(at * tile, FRAGCOORD.xy);
+	if (wisp.x < 0.5) {
+		discard;
+	}
 #ifdef ECHOES
 	vec3 d = drift(at * tile);
 	float away = gone(d, 0.0, texture(stone_albedo, at.xy * 1.6 + at.z).g * 2.0);
@@ -105,4 +109,7 @@ void fragment() {
 #ifdef PHASE
 	}
 #endif
+	// a wisp goes dark toward its last threads, the sky's light on them, his own in its torn edge
+	ALBEDO *= 1.0 - 0.75 * wisp.y;
+	EMISSION = EMISSION * (1.0 - 0.6 * wisp.y) + rig_rim * 2.5 * wisp.y * wisp.y + glow * strength * 0.9 * wisp.z * wisp.z;
 }
