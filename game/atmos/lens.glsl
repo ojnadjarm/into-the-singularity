@@ -43,6 +43,31 @@ float metres(vec2 uv) {
 	return p.cam.w / (d + p.cam.z);
 }
 
+// the bent way of the ray through uv; near a ring (strong: near stone wraps there, not in the weak tail, where it would
+// only stand doubled); inside a hole's shadow (the sky's own dark disc kept); rings out from the nearest hole
+vec3 bent(vec2 uv, out float strong, out float shadow, out float ring) {
+	vec3 v = ray(uv);
+	vec3 o = v;
+	strong = 0.0;
+	shadow = 0.0;
+	ring = CUT;
+	for (int i = 0; i < 3; i++) {
+		float e = p.hole[i].w;
+		if (e <= 0.0) continue;
+		vec3 hd = p.hole[i].xyz;
+		float c = dot(v, hd);
+		float t = acos(clamp(c, -1.0, 1.0));
+		float x = t / (p.lens.y * e);
+		if (x > CUT) continue;
+		ring = min(ring, t / e);
+		strong = max(strong, 1.0 - smoothstep(WRAP.x, WRAP.y, t / e));
+		shadow = max(shadow, 1.0 - smoothstep(SHADOW.x, SHADOW.y, t / e));
+		float defl = p.lens.x * e * e / max(t, 0.3 * e) * exp(-x * x);
+		o -= normalize(v - hd * c + vec3(1e-6)) * tan(min(defl, 1.2));
+	}
+	return o;
+}
+
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(p.rect.xy);
 	if (px.x >= int(p.rect.z) || px.y >= int(p.rect.w)) return;
@@ -56,28 +81,13 @@ void main() {
 		imageStore(color, px, m == 0.0 ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(vec3(m < p.lens.z ? 0.0 : 1.0), 1.0));
 		return;
 	}
-	vec3 v = ray(uv);
-	vec3 o = v;
-	// near a ring (strong: near stone wraps there, not in the weak tail, where it would only stand doubled); inside a
-	// hole's shadow (the sky's own dark disc kept)
-	float strong = 0.0;
-	float shadow = 0.0;
-	for (int i = 0; i < 3; i++) {
-		float e = p.hole[i].w;
-		if (e <= 0.0) continue;
-		vec3 hd = p.hole[i].xyz;
-		float c = dot(v, hd);
-		float t = acos(clamp(c, -1.0, 1.0));
-		float x = t / (p.lens.y * e);
-		if (x > CUT) continue;
-		strong = max(strong, 1.0 - smoothstep(WRAP.x, WRAP.y, t / e));
-		shadow = max(shadow, 1.0 - smoothstep(SHADOW.x, SHADOW.y, t / e));
-		float defl = p.lens.x * e * e / max(t, 0.3 * e) * exp(-x * x);
-		o -= normalize(v - hd * c + vec3(1e-6)) * tan(min(defl, 1.2));
-	}
+	float strong, shadow, ring;
+	vec3 o = bent(uv, strong, shadow, ring);
+	float here = metres(uv);
+	// the sky past the wrap keeps its own bending (no stone wraps there)
+	if (here == 0.0 && ring >= WRAP.y) return;
 	vec2 to = seen(o);
 	if (o.z >= 0.0 || dot(abs((to - uv) * p.size.xy), vec2(1.0)) < 0.25) return;
-	float here = metres(uv);
 	float k = here == 0.0 ? 1.0 : smoothstep(p.lens.z, p.lens.w, here);
 	if (k <= 0.0) return;
 	// only the rect was copied
@@ -85,6 +95,7 @@ void main() {
 	vec2 hi = (p.rect.zw - 0.5) / p.size.xy;
 	vec2 at = clamp(to, lo, hi);
 	float there = metres(at);
+	vec2 whole = to;
 	// near stone is bent the whole way only near a ring; off it, eased back to where it stands (never shown twice)
 	float s = there == 0.0 ? 1.0 : max(smoothstep(p.lens.z, p.lens.w, there), strong);
 	if (s < 1.0) {
@@ -92,8 +103,33 @@ void main() {
 		at = clamp(to, lo, hi);
 		there = metres(at);
 	}
-	// the sky seen the bent way is the sky's own: it is bent already
-	if (here == 0.0 && there == 0.0) return;
+	vec3 got = texture(frame, at).rgb;
+	if (here == 0.0) {
+		// the sky seen the bent way is the sky's own (bent already); stone by its share of the pixel's bent footprint,
+		// its edge as soft as the footprint is wide, never a hard rim
+		float a, b, c;
+		vec2 dx = (seen(bent(uv + vec2(1.0, 0.0) / p.size.xy, a, b, c)) - whole) * s;
+		vec2 dy = (seen(bent(uv + vec2(0.0, 1.0) / p.size.xy, a, b, c)) - whole) * s;
+		float most = 24.0 / p.size.y;
+		dx *= min(1.0, most / max(length(dx), 1e-6));
+		dy *= min(1.0, most / max(length(dy), 1e-6));
+		float n = 0.0;
+		float m = 0.0;
+		got = vec3(0.0);
+		for (int i = 0; i < 4; i++) {
+			vec2 q = clamp(at + dx * (float(i & 1) - 0.5) + dy * (float(i >> 1) - 0.5), lo, hi);
+			float d = metres(q);
+			if (d == 0.0) continue;
+			n += 1.0;
+			m += d;
+			got += texture(frame, q).rgb;
+		}
+		if (n == 0.0) return;
+		got /= n;
+		there = m / n;
+		// fading from the shadow's edge to the wrap's end: a soft halo of stone about the disc, no ball with a rim
+		k *= n / 4.0 * (1.0 - smoothstep(SHADOW.y, WRAP.y, ring));
+	}
 	k *= there == 0.0 ? 1.0 : smoothstep(p.hand.x, p.hand.y, there);
 	// stone opens onto the sky only far off (the Well's far fragments), never a wall with the sky through it
 	k *= here > 0.0 && there == 0.0 ? smoothstep(p.hand.z, p.hand.w, here) : 1.0;
@@ -103,5 +139,5 @@ void main() {
 	k *= smoothstep(0.0, 0.03, min(in_frame.x, in_frame.y));
 	if (k <= 0.0) return;
 	vec4 was = texelFetch(frame, px, 0);
-	imageStore(color, px, p.size.z == 2.0 ? vec4(1.0) : mix(was, texture(frame, at), k));
+	imageStore(color, px, p.size.z == 2.0 ? vec4(1.0) : mix(was, vec4(got, was.a), k));
 }
