@@ -8,23 +8,28 @@ extends Node
 const MOTES := preload("res://atmos/ana_motes.gdshader")
 ## tan of the cone's half angle (the seal: its bell begins 3.3 m down at w 0).
 const TAN := 0.36
-## The bell's light in the air by its light's energy.
-const POWER := 0.05
+## The bell's light in the air by the root of its light's energy and the mood's beam (a dim shaft still reads).
+const POWER := 0.2
 ## The most boxes that shade it, and how many motes it holds.
 const BOXES := 24
 const MOTE_N := 260
 const MOTE_GAIN := 0.55
+## Bent beams: m off its axis per m² down toward the great hole at the walk's end, and the share of it at its start.
+const LEAN := 0.014
+const LEAN_START := 0.35
 
 var term := AirTerm.new()
 ## m along its way to its floor.
 var length := 6.0
-## How far it leans toward the hole (Field4's fall), m off its axis per m² down (phase 6 sets it).
+## How far it leans toward the great hole (Fall4), m off its axis per m² down.
 var lean := Vector3.ZERO
 var _spot: SpotLight3D
 var _l4: Light4
 var _bodies: Array[Loft4] = []
 var _motes: MultiMeshInstance3D
 var _seen := NAN
+## Its way as hung (its spot turns to the bent beam's end).
+var _way := Vector3.DOWN
 
 ## The ana-light of spot (its Light4 its first child), length m to its floor; the spot lights no haze from now on.
 static func at(spot: SpotLight3D, length_: float) -> AnaLight:
@@ -37,6 +42,7 @@ static func at(spot: SpotLight3D, length_: float) -> AnaLight:
 func _ready() -> void:
 	_spot = get_parent()
 	_l4 = _spot.get_child(0)
+	_way = -_spot.global_basis.z.normalized()
 	term.kind = AirTerm.CONE
 	_motes = _make_motes()
 	# under a plain Node it stands in the world: where its light is, shown when its spot is hidden
@@ -51,10 +57,16 @@ func _process(_delta: float) -> void:
 	if _bodies.is_empty() and is_nan(_seen):
 		_gather()
 	var apex := _spot.global_position
-	var way := -_spot.global_basis.z.normalized()
+	var way := _way
+	var bent := bend()
+	if bent != lean:
+		lean = bent
+		var end := apex + way * length + lean * length * length
+		_spot.global_basis = Basis.looking_at(end - apex, Vector3.RIGHT if absf(way.x) < 0.9 else Vector3.UP)
+		_seen = NAN
 	var dw := _l4.w - Loft4.w
 	var c := _spot.light_color.srgb_to_linear()
-	var e := _l4.energy * Light4.gain(dw, _l4.reach) * POWER
+	var e := sqrt(_l4.energy) * Light4.gain(dw, _l4.reach) * POWER * float(Look4.mood.get("beam", 1.0))
 	var boxes := PackedFloat32Array()
 	for b in _bodies:
 		if not is_instance_valid(b) or not b.is_visible_in_tree():
@@ -78,6 +90,13 @@ func _process(_delta: float) -> void:
 		_seen = Loft4.w
 		_fit(dw)
 
+## Its lean toward the great hole now: the hole's way off its own, LEAN by the walk's depth.
+func bend() -> Vector3:
+	if Fall4.now.is_empty():
+		return Vector3.ZERO
+	var f := Vector3(Fall4.now[0].x, Fall4.now[0].y, Fall4.now[0].z).normalized()
+	return (f - _way * f.dot(_way)) * LEAN * lerpf(LEAN_START, 1.0, Fall4.depth)
+
 ## Every corner of box lies past the floor along the way.
 func _below(box: AABB, apex: Vector3, way: Vector3) -> bool:
 	for k in 8:
@@ -93,7 +112,7 @@ func _fit(dw: float) -> void:
 		_spot.spot_angle = rad_to_deg(atan(sqrt(r2) / length))
 	var m := _motes.multimesh.mesh.material as ShaderMaterial
 	m.set_shader_parameter("apex", _spot.global_position)
-	m.set_shader_parameter("axis", -_spot.global_basis.z.normalized())
+	m.set_shader_parameter("axis", _way)
 	m.set_shader_parameter("light_w", _l4.w)
 	m.set_shader_parameter("lean", lean)
 	m.set_shader_parameter("gain", MOTE_GAIN * Light4.gain(dw, _l4.reach))
@@ -102,7 +121,7 @@ func _fit(dw: float) -> void:
 func _gather() -> void:
 	_seen = INF
 	var apex := _spot.global_position
-	var way := -_spot.global_basis.z.normalized()
+	var way := _way
 	var reach := AABB(apex, Vector3.ZERO).expand(apex + way * length).grow(length * TAN + 0.5)
 	var found: Array = []
 	var stage := _spot.get_parent().get_parent()
