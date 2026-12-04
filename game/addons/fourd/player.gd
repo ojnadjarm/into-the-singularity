@@ -13,6 +13,8 @@ var camera := Camera3D.new()
 var mechanics := Mechanic4.all()
 ## The hand's mark, drawn after the mechanics' step.
 var hand := Hand4.new()
+## What his moves do to his view (T2314).
+var shock := Shock4.new()
 var _hood: Growth4
 var _look := Vector2.ZERO
 var _wheel := 0
@@ -27,6 +29,8 @@ func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
 
 func _ready() -> void:
 	add_child(camera)
+	shock.camera = camera
+	add_child(shock)
 	for m in mechanics:
 		var v := m.view()
 		if v:
@@ -42,7 +46,8 @@ func _input(e: InputEvent) -> void:
 		_wheel += 1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1
 
 func _physics_process(_delta: float) -> void:
-	step()
+	if not shock.hold():
+		step()
 
 ## The next press of use is not his: the click that took the mouse back.
 func hush() -> void:
@@ -89,6 +94,7 @@ func step() -> void:
 	for m in mechanics:
 		m.step(walker, i)
 	hand.step(walker, _of(Hold4))
+	shock.tick(walker, i, mechanics)
 	_place()
 
 func _place() -> void:
@@ -101,6 +107,7 @@ func _place() -> void:
 	var fwd := Pack4.TO_GODOT * Vector3(b[2].x, b[2].y, b[2].z)
 	var up := Pack4.TO_GODOT * Vector3(b[1].x, b[1].y, b[1].z)
 	camera.global_transform = Transform3D(Basis.looking_at(fwd, up), Pack4.TO_GODOT * Vector3(eye.x, eye.y, eye.z))
+	shock.aim()
 
 ## The registry's mechanic of a class.
 func _of(kind: Object) -> Mechanic4:

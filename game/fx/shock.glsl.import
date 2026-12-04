@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c5qghdcvk64s1"
+path="res://.godot/imported/shock.glsl-5eeb1c0d35fb04d4f06bf34f7c49f5ef.res"
+
+[deps]
+
+source_file="res://fx/shock.glsl"
+dest_files=["res://.godot/imported/shock.glsl-5eeb1c0d35fb04d4f06bf34f7c49f5ef.res"]
+
+[params]
+

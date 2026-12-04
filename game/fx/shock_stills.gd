@@ -1,0 +1,90 @@
+extends Node
+## T2314 evidence: a mechanic fired in its room through the game, the player and the input map, twice: Shock4 off, then
+## on. SHOCK_SEQ names the play (SEQS); SHOCK_SHOTS the ticks shot to SHOCK_OUT/<seq>-<off|on>-<tick>.jpg; SHOCK_LOOP
+## "from,count": each tick from there shot to SHOCK_OUT/loop-<seq>-<off|on>/%03d.jpg; SHOCK_COST: GPU ms of the pass with
+## three shells, the lens and the train against none, by turns in this one process.
+
+const MAIN := preload("res://main.tscn")
+const Kit := preload("res://tools/still_kit.gd")
+## A play: its room, how far he looks down (rad), then [keys held, ticks] parts.
+const SEQS := {
+	"blink": ["blink", -0.3, [[[KEY_SPACE, KEY_E], 50], [[], 70]]],
+	"blink-kata": ["blink", 0.0, [[[KEY_SPACE, KEY_Q], 50], [[], 70]]],
+	"refused": ["blink", 0.0, [[[KEY_SPACE, KEY_E], 20], [[], 60]]],
+	"slide": ["slide", -0.35, [[[], 10], [[KEY_E], 70], [[], 40]]],
+	"twist": ["twist", -0.45, [[[KEY_W], 12], [[], 34], [[KEY_G], 6], [[], 40], [[KEY_E], 150], [[], 20], [[KEY_G], 6], [[], 40]]],
+	"bowl": ["twist", -0.5, [[[KEY_W], 20], [[KEY_R, KEY_E], 60], [[KEY_R], 30], [[], 60]]],
+	"seal": ["seal", -0.2, [[[], 30]]],
+}
+
+var main: Node
+var out := OS.get_environment("SHOCK_OUT")
+
+func _ready() -> void:
+	main = MAIN.instantiate()
+	add_child(main)
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	var name := OS.get_environment("SHOCK_SEQ")
+	var seq: Array = SEQS[name]
+	var shots := Array(OS.get_environment("SHOCK_SHOTS").split_floats(",", false)).map(func(x: float) -> int: return int(x))
+	var loop := OS.get_environment("SHOCK_LOOP").split_floats(",", false)
+	for mode in ["off", "on"]:
+		Shock4.on = mode == "on"
+		main.play(Hub.find(seq[0]))
+		var p: Player4 = main.player
+		p.set_physics_process(false)
+		p.walker.slice.look(seq[1])
+		var t := 0
+		var held := []
+		for part in seq[2]:
+			for k in held:
+				if not k in part[0]:
+					Kit.key(k, false)
+			for k in part[0]:
+				Kit.key(k, true)
+			held = part[0]
+			Input.flush_buffered_events()
+			for i in part[1]:
+				if not p.shock.hold():
+					p.step()
+				if t in shots:
+					if OS.has_environment("SHOCK_DEBUG"):
+						print("SHOCK t %d shells %s term %s stop %d cam %s" % [t, p.shock.effect.shells, p.shock.effect.term, p.shock.stop, p.camera.global_position])
+					await _save("%s/%s-%s-%03d.jpg" % [out, name, mode, t], 3)
+				if loop.size() == 2 and t >= loop[0] and t < loop[0] + loop[1]:
+					DirAccess.make_dir_recursive_absolute("%s/loop-%s-%s" % [out, name, mode])
+					await _save("%s/loop-%s-%s/%03d.jpg" % [out, name, mode, t - int(loop[0])], 1)
+				t += 1
+		for k in held:
+			Kit.key(k, false)
+		Input.flush_buffered_events()
+		print("SHOCK %s %s events %s feet %s" % [name, mode, p.walker.events, p.walker.feet])
+	if OS.has_environment("SHOCK_COST"):
+		await _cost()
+	get_tree().quit()
+
+func _save(path: String, frames: int) -> void:
+	for i in frames:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(path, 0.93)
+
+## The pass at its most (three shells, the lens, the train) and at rest, three turns each.
+func _cost() -> void:
+	var p: Player4 = main.player
+	var feet := Pack4.TO_GODOT * Vector3(p.walker.feet.x, p.walker.feet.y, p.walker.feet.z)
+	var peak := 0.0
+	var rest := 0.0
+	for turn in 3:
+		p.shock.effect.feet = feet
+		p.shock.effect.term = Vector4(0.2, 0.05, 1.0, 0.0)
+		p.shock.effect.shells = [[feet, 3.0, 1.0, 0.5, 1.0, 1.0], [feet, 6.0, 1.0, 0.5, 1.0, -1.0], [Vector3(0.6, 0.6, 0.5).normalized(), 2.0, 0.2, 0.9, 3.0, 5.0]]
+		p.shock._attach()
+		for i in 10:
+			await RenderingServer.frame_post_draw
+		peak += await Kit.gpu(get_viewport()) / 3.0
+		p.shock.effect.term = Vector4.ZERO
+		p.shock.effect.shells = []
+		for i in 10:
+			await RenderingServer.frame_post_draw
+		rest += await Kit.gpu(get_viewport()) / 3.0
+	print("SHOCK cost gpu_ms peak %.2f rest %.2f pass %.2f size %s" % [peak, rest, peak - rest, get_viewport().size])
