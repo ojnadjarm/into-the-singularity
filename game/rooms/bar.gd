@@ -43,6 +43,7 @@ func space() -> Space4:
 		_s = Space4.read("res://pack/chamber.json")
 		for b in WALLS:
 			_s.add(Space4.Box.new(b[0], b[1]))
+		breach(_s)
 		var lofts: Array[Pack4.Loft] = [box_loft("bar", "wood", BAR[0], BAR[1])]
 		lofts[0].uv2.fill(Vector2(0, OAK))
 		for x in BANDS:

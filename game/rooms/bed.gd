@@ -47,6 +47,7 @@ func space() -> Space4:
 		_s = Space4.new()
 		for b in _stone():
 			_s.add(Space4.Box.new(b[0], b[1]))
+		breach(_s)
 		bed = Sow4.bed(TREE, AABB(Vector3(BED[0].x, BED[1].x, 0), Vector3(BED[0].y - BED[0].x, BED[1].y - BED[1].x, BED[2])))
 		_s.beds.append(bed)
 	return _s

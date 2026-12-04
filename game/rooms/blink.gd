@@ -36,6 +36,7 @@ func space() -> Space4:
 		_cell = Space4.read("res://pack/chamber.json")
 		for b in WALLS:
 			_cell.add(Space4.Box.new(b[0], b[1]))
+		breach(_cell)
 	return _cell
 
 ## A flame behind him, a moon down through the ceiling's break onto the walled-up doorway, its bounce (the cell is

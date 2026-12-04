@@ -78,6 +78,7 @@ func space() -> Space4:
 		_s = Space4.new()
 		for b in STONE + _ceiling():
 			_s.add(Space4.Box.new(b[0], b[1]))
+		breach(_s)
 		var f: Array = FLIGHT
 		_s.add(Space4.Flight.new(f[0], Vector3(1, 0, 0), Vector3(0, 0, 1), f[1], f[2], f[3], f[4], f[3],
 			Space4.leaning(f[1], (f[5].x + f[5].y) / 2.0, 0.0, (f[5].y - f[5].x) / 2.0)))

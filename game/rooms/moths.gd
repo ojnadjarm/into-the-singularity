@@ -92,6 +92,7 @@ func space() -> Space4:
 		_s = Space4.new()
 		for b in STONE + HIDDEN:
 			_s.add(Space4.Box.new(b[0], b[1]))
+		breach(_s)
 		var dl: Array[Pack4.Loft] = [box_loft("moths_door", "wood", DOOR[0], DOOR[1])]
 		for z in [0.5, 1.8]:
 			dl.append(box_loft("moths_door_band_%d" % dl.size(), "iron", Vector4(DOOR[0].x - 0.015, DOOR[0].y, z - 0.05, DOOR[0].w),

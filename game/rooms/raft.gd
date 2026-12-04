@@ -35,6 +35,7 @@ func space() -> Space4:
 		_s = Space4.new()
 		for b in _stone():
 			_s.add(Space4.Box.new(b[0], b[1]))
+		breach(_s)
 		var lofts: Array[Pack4.Loft] = [box_loft("slab", "stone", SLAB[0], SLAB[1])]
 		for x in BANDS:
 			var lo := Vector4(X0 + x - BAND.x, SLAB[0].y - BAND.y, SLAB[0].z - BAND.z, SLAB[0].w)

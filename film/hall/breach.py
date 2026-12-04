@@ -3,7 +3,7 @@ every stone box is cut off above it (the wall stands to its course there, the ro
 is sheared walls, spans of roof left hanging and the sky between them. Over a floor he can reach (reach: the tops a
 walk, a step up or any drop down takes him to from his start, and the bot's own walk) the line stands at head height
 or over it, but in the sheared lumps, where a wall stands to a sill; a floor or a block under head height is never
-cut. The game's colliders are the room's own boxes (the shell), untouched: what is gone still stops him, unseen.
+cut. The game's colliders are the cut boxes (Room4.breach reads them from the json): what is gone stops nothing.
 
 open_(data): the room's drawn boxes cut at its line, and the line; sweep(room, line): what a room's own dress() laid
 over the line taken away; mend(room, laid): the rule's stones laid back on faces that left bare. dress.py writes the
@@ -22,7 +22,7 @@ RULE = {
     "over": 3.0,  # m behind his start over which the roof is likelier left (the frame he looks out of)
     "lamp": 0.9,  # m about a shaft's or a moon's foot the roof is left (its light is the room's)
     "thin": 0.2,  # m: a cut box thinner than this is gone
-    "shear": 0.45,  # the share of the plan whose walls are sheared under head height (the game's own boxes still stop him)
+    "shear": 0.45,  # the share of the plan whose walls are sheared under head height, to a sill he cannot step over
     "sill": 1.1,  # m over a floor to which a sheared wall still stands
 }
 

@@ -39,7 +39,9 @@ static func _key(code: Key, down: bool) -> void:
 # --- bend.test.ts ---
 
 func test_bend_the_march_along_a_bowl_and_a_tent_never_skips_rock_and_lands_on_the_surface() -> void:
+	Room4.whole = true
 	var s: Space4 = STAKE.new().space()
+	Room4.whole = false
 	# about the first chamber's middle: a bowl of slope 0.4, a tent of slope 1 (rays from the chamber's air)
 	for c in [[Twist4.bowl(Vector4(1.5, 0, 0, 1), 0.4), 0.4, Vector3(3.5, 6, 0)], [Twist4.tent(0.4, Vector4(1.5, 0, 0, 2.4), 2.0), 1.0, Vector3(2.8, 1.1, 0)]]:
 		var f: Callable = c[0].at

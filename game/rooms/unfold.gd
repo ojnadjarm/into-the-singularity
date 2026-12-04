@@ -51,6 +51,7 @@ func space() -> Space4:
 		_s = Space4.new()
 		for b in _stone():
 			_s.add(Space4.Box.new(b[0], b[1]))
+		breach(_s)
 		wheel = Wheel4.Wheel.new(WHEEL, Vector3(0, 1, 0), stub(MID))
 		_s.wheels.append(wheel)
 	return _s

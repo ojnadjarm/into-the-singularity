@@ -49,6 +49,7 @@ func space() -> Space4:
 		_space = Space4.new()
 		for b in WALLS:
 			_space.add(Space4.Box.new(b[0], b[1]))
+		breach(_space)
 		# the bore's cross-section is rock below and above its leaning w window
 		for side in [-1.0, 1.0]:
 			_space.add(Space4.Ramp.new(Vector3(WALL_X0, 0, BORE_Z), Vector3(1, 0, 0), Vector3(0, 0, 1), WALL_X1 - WALL_X0, 0.0,

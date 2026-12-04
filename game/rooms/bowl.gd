@@ -44,6 +44,7 @@ func space() -> Space4:
 		_space = Space4.new()
 		for b in WALLS:
 			_space.add(Space4.Box.new(b[0], b[1]))
+		breach(_space)
 	return _space
 
 ## A flame on the wall behind him, a moon from over his start raking the hall's length of wall and floor (the bend's read) and its bounce.

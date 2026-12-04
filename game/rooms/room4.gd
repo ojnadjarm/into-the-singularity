@@ -17,6 +17,9 @@ var key := false
 var shafts := false
 var _mech: Mechanic4
 
+## Its stone colliders whole, as before the breach (tests).
+static var whole := false
+
 ## The group of the lights the hub hangs for a room.
 const LIGHTS := "room_lights"
 
@@ -55,14 +58,15 @@ func turns() -> Array:
 func lights() -> Array[Lit]:
 	return [flame_behind()]
 
-## A flame 2 m behind his start (short of a wall), at a sconce's height, never thick.
+## A flame 2 m behind his start (short of a wall or his floor's edge), at a sconce's height, never thick.
 func flame_behind(watts := 40.0) -> Lit:
 	var back := -Vector3(cos(heading), sin(heading), 0.0)
 	var at := Vector3(start.x, start.y, start.z + RoomRig4.FLAME_Z)
 	var s := space()
 	for k in 40:
 		var p := at + back * 0.05
-		if s and s.solid(Vector4(p.x, p.y, p.z, start.w) + Vector4(back.x, back.y, back.z, 0.0) * 0.15):
+		var q := Vector4(p.x, p.y, p.z, start.w) + Vector4(back.x, back.y, back.z, 0.0) * 0.15
+		if s and (s.solid(q) or s.solid(Vector4(q.x, q.y, start.z + 0.05, q.w)) or not s.solid(Vector4(q.x, q.y, start.z - 0.05, q.w))):
 			break
 		at = p
 	return Lit.new("flame", at, start.w, watts, RoomRig4.FLAME_REACH)
@@ -107,6 +111,28 @@ func mech() -> Mechanic4:
 	if _mech == null and mechanic != "":
 		_mech = Mechanic4.find(mechanic)
 	return _mech
+
+## Its stone colliders in s as drawn: each one-key stone box of its shell (pack/rooms/<id>.json, film/hall/breach.py)
+## stands as the pieces of it the breach left, none where it is gone; whole without a pack.
+func breach(s: Space4) -> void:
+	var path := "res://pack/rooms/%s.json" % id
+	if whole or not FileAccess.file_exists(path):
+		return
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for b in d.get("shell", []):
+		if b.material != "stone" or b.keys.size() != 1:
+			continue
+		var lo := Vector4(b.keys[0][0][0], b.keys[0][0][1], b.keys[0][0][2], b.span[0])
+		var hi := Vector4(b.keys[0][1][0], b.keys[0][1][1], b.keys[0][1][2], b.span[1])
+		var i := s.shapes.find_custom(func(sh: Object) -> bool:
+			return sh is Space4.Box and sh.lo.is_equal_approx(lo) and sh.hi.is_equal_approx(hi))
+		if i < 0:
+			continue
+		s.remove(s.shapes[i])
+		for c in d.boxes:
+			if c.name == b.name or c.name.begins_with(b.name + "_") and c.name.trim_prefix(b.name + "_").is_valid_int():
+				s.add(Space4.Box.new(Vector4(c.keys[0][0][0], c.keys[0][0][1], c.keys[0][0][2], c.span[0]),
+					Vector4(c.keys[0][1][0], c.keys[0][1][1], c.keys[0][1][2], c.span[1])))
 
 ## A 4D box (pack coordinates) as a loft to draw: one key, square ends at its span.
 static func box_loft(name: String, material: String, lo: Vector4, hi: Vector4) -> Pack4.Loft:

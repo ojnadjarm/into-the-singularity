@@ -59,6 +59,7 @@ func space() -> Space4:
 		_s = Space4.new()
 		for b in STONE:
 			_s.add(Space4.Box.new(b[0], b[1]))
+		breach(_s)
 		for r in ROOTS:
 			Growth4.root("thicket_root_%d" % _s.bodies.size(), r[0], r[1], r[2], r[3], r[4], WOBBLE).add_to(_s)
 		Growth4.root("thicket_bridge", BRIDGE[0], BRIDGE[1], 1, 1.0).add_to(_s)
