@@ -84,14 +84,13 @@ func _piece(d: Dictionary, t: Transform3D, w: float, far: float) -> Piece:
 	Look4.dress(n, d.material)
 	n.remove_meta("look")
 	var mat: ShaderMaterial = d.mesh.surface_get_material(0).duplicate()
-	if Look4.rendered:
-		# out in the void no room's fog, pool or key: the sky's light on it, so its masses read against the dark
-		mat.shader = SHADER
-		mat.set_shader_parameter("soft_light", SOFT)
-		mat.set_shader_parameter("soft", SOFT_COLOR)
-		mat.set_shader_parameter("soft_from", SOFT_FROM.normalized())
-		mat.set_shader_parameter("fill_under", FILL_UNDER)
-		mat.set_shader_parameter("pool_under", 1.0)
+	# out in the void no room's fog, pool or key: the sky's light on it, so its masses read against the dark (in either look)
+	mat.shader = SHADER
+	mat.set_shader_parameter("soft_light", SOFT if Look4.rendered else SOFT * 0.3)  # painted: no stone map, so dimmer
+	mat.set_shader_parameter("soft", SOFT_COLOR)
+	mat.set_shader_parameter("soft_from", SOFT_FROM.normalized())
+	mat.set_shader_parameter("fill_under", FILL_UNDER)
+	mat.set_shader_parameter("pool_under", 1.0)
 	n.set_surface_override_material(0, mat)
 	n.transform = t
 	n.set_instance_shader_parameter("shift", w)

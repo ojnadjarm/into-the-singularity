@@ -21,6 +21,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import breach  # noqa: E402
 import geo as G  # noqa: E402
 import kit  # noqa: E402
 import pack  # noqa: E402
@@ -450,9 +451,12 @@ def lofts(room):
 
 
 def dress(data, extra=None):
-    """The room's dressed lofts (extra: its rooms/<id>.py, or None)."""
+    """The room's dressed lofts (extra: its rooms/<id>.py, or None); data's boxes become the shell's cut at its breach."""
     rule = dict(RULE, **(getattr(extra, "RULE", {}) or {}))
+    data.setdefault("shell", data["boxes"])
+    data["boxes"], line = breach.open_(dict(data, boxes=data["shell"]), dict(breach.RULE, **(getattr(extra, "BREACH", {}) or {})))
     room = Room(data, rule)
+    room.line = line
     rng = np.random.default_rng(2178)
     shown, planes, laid = faces(room)
     holes = openings(room, shown, laid)
@@ -469,11 +473,15 @@ def dress(data, extra=None):
             ribs(room, f, rects, rng)
     for d in room.arches:
         arch_stones(room, d, rng)
+    laid_ = list(room.pieces)
     if extra is not None and hasattr(extra, "dress"):
         room.kind = "stone"
         extra.dress(room, kit)
+    swept, room.moving = breach.sweep(room, line, getattr(room, "moving", []))
+    breach.mend(room, laid_)
     count, left = ruin.apply(room, dict(ruin.RULE, **(getattr(extra, "RUIN", {}) or {})), getattr(room, "moving", []))
-    print("%s ruin: %s, %d triangles left" % (room.id, ", ".join("%s %d" % kv for kv in sorted(count.items())), left))
+    print("%s breach: %d boxes of %d, %d pieces swept; ruin: %s, %d triangles left" % (
+        room.id, len(data["boxes"]), len(data["shell"]), swept, ", ".join("%s %d" % kv for kv in sorted(count.items())), left))
     return ruin.cells(lofts(room)) + list(getattr(room, "moving", []))
 
 
@@ -491,6 +499,8 @@ def write(rid):
     with open(os.path.join(ROOMS, rid + ".json")) as fh:
         data = json.load(fh)
     ls = dress(data, extra_of(rid))
+    with open(os.path.join(ROOMS, rid + ".json"), "w") as fh:
+        json.dump(data, fh)
     pack.write(os.path.join(ROOMS, rid + ".glb"), ls)
     with open(os.path.join(ROOMS, rid + ".glb.import"), "w") as f:
         f.write('[remap]\n\nimporter="keep"\n')

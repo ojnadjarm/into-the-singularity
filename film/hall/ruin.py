@@ -29,8 +29,12 @@ RULE = {
     "wear": {"chip": 0.3, "spall": 0.1, "sink": 0.05, "proud": 0.12},  # the share of a room's stones
     "bay": 2.6,  # m between responds along a free wall
     "statues": 5, "lancets": 6, "chains": 5, "falls": 7, "teeth": 60,
+    "spans": 4, "span_every": 2.8,  # great arches across the room, m apart
+    "colossi": 3,  # great figures on the walls
+    "adrift": 6,  # masses of fallen roof and wall hung over the breach
+    "curtains": 7,  # falls of thick root from the roof's broken edges
     "drift": 0,  # chunks adrift past the room (the room's haze is a box about its lofts: it grows with them)
-    "treads": 260,  # m of step noses
+    "treads": 140,  # m of step noses
     "near": 9.0,  # m from his start within which chains have open links and figures their folds
     "far": 26.0,  # m past which small pieces are not drawn
     "small": 9.0,  # m past which a step's nose and a face's ashlar are not drawn
@@ -525,6 +529,45 @@ def chunk(rng, kind, size=1.0):
     return [(m, V - c, F, t, k) for m, V, F, t, k in o]
 
 
+def great_arch(rng, S, deep=0.6, width=0.44, keep=(1.0, 1.0), point=0.74):
+    """A great arch across x 0..S from z 0 (y its thickness; point: its radius over its span, 0.5 round): two orders
+    of voussoirs, the share `keep` of each side standing, and the rag of wall each haunch still carries."""
+    o, R, a0, a1 = [], point * (S - 2 * width), width, S - width
+    n = max(int(round(0.5 * np.pi * R / 0.55)), 4)
+    Ro = R + width
+    for vs, y, tone in ((kit.voussoirs(a0, a1, 0.0, R, n=n, width=width), deep / 2, (0.95, 1.3)),
+                        (kit.voussoirs(a0 + 0.16, a1 - 0.16, 0.0, R - 0.16, n=n, width=0.16), deep * 0.3, (0.7, 0.95))):
+        for side, k in ((0, keep[0]), (1, keep[1])):
+            for p in vs[side * n:side * n + int(round(k * n))]:
+                o.append(("stone", *kit.block(p, -y - 0.03 * rng.random(), y + 0.03 * rng.random(), 0.02), rng.uniform(*tone), "span"))
+    for side, k in ((0, keep[0]), (1, keep[1])):  # the haunch's wall, in courses, ragged at its top
+        top = min(k, rng.uniform(0.35, 0.8)) * Ro * 0.9
+        zs = np.arange(0.0, top, 0.5)
+        for za, zb in zip(zs[:-1], zs[1:]):
+            xa, xb = Ro - np.sqrt(Ro * Ro - za * za), Ro - np.sqrt(Ro * Ro - zb * zb)
+            if xb < 0.12:
+                continue
+            P = np.array([(0.0, za), (xa, za), (xb, zb), (0.0, zb)])
+            if xa < 0.02:
+                P = P[[0, 2, 3]]
+            if side:
+                P = (P * [-1, 1] + [S, 0])[::-1]
+            o.append(("stone", *kit.block(P, -deep * 0.42 - 0.03 * rng.random(), deep * 0.42, 0.015), rng.uniform(0.75, 1.1), "span"))
+    return o
+
+
+def colossus(rng, h=3.0, state="whole"):
+    """A great cowled mourner on a bracket of three corbels, its feet at z 0, its back to the wall: never a face."""
+    k, o = h / 1.3, []
+    d = 0.42 * k
+    for q, wk, z0, z1 in ((0.3 * d, 0.5, -0.56, -0.38), (0.65 * d, 0.76, -0.38, -0.2), (d, 1.0, -0.2, 0.0)):
+        o.append(("stone", *hull([(sg * wk * 0.3 * k, y, z) for sg in (-1, 1) for y in (0.0, q) for z in (z0, z1 - 0.012)]), rng.uniform(0.95, 1.25), "colossus"))
+    for mat, V, F, tone, _ in figure(rng, h, state, True):
+        V = np.column_stack([V[:, 0], np.maximum(V[:, 1], -0.13 * k), V[:, 2]])
+        o.append((mat, V + [0.0, 0.13 * k + 0.02, 0.0], F, tone * rng.uniform(1.1, 1.3) if mat == "stone" else tone, "colossus"))
+    return o
+
+
 def nosing(rng, L, out=0.034, deep=0.05, gone=0.12):
     """A step's nose along x from 0 to L, its edge at z 0 (y out of the riser): a roll worn low where feet fell, in
     lengths, some broken away."""
@@ -660,16 +703,18 @@ class Ruin:
 
     # -- laying --
 
-    def put(self, made, fr=None, span=ALL, tone=None, far=0.0, taper=0.0, relief=False, check=True, on=None):
+    def put(self, made, fr=None, span=ALL, tone=None, far=0.0, taper=0.0, relief=False, check=True, on=None, each=False):
         """The maker's pieces through the frame, if they fit the triangles left and stand free (check False: of the
         collider zones only); on: a point in the box they face, whose material and tone they take; True if laid."""
         made = [(m, (fr(V) if fr is not None else np.asarray(V, float)), F, t, k) for m, V, F, t, k in made]
+        if each:  # a piece that cannot stand is left out: the rest stands broken
+            made = [pc for pc in made if self.free(pc[1].min(0), pc[1].max(0), relief, not check)]
         if not made:
             return False
         need = sum(len(F) for _, _, F, _, _ in made)
         A = np.vstack([V for _, V, _, _, _ in made])
         lo, hi = A.min(0), A.max(0)
-        if need > self.left or not self.free(lo, hi, relief, not check):
+        if need > self.left or not (each or self.free(lo, hi, relief, not check)):
             return False
         tone, skin = self.tone if tone is None else tone, "stone"
         if on is not None and self.skins:
@@ -692,13 +737,22 @@ class Ruin:
 
     # -- sites --
 
-    def walls(self, shown, planes):
-        """Each upright face's free runs: (frame of its foot, span, length, floor z, top z, open to the sky)."""
+    def walls(self, shown, planes, joined=False):
+        """Each upright face's free runs: (frame of its foot, span, length, floor z, top z, open to the sky); joined:
+        a wall the breach cut into columns as one run, to its lowest column's top."""
         out = []
         for (key, span), rects in sorted(shown.items()):
             f = planes[key]
             if f.a == 2:
                 continue
+            if joined:
+                runs = []
+                for r in sorted(rects):
+                    if runs and abs(r[0] - runs[-1][1]) < 1e-6 and abs(r[2] - runs[-1][2]) < 1e-6 and min(r[3], runs[-1][3]) > self.start[2] + HEAD + 0.05:
+                        runs[-1] = (runs[-1][0], r[1], r[2], min(runs[-1][3], r[3]))
+                    else:
+                        runs.append(tuple(r))
+                rects = runs
             for u0, u1, v0, v1 in rects:
                 us = np.arange(u0 + 0.1, u1, 0.2)
                 sig = []
@@ -850,6 +904,121 @@ class Ruin:
                 else:
                     continue
                 break
+
+    def w_of(self, span):
+        """A w the span holds, his own if it can be."""
+        return float(np.clip(self.room.start[3], span[0], span[1]))
+
+    def spans(self, walls):
+        """Great arches thrown across the room over his head, wall to wall, most of them broken."""
+        R, rng = self.R, self.rng
+        used = []
+        for s in walls:
+            if len(used) >= R["spans"]:
+                break
+            if s["L"] < 1.0 or s["h"] < HEAD + 0.05:
+                continue
+            fr = s["fr"]
+            along, n = fr.M[:, 0], fr.M[:, 1]
+            for x in np.linspace(0.5, s["L"] - 0.5, max(int(s["L"] / 0.95), 1) + 1):
+                p = fr([[x, 0.0, HEAD + 0.06]])[0]
+                S = self.ray(p + n * 0.02, n, self.w_of(s["span"])) + 0.02
+                if not 2.4 <= S <= 12.0:
+                    continue
+                mid = p + n * S / 2
+                if any(np.linalg.norm(mid - q) < R["span_every"] * 0.85 for q in used):
+                    continue
+                bot, _ = self.column(mid[0], mid[1], s["span"])
+                bot = bot[bot > p[2]]
+                room = float(bot.min()) - p[2] - 0.5 if len(bot) else np.inf  # under a roof left whole: a lower arch
+                point = next((k for k in (0.74, 0.6, 0.5) if np.sqrt(k * k - (k - 0.5) ** 2) * (S - 0.88) < room), None)
+                if point is None:
+                    continue
+                keep = (1.0, 1.0) if rng.random() < 0.3 else tuple(rng.permutation([rng.uniform(0.45, 0.95), rng.uniform(0.0, 0.6)]))
+                M = np.column_stack([n, along, (0, 0, 1.0)])
+                if self.put(great_arch(rng, S, keep=keep, point=point), lambda V, M=M, p=p: np.asarray(V, float) @ M.T + p, s["span"], check=False, each=True):
+                    used.append(mid)
+                    if len(used) >= R["spans"]:
+                        break
+
+    def colossi(self, walls):
+        """Great figures on brackets over head height, their backs to the walls."""
+        R, rng = self.R, self.rng
+        used = []
+        for s in walls:
+            if len(used) >= R["colossi"]:
+                break
+            if s["L"] < 1.5 or s["h"] < HEAD + 0.05:
+                continue
+            fr = s["fr"]
+            p = fr([[s["L"] * rng.uniform(0.35, 0.65), 0.0, HEAD + 0.62]])[0]
+            if any(np.linalg.norm(p - q) < 3.5 for q in used):
+                continue
+            up = self.ray(p + fr.M[:, 1] * 0.5, np.array([1e-9, 1e-9, 1.0]), self.w_of(s["span"]))
+            h = min(rng.uniform(2.5, 3.5), up - 0.25)
+            if h < 1.7:
+                continue
+            state = rng.choice(["whole", "whole", "headless"])
+            if self.put(colossus(rng, h, state), Frame(p, fr.M[:, 0], fr.M[:, 1]), s["span"]):
+                used.append(p)
+
+    def adrift(self):
+        """Masses of the fallen roof and walls hung in the air over the breach."""
+        R, rng, L = self.R, self.rng, getattr(self.room, "line", None)
+        kinds, got = ["wall", "arch", "column", "wall", "stair", "blocks"], 0
+        if L is None:  # no shell to breach: about and over the boxes themselves
+            a, b = self.lo.min(0), self.hi.max(0)
+            for _ in range(R["adrift"] * 8):
+                if got >= R["adrift"]:
+                    break
+                size = rng.uniform(2.2, 4.6)
+                xy = rng.uniform(a[:2] - 3.0, b[:2] + 3.0)
+                _, top = self.column(xy[0], xy[1], ALL)
+                at = np.array([xy[0], xy[1], (top.max() if len(top) else self.start[2]) + HEAD + size * rng.uniform(1.2, 3.0)])
+                Rm = turned(rng, 0.7)
+                got += self.put([(m, V @ Rm.T + at, F, t, "adrift") for m, V, F, t, _ in chunk(rng, kinds[got % len(kinds)], size)], far=R["far"])
+            return
+        i, j = np.nonzero(np.isfinite(L.H))
+        for k in rng.permutation(len(i))[:R["adrift"] * 8]:
+            if got >= R["adrift"]:
+                break
+            size = rng.uniform(1.2, 2.1)
+            at = np.array([L.x0 + (i[k] + rng.random()) * L.cell, L.y0 + (j[k] + rng.random()) * L.cell, L.H[i[k], j[k]] + size * rng.uniform(1.0, 2.6)])
+            Rm = turned(rng, 0.7)
+            made = [(m, V @ Rm.T + at, F, t, "adrift") for m, V, F, t, _ in chunk(rng, kinds[got % len(kinds)], size)]
+            got += self.put(made)
+
+    def curtains(self):
+        """Thick dead roots let down through the breach from the roof's broken edges."""
+        R, rng, L = self.R, self.rng, getattr(self.room, "line", None)
+        if L is None:
+            return
+        H, sites = L.H, []
+        n, m = H.shape
+        for i in range(n):
+            for j in range(m):
+                if np.isfinite(H[i, j]):
+                    continue
+                for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    a, b = i + di, j + dj
+                    if 0 <= a < n and 0 <= b < m and np.isfinite(H[a, b]):
+                        c = np.array([L.x0 + (i + 0.5 + 0.5 * di) * L.cell, L.y0 + (j + 0.5 + 0.5 * dj) * L.cell])
+                        sites.append((self.near([c[0], c[1], self.start[2]]), c, np.array([di, dj, 0.0]), H[a, b]))
+        got = 0
+        for _, c, out, h in sorted(sites, key=lambda q: q[0]):
+            if got >= R["curtains"]:
+                break
+            q = c - out[:2] * 0.2
+            bot, _ = self.column(q[0], q[1], ALL)
+            bot = bot[bot > self.start[2] + HEAD]
+            if not len(bot):
+                continue
+            z = float(bot.min())
+            low = max(h - 0.2, self.start[2] + HEAD + 0.1)
+            if z - low < 0.8:
+                continue
+            fr = Frame([c[0], c[1], z - 0.02], np.cross([0, 0, 1.0], out), out)
+            got += self.put(tendrils(rng, int(rng.integers(4, 8)), min(z - low, 3.4), spread=0.42, r=0.085), fr, far=self.R["far"], check=False)
 
     def bays(self, walls):
         """Free walls in bays: a strip and a respond at each bay's side, a string at head height, a corbel table under
@@ -1056,9 +1225,13 @@ def apply(room, rule, moving=()):
     rng = np.random.default_rng(2307 + sum(ord(c) for c in room.id))
     r = Ruin(room, rule, rng, moving)
     shown, planes, _ = dress.faces(room)
+    walls, runs = r.walls(shown, planes), r.walls(shown, planes, True)
+    r.spans(runs)
+    r.colossi(runs)
+    r.adrift()
+    r.curtains()
     r.wear()
     r.wear_hand()
-    walls = r.walls(shown, planes)
     r.bays(walls)
     r.hang(r.soffits(shown, planes), walls)
     r.edges(r.lips(shown, planes))
@@ -1081,6 +1254,9 @@ def over(rid, boxes, start, lofts=(), rule=None, skins=None):
     r.held = (r.held[0][~own], r.held[1][~own])  # the boxes' own pieces hold nothing off
     shown, planes, _ = dress.faces(room)
     walls = r.walls(shown, planes)
+    r.spans(walls)
+    r.colossi(walls)
+    r.adrift()
     r.bays(walls)
     r.hang(r.soffits(shown, planes), walls)
     r.edges(r.lips(shown, planes))

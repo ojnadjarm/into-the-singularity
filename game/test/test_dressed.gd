@@ -32,4 +32,4 @@ func test_every_pack_is_made_from_the_boxes_its_room_has_now() -> void:
 		assert_not_null(f, "%s: its boxes beside its pack" % r.id)
 		var made: Dictionary = JSON.parse_string(f.get_as_text())
 		var now = JSON.parse_string(JSON.stringify(ROOM_BOXES.room(r)))
-		assert_eq(now.boxes, made.boxes, "%s: run tools/room_boxes.tscn and film/hall/dress.py again" % r.id)
+		assert_eq(now.boxes, made.get("shell", made.boxes), "%s: run tools/room_boxes.tscn and film/hall/dress.py again" % r.id)

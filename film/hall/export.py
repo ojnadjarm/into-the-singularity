@@ -35,8 +35,8 @@ BAKED = ("stone", "step", "cloak", "wood")  # the same at every w: the lamps' li
 FINE, LEAST = 0.4, 0.04  # an edge near a lamp splits while longer than FINE of its distance to it and LEAST m
 ROOTS = ((0.1, 0.0, CELL), (0.03, 25.0, CELL / 2), (0.0, 12.0, CELL / 2))  # roots of r m or more: drawn within m (0: always), in cells of m
 FADE = 2.0  # m over which a root chunk fades out past its distance (loft4.gd's FADE)
-RUIN = {"chamber": ((7.6, -8.5, -4.6, 0.0), {"cut": 10_000, "eyes": [(7.6, -8.5, -4.6, 1.4), (-1.0, -8.5, -0.02, 1.4)]}),  # the ruin kit over each pack's boxes (T2307): from his start, its rule
-        "hall": ((9.0, -12.3, 0.5, 3.2), {"cut": 8_000, "treads": 150, "chains": 3, "cell": 8.0})}
+RUIN = {"chamber": ((7.6, -8.5, -4.6, 0.0), {"cut": 18_000, "adrift": 14, "eyes": [(7.6, -8.5, -4.6, 1.4), (-1.0, -8.5, -0.02, 1.4)]}),  # the ruin kit over each pack's boxes (T2307): from his start, its rule
+        "hall": ((9.0, -12.3, 0.5, 3.2), {"cut": 16_000, "adrift": 14, "treads": 150, "chains": 3, "cell": 8.0})}
 
 
 def hall():

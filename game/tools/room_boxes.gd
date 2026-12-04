@@ -1,7 +1,8 @@
 extends Node
 ## Writes pack/rooms/<id>.json for every hub room with lofts() (film/hall/dress.py dresses them): its drawn boxes (name,
 ## material, span, ws, one [lo, hi] a key), his start, its lights, its bodies' boxes by kind (a root: the end it
-## grows from, its side, its twigs, for film/hall/growth.py); then quits.
+## grows from, its side, its twigs, for film/hall/growth.py), the bot's walk (his feet and up every 6th tick, for
+## film/hall/breach.py); then quits.
 
 const OUT := "res://pack/rooms"
 
@@ -35,8 +36,14 @@ static func room(r: Room4) -> Dictionary:
 		bodies.append(body(r, b, ""))
 	for bed in space.beds:
 		bodies.append(body(r, bed.tree, "tree"))
+	var walk := []
+	var n := [0]
+	r.play(r.path, func(w: Walker4) -> void:
+		if n[0] % 6 == 0:
+			walk.append(_v(w.feet) + _v(w.up))
+		n[0] += 1)
 	return {"id": r.id, "start": _v(r.start), "heading": r.heading, "up": _v(r.up), "lamp_lit": r.lamp_lit,
-		"boxes": boxes, "lights": lights, "bodies": bodies}
+		"boxes": boxes, "lights": lights, "bodies": bodies, "walk": walk}
 
 ## A drawn loft as boxes: one [lo, hi] a key (absolute), its span and ws.
 static func loft(lo: Pack4.Loft) -> Dictionary:

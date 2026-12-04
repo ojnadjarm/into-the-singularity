@@ -28,9 +28,9 @@ LOD = {0: {"course": 0.62, "block": 1.35, "proud": 0.07, "inset": 0.0},
 SPAN = 3.0  # a design's half span along w, about where it is placed
 DESIGNS = [("keep", 3), ("arcade", 3), ("stairs", 3), ("island", 3), ("bridge", 2), ("colossus", 3), ("gate", 2), ("shard", 2), ("debris", 3)]
 RULE = {
-    "clear": 3.0,  # m about a room's boxes nothing of it enters
-    "rings": [  # how many, m off the room's box, their size, the kinds
-        {"n": 12, "gap": (2.0, 9.0), "reach": (9.0, 22.0), "size": (0.7, 1.1), "kinds": ("stairs", "island", "colossus", "debris", "arcade", "shard", "bridge")},
+    "clear": 1.5,  # m about a room's boxes nothing of it enters
+    "rings": [  # how many, m off the room's box, their size, the kinds (off: its own share off his w)
+        {"n": 12, "gap": (1.5, 8.0), "reach": (7.0, 20.0), "size": (0.9, 1.4), "off": 0.1, "kinds": ("stairs", "island", "colossus", "debris", "arcade", "shard", "bridge")},
         {"n": 14, "gap": (14.0, 38.0), "reach": (28.0, 62.0), "size": (0.9, 1.4), "kinds": ("keep", "arcade", "gate", "bridge", "stairs", "island", "shard", "colossus", "debris")},
         {"n": 8, "gap": (55.0, 110.0), "reach": (85.0, 170.0), "size": (1.7, 2.8), "kinds": ("keep", "gate", "arcade", "bridge", "keep", "island")},
     ],
@@ -784,7 +784,7 @@ def place(rid, boxes, eyes, book, rule=RULE):
     out, used = [], {}
     for ring in rule["rings"]:
         got = 0
-        for kth in range(ring["n"] * 60):
+        for kth in range(ring["n"] * 240):
             if got >= ring["n"]:
                 break
             eye, w0, front, any_ = ways[kth % len(ways)]
@@ -803,14 +803,21 @@ def place(rid, boxes, eyes, book, rule=RULE):
                     leave = float(np.min(np.where(d > 0, (hi - mid) / d, (lo - mid) / d)))
                 at = mid + d * (leave + rng.uniform(*ring["gap"]) + r * 0.85)
             gap = np.linalg.norm(np.maximum(np.maximum(blo - at, at - bhi), 0.0), axis=1).min()
-            if gap < 0.6 * r + rule["clear"]:
-                continue
-            if any(np.linalg.norm(at - np.array(p["at"])) < 0.75 * (r + p["_r"]) for p in out):
-                continue
+            if gap < 0.6 * r + rule["clear"]:  # as large as its gap lets it be, down to half the ring's least
+                size = (gap - rule["clear"]) / (0.6 * book[name]["r"]) * 0.98
+                r = book[name]["r"] * size
+                if size < 0.5 * ring["size"][0]:
+                    continue
+            room = min((np.linalg.norm(at - np.array(p["at"])) / 0.75 - p["_r"] for p in out), default=np.inf)
+            if room < r:  # and as large as its neighbours let it be
+                size *= room / r * 0.98
+                r = book[name]["r"] * size
+                if size < 0.5 * ring["size"][0]:
+                    continue
             R = G.rotz(rng.uniform(0, 2 * np.pi)) @ ruin.turned(rng, 0.2)
             if rng.random() < rule["askew"]:
                 R = ruin.turned(rng, np.pi) @ R if rng.random() < 0.3 else G.rotx(rng.choice([1, 2, 3]) * np.pi / 2) @ R
-            off = rng.random() < rule["off"]
+            off = rng.random() < ring.get("off", rule["off"])
             w = w0 + (rng.choice([-1, 1]) * rng.uniform(SPAN + 0.4, SPAN + 2.2) if off else rng.uniform(-1.4, 1.4))
             near = min(np.linalg.norm(at - e_) for e_, _, _, _ in ways) - r
             out.append({"design": name, "at": [round(float(x), 3) for x in at], "basis": [[round(float(x), 5) for x in row] for row in R * size],

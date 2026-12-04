@@ -45,3 +45,10 @@ strings, corbel tables, figures in aedicules, blind lancets) on free walls over 
 ceilings, broken courses under its lips, worn noses on its steps, chunks adrift where he sees out. A room changes the
 rule with `RUIN = {...}` in its `rooms/<id>.py` (`{"statues": 0}`, `{"cut": 50_000}`); it never places a kit piece by
 hand. The chamber and the hall get it from `export.py` (`RUIN`, `ruin.over`). Check: `python -m unittest test_ruin`.
+
+## The breach (T2322)
+
+`breach.py` opens every room's shell by rule before it is dressed (roof gone but over a fifth of the plan and under a
+shaft's or a moon's light, walls sheared in lumps, never under a 1.1 m sill; the game's colliders stay whole). A piece
+your `dress()` lays over what is gone is swept; `BREACH = {...}` in `rooms/<id>.py` overrides `breach.RULE`.
+`./export.sh` builds every pack: chamber, hall, boxes, dressed rooms, growth, fortress.
