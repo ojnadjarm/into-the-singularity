@@ -54,6 +54,7 @@ func _ready() -> void:
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	camera.fov = _player.camera.fov
 	add_child(camera)
+	_player.shock.beat.connect(_beat)
 	_show()
 	_physics_process(0.0)
 	_process(0.0)
@@ -75,6 +76,21 @@ func _unhandled_input(e: InputEvent) -> void:
 	if (e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_V) or (e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_RIGHT_STICK):
 		follows = not follows
 		get_viewport().set_input_as_handled()
+
+## A beat of the feedback layer (Shock4.beat) his walker's events do not carry: his body phases to it.
+func _beat(kind: String, _at: Vector3, end: float) -> void:
+	if not follows:
+		return
+	match kind:
+		"refused":
+			him.phase(Bearer.Kind.STUTTER, 1.0, -1.0, Vector4(0, 0, 0, end))
+			dust.shed(8)
+		"walled":
+			him.phase(Bearer.Kind.SHIVER)
+		"stake", "pull":
+			him.phase(Bearer.Kind.TEAR, 0.8)
+		"leave", "take":
+			him.phase(Bearer.Kind.SWEEP, 0.8)
 
 ## His moves at the walker's own rate: he goes where it went this tick; its events are his.
 func _physics_process(delta: float) -> void:

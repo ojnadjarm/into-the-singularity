@@ -7,11 +7,13 @@ const SHADER := preload("res://fx/shock.glsl")
 const COPY := preload("res://atmos/lens_copy.glsl")
 
 ## Up to 3 shells, each [middle or a plane's normal (world), radius or the plane's place along its normal (world),
-## m wide, bend, light, end (+ 4: a plane)]; the lens, the train's height and phase; his feet (world), the train's
-## middle: it takes the third shell's place. Whole values replaced by Shock4, read on the render thread.
+## m wide, bend, light, end (+ 4: a plane)]; the lens, the rings' height and phase; the rings' middle (world) and
+## [rad a m, round middle (m), m where they start to end, m where they end, light]: they take the third shell's place.
+## Whole values replaced by Shock4, read on the render thread.
 var shells: Array = []
 var term := Vector4.ZERO
 var feet := Vector3.ZERO
+var rings := [0.0, 0.0, 0.0, 0.0, 0.0]
 
 var _rd: RenderingDevice
 var _shader: RID
@@ -57,6 +59,7 @@ func _notification(what: int) -> void:
 func _render_callback(_type: int, data: RenderData) -> void:
 	var now := shells
 	var t := term
+	var g := rings
 	if not _pipe.is_valid() or (now.is_empty() and t.x == 0.0 and t.y == 0.0):
 		return
 	var buffers := data.get_render_scene_buffers() as RenderSceneBuffersRD
@@ -72,8 +75,8 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	for i in 3:
 		if i == 2 and t.y != 0.0:
 			var f := to_view * (feet - cam.origin)
-			a.append_array([f.x, f.y, f.z, 0.0])
-			b.append_array([0.0, 0.0, 0.0, 0.0])
+			a.append_array([f.x, f.y, f.z, g[3]])
+			b.append_array([g[0], g[1], g[2], g[4]])
 			continue
 		if i >= now.size():
 			a.append_array([0.0, 0.0, 0.0, 0.0])

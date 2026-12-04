@@ -3,8 +3,9 @@ extends Node
 ## T2314: the feedback layer. It watches his walker and the mechanics each tick and answers a move with what the move
 ## does along w, shown: a hit-stop, his camera thrown on springs (FOV, a push, a roll, a nod), and space bent by
 ## ShockPass. One language: his slice moving along w sends shells of bent space from his feet, outward ana, inward
-## kata (a slide: a train of small ones; a blink: one great one behind the cut, a plane of light crossing the room the
-## seam's way); a stake's shell runs to the bend's reach and stands there as its crease; a bowl is a lens over his view.
+## kata (a slide: a train of rings; a blink: one great one behind the cut, a plane of light crossing the room the
+## seam's way; a refusal: one that meets stone and comes back); a slice bent stands in rings, one each share of a unit
+## of w it rises (a bowl's about its middle, a bend's from its stake to the crease at its reach).
 
 ## FOURD_SHOCK=off: none of it (a check's before).
 static var on := OS.get_environment("FOURD_SHOCK") != "off"
@@ -12,12 +13,13 @@ static var on := OS.get_environment("FOURD_SHOCK") != "off"
 ## A blink's cut crosses the room this way at the ana end, back at the kata end (seam.gdshaderinc's SEAM_WAY, pack).
 const WAY := Vector3(0.7, 0.42, 0.58)
 ## A beat: ticks stopped; impulses on his FOV (deg/s), push (m/s back), roll and nod (rad/s); its shell [from, to (m),
-## s, m wide, bend, light, ease]: from his feet, by the end's sign (kata: run backward).
+## s, m wide, bend, light, ease]: from his feet, by the end's sign (kata: run backward); back: it goes and comes back;
+## lens: a kick on his view's bulge (under 0 a pinch).
 const BEATS := {
 	"blink": {"stop": 2, "fov": 260.0, "push": 1.6, "shell": [0.6, 15.0, 1.0, 1.1, 0.5, 0.8, 1.6]},
-	"refused": {"stop": 1, "fov": -90.0, "push": -0.9, "roll": 0.9, "shell": [0.3, 1.8, 0.28, 0.35, 0.7, 0.0, 3.0]},
-	"walled": {"stop": 1, "push": -0.5, "roll": 0.5, "shell": [0.3, 1.2, 0.2, 0.3, 0.5, 0.0, 3.0]},
-	"stake": {"stop": 2, "fov": 70.0, "nod": -1.4, "shell": [0.0, Twist4.R, 0.6, 0.45, 0.8, 0.9, 2.4]},
+	"refused": {"stop": 3, "fov": -220.0, "push": -2.4, "roll": 2.2, "lens": -9.0, "back": true, "shell": [0.4, 5.0, 0.5, 0.5, 1.8, 0.35, 0.6]},
+	"walled": {"stop": 1, "fov": -90.0, "push": -1.0, "roll": 1.0, "lens": -4.0, "back": true, "shell": [0.3, 2.4, 0.32, 0.35, 1.2, 0.6, 0.6]},
+	"stake": {"stop": 2, "fov": 70.0, "nod": -1.4, "shell": [0.0, Twist4.R, 0.6, 0.45, 1.0, 0.55, 2.4]},
 	"pull": {"stop": 1, "fov": -60.0, "nod": 0.9, "shell": [Twist4.R, 0.0, 0.35, 0.45, 0.8, 0.5, 0.6]},
 	"leave": {"stop": 1, "nod": -0.7, "shell": [0.0, 4.0, 0.5, 0.4, 0.6, 0.5, 2.0]},
 	"take": {"nod": 0.5, "shell": [4.0, 0.0, 0.35, 0.4, 0.6, 0.3, 0.6]},
@@ -33,11 +35,17 @@ const BEATS := {
 const CUT := [-4.0, 14.0, 0.3, 0.07, 1.2, 1.0]
 ## A held blink draws his view in (the lens, deg of FOV) by its dial's share of the reach; a bowl tips it by its slope's.
 const DRAW := Vector2(-0.3, -6.0)
-const BOWL := 0.32
-## The train under a slide at full speed: its height (m), crests a unit of w, deg of FOV.
-const TRAIN := Vector3(0.07, 1.5, 4.0)
+const BOWL := 0.4
+## The train under a slide at full speed: its height (m), crests a unit of w, deg of FOV; m between its crests, where
+## it starts to end and ends, its light.
+const TRAIN := Vector3(0.2, 1.5, 7.0)
+const WAVE := 1.6
+const TRAIN_FAR := Vector3(9.0, 18.0, 1.0)
+## The rings of a bent slice: their height (m), rings a unit of w, the w at which they are whole; a bowl's end, light.
+const RINGS := Vector3(0.09, 2.0, 0.25)
+const BOWL_FAR := Vector3(9.0, 16.0, 1.0)
 ## The crease at a stake's reach at the steepest bend: m wide, bend, light.
-const CREASE := Vector3(0.4, 0.5, 0.35)
+const CREASE := Vector3(0.5, 1.6, 1.4)
 ## A seal farther than this along w from him wakes unseen.
 const SEAL_W := 1.5
 
@@ -73,11 +81,12 @@ class Shell:
 	var light := 0.0
 	var ease := 1.0
 	var end := 0.0
+	var back := false
 	var t := 0.0
 
 	func row() -> Array:
 		var u := clampf(t / life, 0.0, 1.0)
-		var r := lerpf(from, to, 1.0 - pow(1.0 - u, ease))
+		var r := lerpf(from, to, pow(sin(PI * u), ease) if back else 1.0 - pow(1.0 - u, ease))
 		# it rises in two ticks and dies over its last third
 		var g := minf(1.0, t * 30.0) * (1.0 - smoothstep(0.66, 1.0, u))
 		return [at, k + r if plane else r, wide, bend * g, light * g, end + (4.0 if plane else 0.0)]
@@ -91,6 +100,7 @@ var fov := Spring.new(3.2, 0.5)
 var push := Spring.new(4.5, 0.6)
 var roll := Spring.new(5.5, 0.35)
 var nod := Spring.new(5.0, 0.45)
+var kick := Spring.new(6.0, 0.4)
 var shells: Array[Shell] = []
 ## Ticks his walker still waits.
 var stop := 0
@@ -100,6 +110,8 @@ var lean := 0.0
 var train := 0.0
 var phase := 0.0
 var _crease: Array = []
+## The rings now: their middle (world), ShockPass.rings, their height (m, signed by the end), their phase.
+var _rings: Array = []
 var _feet := Vector3.ZERO
 var _seen := 0
 var _w := NAN
@@ -187,10 +199,17 @@ func tick(w: Walker4, i: Intent, mechanics: Array) -> void:
 	if absf(lean) < 1e-2 and want_lean == 0.0:
 		lean = 0.0
 	_crease = []
+	_rings = [feet, [TAU / WAVE, 0.0, TRAIN_FAR.x, TRAIN_FAR.y, TRAIN_FAR.z * minf(absf(train) * 3.0, 1.0)], TRAIN.x * train, phase]
 	if twist and twist.staked and twist.wb != twist.stake.w:
-		var slope := (twist.wb - twist.stake.w) / (Twist4.R * Twist4.KMAX)
-		_crease = [Pack4.TO_GODOT * Vector3(twist.stake.x, twist.stake.y, twist.stake.z), Twist4.R, CREASE.x,
-			CREASE.y * absf(slope), CREASE.z * absf(slope), signf(slope)]
+		var rise := twist.wb - twist.stake.w
+		var share := sqrt(absf(rise) / (Twist4.R * Twist4.KMAX))
+		var at := Pack4.TO_GODOT * Vector3(twist.stake.x, twist.stake.y, twist.stake.z)
+		_crease = [at, Twist4.R, CREASE.x, CREASE.y * share, CREASE.z * share, signf(rise)]
+		_rings = [at, [TAU * RINGS.y * absf(rise) / Twist4.R, 0.0, Twist4.R - CREASE.x, Twist4.R, minf(absf(rise) / RINGS.z, 1.0)], RINGS.x * signf(rise) * minf(absf(rise) / RINGS.z, 1.0), 0.0]
+	elif twist and twist.k != 0.0:
+		var c := twist.c if twist.stay else w.feet
+		var whole := minf(absf(twist.k) * 2.0 / RINGS.z, 1.0)
+		_rings = [Pack4.TO_GODOT * Vector3(c.x, c.y, c.z), [TAU * RINGS.y * absf(twist.k), Twist4.ROUND, BOWL_FAR.x, BOWL_FAR.y, BOWL_FAR.z * whole], RINGS.x * signf(twist.k) * whole, 0.0]
 	_seals(w)
 	_advance()
 
@@ -204,6 +223,7 @@ func fire(kind: String, at: Vector3, end: float) -> void:
 	push.v += b.get("push", 0.0)
 	roll.v += b.get("roll", 0.0) * (-1.0 if end < 0.0 else 1.0)
 	nod.v += b.get("nod", 0.0)
+	kick.v += b.get("lens", 0.0)
 	if b.has("shell"):
 		var s: Array = b.shell
 		var sh := Shell.new()
@@ -216,6 +236,7 @@ func fire(kind: String, at: Vector3, end: float) -> void:
 		sh.light = s[5]
 		sh.ease = 1.0 / s[6] if end < 0.0 else s[6]
 		sh.end = end
+		sh.back = b.get("back", false)
 		_add(sh)
 	beat.emit(kind, at, end)
 
@@ -257,7 +278,7 @@ func _seals(w: Walker4) -> void:
 ## A tick of the springs and the shells; what bends handed to the pass.
 func _advance() -> void:
 	var dt := Walker4.DT
-	for s in [fov, push, roll, nod]:
+	for s in [fov, push, roll, nod, kick]:
 		s.step(dt)
 	for sh in shells:
 		sh.t += dt
@@ -267,8 +288,9 @@ func _advance() -> void:
 		rows.append(_crease)
 	for sh in shells:
 		rows.append(sh.row())
-	effect.feet = _feet
-	effect.term = Vector4(lens, TRAIN.x * train, phase, 0.0)
+	effect.feet = _rings[0] if _rings else _feet
+	effect.rings = _rings[1] if _rings else effect.rings
+	effect.term = Vector4(lens + kick.x, _rings[2] if _rings else 0.0, _rings[3] if _rings else 0.0, 0.0)
 	effect.shells = rows.slice(maxi(0, rows.size() - 3))
 	if effect.busy():
 		_attach()

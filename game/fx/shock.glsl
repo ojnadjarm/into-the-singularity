@@ -2,21 +2,27 @@
 #version 450
 // T2314: space bent by a mechanic's move: the drawn frame read again through shells of bent space that stand in the
 // world (a sphere growing from a place, a plane sweeping the room: the cut), each met by depth, so stone bends where the
-// shell crosses it and the light gathers on its crest; a train of small shells about his feet while his slice moves
-// along w (outward ana, inward kata); his whole view bulged or pinched as a lens (a bowl tipped, a blink drawn).
+// shell crosses it and the light gathers on its crest; rings about a place, one each share of a unit of w the slice
+// stands off there (a slide: a train running outward ana, inward kata; a bowl or a bend: its contours, standing); his
+// whole view bulged or pinched as a lens (a bowl tipped, a blink drawn, a refusal).
 
-// m between the crests of the train, where from his feet it starts and is whole, where it ends
-#define WAVE 1.6
-#define WAVE_NEAR vec2(0.6, 1.8)
-#define WAVE_FAR vec2(9.0, 18.0)
+// m from their middle the rings start and are whole
+#define RING_NEAR vec2(0.5, 1.4)
+// the share a trough darkens, the light a crest gathers
+#define TROUGH 0.38
+#define CREST 2.6
+// the luminance past which lit stone takes less of a crest's gain: a lamp's pool is not washed pale
+#define KNEE 0.06
+// a shell lying along the stone it meets gathers no light there (1 - cos² of the two, from, whole): a line, never a pool
+#define GRAZE vec2(0.15, 0.6)
 // m from the eye inside which no shell bends: his hand, his lantern
 #define HAND vec2(0.6, 0.9)
 // the ends' colours (Slide4.CHALK_ANA, CHALK_KATA), the light they add on a crest
 const vec3 ANA = vec3(0.35, 0.283, 0.219);
 const vec3 KATA = vec3(0.246, 0.3, 0.364);
-#define EMBER 0.5
-// the luminance at which stone takes the whole of it: light is gathered, never made (dust beside the cut holds depth too)
-#define LIT 0.012
+// the share of the stone's own light a crest adds in its end's colour: light is gathered, never made (no pale pool on
+// a lamp's glow or the dust beside the cut)
+#define EMBER 7.0
 // a bent sample is let go as the stone it meets stands this share of the pixel's depth nearer or farther (from, whole)
 #define EDGE vec2(0.2, 0.45)
 
@@ -27,11 +33,18 @@ layout(set = 0, binding = 2) uniform sampler2D depth;
 
 layout(push_constant, std430) uniform Shock {
 	vec4 a[3]; // a sphere: its middle (view), its radius; a plane: its normal (view), how far it is from the eye along it;
-	           // a[2] while the train runs: his feet (view)
-	vec4 b[3]; // m wide (0: none), bend (a share of its width), light, the end (1 ana, -1 kata, 0 none) + 4: a plane
+	           // a[2] while rings stand: their middle (view), m where they end
+	vec4 b[3]; // m wide (0: none), bend (a share of its width), light, the end (1 ana, -1 kata, 0 none) + 4: a plane;
+	           // b[2] while rings stand: rad a m, the round middle (m), m where they start to end, their light
 	vec4 cam;  // the projection's P00, P11, P22, P32 (reverse z, y down)
-	vec4 term; // bulge (under 0 a pinch), the train's height (m), its phase (rad)
+	vec4 term; // bulge (under 0 a pinch), the rings' height (m), their phase (rad)
 } p;
+
+// the stone at a place of the frame (view)
+vec3 stone(vec2 uv) {
+	vec2 n = uv * 2.0 - 1.0;
+	return vec3(n.x / p.cam.x, n.y / p.cam.y, -1.0) * (p.cam.w / (max(texture(depth, uv).r, 1e-7) + p.cam.z));
+}
 
 vec2 seen(vec3 v) {
 	return vec2(p.cam.x * v.x, p.cam.y * v.y) / max(-v.z, 1e-4) * 0.5 + 0.5;
@@ -51,13 +64,15 @@ void main() {
 	vec2 off = vec2(0.0);
 	float gain = 0.0;
 	vec3 ember = vec3(0.0);
+	float dark = 0.0;
 	if (d > 1e-7) {
 		float m = p.cam.w / (d + p.cam.z);
 		vec3 v = vec3(n.x / p.cam.x, n.y / p.cam.y, -1.0) * m;
 		float far = smoothstep(HAND.x, HAND.y, m);
+		vec3 face = normalize(cross(stone(uv + vec2(1.0 / size.x, 0.0)) - v, stone(uv + vec2(0.0, 1.0 / size.y)) - v));
 		for (int i = 0; i < 3; i++) {
 			float wide = p.b[i].x;
-			if (wide <= 0.0) continue;
+			if (wide <= 0.0 || (i == 2 && p.term.y != 0.0)) continue;
 			bool plane = p.b[i].w > 2.0;
 			float end = p.b[i].w - (plane ? 4.0 : 0.0);
 			vec3 out_ = plane ? p.a[i].xyz : v - p.a[i].xyz;
@@ -70,23 +85,26 @@ void main() {
 			vec3 q = v - out_ * (p.b[i].y * wide * 0.8 * s * crest * far);
 			if (q.z < -0.05) off += seen(q) - uv;
 			// the light gathered on its crest, a line a third of its width
-			float line = exp(-9.0 * s * s) * p.b[i].z * far;
-			gain += 2.5 * line;
+			float along = dot(face, out_);
+			float line = exp(-9.0 * s * s) * p.b[i].z * far * smoothstep(GRAZE.x, GRAZE.y, 1.0 - along * along);
+			gain += 4.0 * line;
 			ember += (end > 0.5 ? ANA : end < -0.5 ? KATA : vec3(0.29, 0.31, 0.35)) * line;
 		}
 		if (p.term.y != 0.0) {
 			vec3 feet = v - p.a[2].xyz;
 			float l = length(feet);
-			float w = smoothstep(WAVE_NEAR.x, WAVE_NEAR.y, l) * (1.0 - smoothstep(WAVE_FAR.x, WAVE_FAR.y, l)) * far;
-			float ph = l * 6.2831853 / WAVE - p.term.z;
+			float w = smoothstep(RING_NEAR.x, RING_NEAR.y, l) * (1.0 - smoothstep(p.b[2].z, p.a[2].w, l)) * far;
+			float ph = p.b[2].x * (sqrt(l * l + p.b[2].y * p.b[2].y) - p.b[2].y) - p.term.z;
 			vec3 q = v - feet / max(l, 1e-4) * (p.term.y * sin(ph) * w);
 			if (q.z < -0.05) off += seen(q) - uv;
-			float line = pow(max(cos(ph), 0.0), 8.0) * w * min(abs(p.term.y) * 8.0, 1.0);
-			gain += 2.0 * line;
-			ember += (p.term.y > 0.0 ? ANA : KATA) * 0.35 * line;
+			float on = w * p.b[2].w;
+			float line = pow(max(cos(ph), 0.0), 12.0) * on;
+			gain += CREST * line;
+			ember += (p.term.y > 0.0 ? ANA : KATA) * 0.6 * line;
+			dark += TROUGH * pow(max(-cos(ph), 0.0), 2.0) * on;
 		}
 	}
-	off = clamp(off, vec2(-0.06), vec2(0.06));
+	off = clamp(off, vec2(-0.09), vec2(0.09));
 	if (off != vec2(0.0)) {
 		// no silhouette doubled: what the bent way meets must stand about as deep
 		float d2 = texture(depth, uv + off).r;
@@ -95,5 +113,6 @@ void main() {
 	}
 	// past the frame's edge the frame folded back, never its last pixel drawn out
 	vec3 c = textureLod(frame, 1.0 - abs(1.0 - abs(at + off)), 0.0).rgb;
-	imageStore(color, px, vec4(c * (1.0 + gain) + ember * (EMBER * min(dot(c, vec3(0.2126, 0.7152, 0.0722)) / LIT, 1.0)), 1.0));
+	float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	imageStore(color, px, vec4(c * (1.0 - dark) * (1.0 + gain * KNEE / (KNEE + lum)) + ember * (EMBER * lum * KNEE / (KNEE + lum)), 1.0));
 }

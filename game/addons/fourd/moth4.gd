@@ -487,6 +487,13 @@ class View extends Node3D:
 	const MOTE_PX := 2.0
 	const MOTE_R := 0.004
 	const MOTE_LIGHT := Color(0.75, 0.6, 0.38)
+	## A beat's shell (Shock4.beat) throws each moth it passes out of its way, drawn only: the shell's m/s, the throw (m)
+	## by a great beat and a small one, s to its most, wing poses a second more.
+	const SHELL := 14.0
+	const THROW := Vector2(0.35, 0.18)
+	const THROWN := 0.12
+	const FLURRY := 16.0
+	const GREAT := ["blink", "refused", "fell"]
 
 	var swarm: Swarm:
 		set(s):
@@ -504,9 +511,19 @@ class View extends Node3D:
 	var _light: OmniLight3D
 	var _light4: Light4
 	var _glows: Array = []
+	## The beat they answer: where (pack), s since, its throw (m, inward kata).
+	var _beat: Array = []
 
 	func _init() -> void:
 		transform = Transform3D(Pack4.TO_GODOT, Vector3.ZERO)
+
+	func _ready() -> void:
+		var p := get_parent() as Player4
+		if p:
+			p.shock.beat.connect(beat)
+
+	func beat(kind: String, at: Vector3, end: float) -> void:
+		_beat = [to_local(at), 0.0, (THROW.x if kind in GREAT else THROW.y) * (-1.0 if end < 0.0 else 1.0)]
 
 	func _build() -> void:
 		for c in get_children():
@@ -583,9 +600,20 @@ class View extends Node3D:
 		var mote := Basis.from_scale(Vector3.ONE * MOTE_R)
 		var point := Basis.from_scale(Vector3.ONE * POINT_R)
 		var none := Basis.from_scale(Vector3.ZERO)
+		if _beat:
+			_beat[1] += delta
+			if _beat[1] > 2.5:
+				_beat = []
 		for i in n:
 			var q := swarm.was[i].lerp(swarm.p[i], f)
 			var at := Vector3(q.x, q.y, q.z)
+			var flurry := 0.0
+			if _beat:
+				var d: Vector3 = at - _beat[0]
+				var u: float = (_beat[1] - d.length() / SHELL) / THROWN
+				if u > 0.0:
+					flurry = u * exp(1.0 - u)
+					at += d.normalized() * (_beat[2] * flurry / (1.0 + d.length() / 6.0))
 			if _clock >= _drop[i]:
 				_drop[i] = _clock + DROP
 				_shed[i] += 1
@@ -608,7 +636,7 @@ class View extends Node3D:
 			right = right.normalized() if right.length() > 0.1 else Vector3(0, 1, 0)
 			var up := fwd.cross(right)
 			mm.set_instance_transform(i, Transform3D(Basis(right, up, fwd) * (s * SIZE), at))
-			mm.set_instance_custom_data(i, Color(swarm._phase[i], 10.0 + 4.0 * fposmod(swarm._phase[i] * 1.7, 1.0), s, 0.0))
+			mm.set_instance_custom_data(i, Color(swarm._phase[i], 10.0 + 4.0 * fposmod(swarm._phase[i] * 1.7, 1.0) + FLURRY * flurry, s, 0.0))
 		var a := swarm._aim
 		_mat.set_shader_parameter("aim", to_global(Vector3(a.x, a.y, a.z)))
 		_dust_mat.set_shader_parameter("now", _clock)

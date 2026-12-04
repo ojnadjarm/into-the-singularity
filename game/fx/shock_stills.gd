@@ -15,6 +15,7 @@ const SEQS := {
 	"twist": ["twist", -0.45, [[[KEY_W], 12], [[], 34], [[KEY_G], 6], [[], 40], [[KEY_E], 150], [[], 20], [[KEY_G], 6], [[], 40]]],
 	"bowl": ["twist", -0.5, [[[KEY_W], 20], [[KEY_R, KEY_E], 60], [[KEY_R], 30], [[], 60]]],
 	"seal": ["seal", -0.2, [[[], 30]]],
+	"moths": ["moths", -0.1, [[[KEY_H], 4], [[], 400], [[KEY_SPACE, KEY_E], 20], [[], 40]]],
 }
 
 var main: Node
@@ -68,23 +69,29 @@ func _save(path: String, frames: int) -> void:
 		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(path, 0.93)
 
-## The pass at its most (three shells, the lens, the train) and at rest, three turns each.
+## The pass by what bends (shells, rings, the lens, all three) against rest, three turns each, by turns.
 func _cost() -> void:
 	var p: Player4 = main.player
 	var feet := Pack4.TO_GODOT * Vector3(p.walker.feet.x, p.walker.feet.y, p.walker.feet.z)
-	var peak := 0.0
-	var rest := 0.0
+	var shells := [[feet, 3.0, 1.0, 0.5, 1.0, 1.0], [feet, 6.0, 1.0, 0.5, 1.0, -1.0], [Vector3(0.6, 0.6, 0.5).normalized(), 2.0, 0.2, 0.9, 3.0, 5.0]]
+	var cases := {"shells": [shells, Vector4.ZERO], "rings": [[], Vector4(0.0, 0.2, 1.0, 0.0)], "lens": [[], Vector4(0.2, 0.0, 0.0, 0.0)], "all": [shells, Vector4(0.2, 0.2, 1.0, 0.0)]}
+	var ms := {"rest": 0.0}
+	p.shock.effect.feet = feet
+	p.shock.effect.rings = [TAU / Shock4.WAVE, 0.0, 9.0, 18.0, 1.0]
 	for turn in 3:
-		p.shock.effect.feet = feet
-		p.shock.effect.term = Vector4(0.2, 0.05, 1.0, 0.0)
-		p.shock.effect.shells = [[feet, 3.0, 1.0, 0.5, 1.0, 1.0], [feet, 6.0, 1.0, 0.5, 1.0, -1.0], [Vector3(0.6, 0.6, 0.5).normalized(), 2.0, 0.2, 0.9, 3.0, 5.0]]
-		p.shock._attach()
-		for i in 10:
-			await RenderingServer.frame_post_draw
-		peak += await Kit.gpu(get_viewport()) / 3.0
+		for c in cases:
+			p.shock.effect.shells = cases[c][0]
+			p.shock.effect.term = cases[c][1]
+			p.shock._attach()
+			for i in 10:
+				await RenderingServer.frame_post_draw
+			ms[c] = ms.get(c, 0.0) + await Kit.gpu(get_viewport()) / 3.0
 		p.shock.effect.term = Vector4.ZERO
 		p.shock.effect.shells = []
 		for i in 10:
 			await RenderingServer.frame_post_draw
-		rest += await Kit.gpu(get_viewport()) / 3.0
-	print("SHOCK cost gpu_ms peak %.2f rest %.2f pass %.2f size %s" % [peak, rest, peak - rest, get_viewport().size])
+		ms.rest += await Kit.gpu(get_viewport()) / 3.0
+	var line := "SHOCK cost gpu_ms rest %.2f" % ms.rest
+	for c in cases:
+		line += " %s +%.2f" % [c, ms[c] - ms.rest]
+	print(line, " size ", get_viewport().size)
