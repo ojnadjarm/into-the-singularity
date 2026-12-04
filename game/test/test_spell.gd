@@ -1,0 +1,219 @@
+extends GutTest
+## M4 (T2325): the light spell: a ball of light on a 4D line (his view, leaned along w by the held slide); his slice
+## cuts it as a sphere of radius sqrt(R² - dw²); it stops on the first rock of its line; leaned, it passes a wall that
+## stands on his w and lights a mark beyond it; at most Spell4.MAX alive.
+
+const E := 1e-6
+
+func after_each() -> void:
+	Lamp4.found = []
+	Loft4.slice_at(0.0)
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_C
+	e.pressed = false
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+## A floor, a wall 0.2 thick at x 1.5 on w -0.15..0.15 only, a far wall at x 5 on every w.
+static func _walled() -> Space4:
+	var s := Space4.new()
+	s.add_slab(Vector3(-5, -5, -1), Vector3(9, 5, 0))
+	s.add(Space4.Box.new(Vector4(1.5, -5, 0, -0.15), Vector4(1.7, 5, 3, 0.15)))
+	s.add_slab(Vector3(5, -5, 0), Vector3(5.5, 5, 3))
+	return s
+
+## n ticks of intent d on w with the spell.
+static func _run(sp: Spell4, w: Walker4, d: Dictionary, n: int) -> void:
+	for t in n:
+		var i := Intent.new()
+		for k in d:
+			i.set(k, d[k])
+		sp.before(w, i)
+		w.tick(i)
+		sp.step(w, i)
+
+## Where along from + dir t the line first enters a box (4D slab clipping) and how long it stays in it, or INF.
+static func _enters(lo: Vector4, hi: Vector4, from: Vector4, dir: Vector4) -> Vector2:
+	var t0 := 0.0
+	var t1 := INF
+	for a in 4:
+		if absf(dir[a]) < 1e-12:
+			if from[a] < lo[a] or from[a] > hi[a]:
+				return Vector2(INF, 0.0)
+			continue
+		var u := (lo[a] - from[a]) / dir[a]
+		var v := (hi[a] - from[a]) / dir[a]
+		t0 = maxf(t0, minf(u, v))
+		t1 = minf(t1, maxf(u, v))
+	return Vector2(t0, t1 - t0) if t0 < t1 else Vector2(INF, 0.0)
+
+func test_his_slice_cuts_the_ball_as_a_sphere_of_radius_sqrt_r2_minus_dw2_at_5_offsets() -> void:
+	var sp := Spell4.new()
+	var view: Spell4.View = sp.view()
+	add_child_autofree(view)
+	var s := Space4.new()
+	var w := Walker4.new(s, Vector4.ZERO, Vector3(0, 0, 1))
+	var b := sp.cast(Vector4(3, 0, 1, 0), Vector4(1, 0, 0, 0))
+	for share in [0.0, 0.24, -0.6, 0.9, -0.998]:
+		var dw: float = share * Spell4.R
+		var want := sqrt(Spell4.R * Spell4.R - dw * dw)
+		assert_almost_eq(Spell4.radius(dw), want, E, "dw %s" % dw)
+		# drawn: the ball dw off the slice
+		b.at.w = 0.7 + dw
+		Loft4.slice_at(0.7)
+		view.draw(sp, w)
+		assert_true(view.cores[0].visible, "dw %s: in his slice" % dw)
+		assert_almost_eq(view.cores[0].scale.x, want, 1e-5, "dw %s drawn" % dw)
+	assert_gt(Spell4.radius(0.24 * Spell4.R), Spell4.radius(-0.6 * Spell4.R), "it shrinks as it leaves")
+	for dw in [Spell4.R, -Spell4.R, 0.8, -3.0]:
+		assert_eq(Spell4.radius(dw), 0.0, "dw %s: a point, then nothing" % dw)
+		# drawn a hair past it: 0.7 + R - 0.7 is not R in floats
+		b.at.w = 0.7 + dw * 1.001
+		view.draw(sp, w)
+		assert_false(view.cores[0].visible, "dw %s drawn" % dw)
+
+func test_it_stops_at_the_first_rock_on_its_4d_line() -> void:
+	seed(7)
+	var s := Space4.new()
+	var boxes := []
+	for k in 60:
+		var c := Vector4(randf_range(-7, 7), randf_range(-7, 7), randf_range(-7, 7), randf_range(-2, 2))
+		var h := Vector4(randf_range(0.6, 2.2), randf_range(0.6, 2.2), randf_range(0.6, 2.2), randf_range(0.3, 1.2))
+		# none about his place
+		if absf(c.x) < h.x + 0.5 and absf(c.y) < h.y + 0.5 and absf(c.z) < h.z + 0.5 and absf(c.w) < h.w + 0.5:
+			continue
+		boxes.append([c - h, c + h])
+		s.add(Space4.Box.new(c - h, c + h))
+	var w := Walker4.new(s, Vector4.ZERO, Vector3(0, 0, 1))
+	var landed := 0
+	var leaned := 0
+	for n in 500:
+		var dir := Vector4(randfn(0, 1), randfn(0, 1), randfn(0, 1), randfn(0, 0.5)).normalized()
+		var first := Vector2(INF, 0.0)
+		for b in boxes:
+			var e := _enters(b[0], b[1], Vector4.ZERO, dir)
+			if e.x < first.x:
+				first = e
+		# a corner shaved thinner than its steps is no test of the stop
+		if first.x > 40.0 or first.y < 0.2:
+			continue
+		var sp := Spell4.new()
+		var ball := sp.cast(Vector4.ZERO, dir)
+		for t in 400:
+			sp.step(w, Intent.new())
+			assert_false(s.solid(ball.at), "in rock at %s" % ball.at)
+			if ball.landed:
+				break
+		assert_true(ball.landed, "line %s flew past rock %s along it" % [dir, first.x])
+		assert_almost_eq(ball.flown, first.x, 1e-3, "line %s" % dir)
+		assert_almost_eq((ball.at - dir * first.x).length(), 0.0, 1e-3, "off its line: %s" % ball.at)
+		landed += 1
+		leaned += int(absf(dir.w) > 0.2)
+	assert_gt(landed, 100, "landed")
+	assert_gt(leaned, 40, "landed on a leaned line")
+
+func test_with_no_rock_on_its_line_it_goes_out_far_along_it() -> void:
+	var sp := Spell4.new()
+	var w := Walker4.new(Space4.new(), Vector4.ZERO, Vector3(0, 0, 1))
+	var ball := sp.cast(Vector4.ZERO, Vector4(0.6, 0, 0, 0.8))
+	for t in ceili(Spell4.FAR / (Spell4.SPEED * Walker4.DT)) + 2:
+		sp.step(w, Intent.new())
+	assert_almost_eq(ball.flown, Spell4.FAR, 0.2)
+	assert_eq(sp.balls.size(), 0, "gone, no mark in the air")
+
+func test_a_leaned_cast_passes_a_wall_that_blocks_at_his_w_and_lights_the_mark_beyond() -> void:
+	var s := _walled()
+	# the mark: a place on the far wall's face, on his own w
+	var mark := Vector4(4.99, 0.3, 1.2, 0.0)
+	var w := Walker4.new(s, Vector4.ZERO, Vector3(0, 0, 1))
+	assert_almost_eq(w.basis()[2].x, 1.0, E, "he faces the walls")
+	var sp := Spell4.new()
+	_run(sp, w, {"cast": true}, 3)
+	assert_eq(sp.balls.size(), 0, "held, nothing flies")
+	_run(sp, w, {}, 60)
+	var straight := sp.balls[0]
+	assert_true(straight.landed)
+	assert_almost_eq(straight.at.x, 1.5, 1e-3, "straight, it stops on the wall at his w")
+	assert_eq(straight.at.w, 0.0)
+	assert_eq(sp.lit(s, mark), 0.0, "the wall shades the mark")
+	assert_has(w.events, "cast")
+	assert_has(w.events, "impact")
+
+	sp = Spell4.new()
+	_run(sp, w, {"cast": true, "slide": 1.0}, 24)
+	assert_almost_eq(sp.lean, 24 * Spell4.LEAN * Walker4.DT, 1e-5, "the held slide leans the aim")
+	assert_eq(w.feet.w, 0.0, "held, the slide is the aim's, not his")
+	var crossed := [NAN]
+	for t in 90:
+		_run(sp, w, {}, 1)
+		var b := sp.balls[0]
+		assert_false(s.solid(b.at), "in rock at %s" % b.at)
+		if is_nan(crossed[0]) and b.at.x >= 1.5:
+			crossed[0] = b.at.w
+	var leaned := sp.balls[0]
+	assert_gt(crossed[0], 0.15, "it meets the wall's x off the wall's w")
+	assert_true(leaned.landed)
+	assert_almost_eq(leaned.at.x, 5.0, 1e-3, "it lands on the far wall")
+	assert_almost_eq(leaned.at.w, tan(0.2) * (5.0 - Spell4.HAND.z), 0.1, "as far along w as its lean took it")
+	assert_almost_eq(sp.lit(s, mark), Light4.gain(leaned.at.w, Spell4.REACH), E, "its light on the mark, by its w")
+	assert_gt(sp.lit(s, mark), 0.3)
+	assert_eq(sp.lean, 0.0, "let go, the aim is level again")
+	# the wall still shades a mark from a spell on the near side
+	sp.cast(Vector4(0.5, 0, 1.2, 0), Vector4(0, 1, 0, 0))
+	assert_eq(sp.lit(s, Vector4(4.99, 3.0, 1.2, 3.0)), 0.0, "a mark too far along w for any of them")
+
+func test_at_most_four_alive_one_more_and_the_oldest_goes_out() -> void:
+	var s := _walled()
+	var w := Walker4.new(s, Vector4.ZERO, Vector3(0, 0, 1))
+	var sp := Spell4.new()
+	var first: Spell4.Ball
+	for n in 7:
+		_run(sp, w, {"cast": true}, 1)
+		_run(sp, w, {}, 2)
+		if n == 0:
+			first = sp.balls[0]
+		assert_lte(sp.balls.size(), Spell4.MAX)
+	assert_eq(sp.balls.size(), Spell4.MAX)
+	assert_does_not_have(sp.balls, first)
+	assert_gt(Lamp4.found.size(), 0, "in flight and in its flash it finds the dust beside the cut")
+	_run(sp, w, {}, ceili(Spell4.EMBER_AT * Walker4.HZ) + 60)
+	assert_eq(Lamp4.found.size(), 0, "an ember finds none")
+	assert_eq(sp.balls.size(), Spell4.MAX)
+	_run(sp, w, {}, ceili((Spell4.MARK + 1.0) * Walker4.HZ))
+	assert_eq(sp.balls.size(), 0, "their marks burn out")
+	assert_eq(Lamp4.found.size(), 0)
+
+func test_the_cast_key_through_the_input_map_and_the_player() -> void:
+	var p := Player4.new(_walled(), Vector4.ZERO)
+	p.set_physics_process(false)
+	add_child_autofree(p)
+	var sp: Spell4 = p.mechanics[0]
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_C
+	e.pressed = true
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	for t in 10:
+		p.step()
+	assert_almost_eq(sp.held, 10 * Walker4.DT, 1e-5)
+	assert_eq(sp.balls.size(), 0)
+	e = InputEventKey.new()
+	e.physical_keycode = KEY_C
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	p.step()
+	assert_eq(sp.balls.size(), 1, "let go, it flies")
+	assert_eq(sp.held, 0.0)
+	for t in 30:
+		if not p.shock.hold():
+			p.step()
+	assert_true(sp.balls[0].landed)
+	assert_almost_eq(sp.balls[0].at.x, 1.5, 1e-3)
+
+func test_its_light_finds_dust_farther_along_w_than_his_lamp_does() -> void:
+	assert_eq(Lamp4.found.size(), 0)
+	var span := Vector2(0.5, 1.0)
+	assert_almost_eq(Lamp4.dust(span, 0.3, Spell4.DUST), 1.0 - 0.2 / Spell4.DUST, E, "a spell at w 0.3 finds a body from w 0.5 on")
+	assert_eq(Lamp4.dust(span, 0.5 - Spell4.DUST, Spell4.DUST), 0.0)
+	assert_eq(Lamp4.dust(span, 0.0, 0.3), 0.0, "his lamp at w 0 does not")
+	assert_gt(Lamp4.dust(span, 0.0, Spell4.DUST), 0.0)

@@ -15,6 +15,8 @@ const TREAD := 64
 
 ## Off: no light and no dust.
 var on := true
+## Other lights that find the dust, at most 4: [where (world), w, reach along w, linear colour times energy].
+static var found: Array = []
 var _dust: Array[MeshInstance3D] = []
 var _spans: Array[Vector2] = []
 
@@ -161,10 +163,28 @@ func _process(delta: float) -> void:
 	for i in _dust.size():
 		var span := _spans[i]
 		# only beside the cut: in it the body itself is whole
-		var g := dust(span, w, reach) if on and cut_w(span, Loft4.w) != Loft4.w else 0.0
-		_dust[i].visible = g > 0.0
-		if g > 0.0:
+		var beside := cut_w(span, Loft4.w) != Loft4.w
+		var g := dust(span, w, reach) if on and beside else 0.0
+		# the dust is drawn once, as the light that finds most of it does; each light by its own share
+		var most := g
+		var at := PackedVector3Array()
+		var by := PackedVector3Array()
+		for f in found:
+			var s: float = dust(span, f[1], f[2]) if beside else 0.0
+			most = maxf(most, s)
+			at.append(f[0])
+			by.append(f[3] * s)
+		_dust[i].visible = most > 0.0
+		if most > 0.0:
 			var mat: ShaderMaterial = _dust[i].material_override
-			mat.set_shader_parameter("light", lit)
-			mat.set_shader_parameter("amount", g)
+			mat.set_shader_parameter("light", lit * g / most)
+			mat.set_shader_parameter("amount", most)
 			mat.set_shader_parameter("lamp_at", light.global_position)
+			mat.set_shader_parameter("n_found", at.size())
+			if not at.is_empty():
+				for k in by.size():
+					by[k] /= most
+				at.resize(4)
+				by.resize(4)
+				mat.set_shader_parameter("found_at", at)
+				mat.set_shader_parameter("found_light", by)

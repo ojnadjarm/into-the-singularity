@@ -18,3 +18,5 @@ var alt := false
 var blink := false
 ## His lamp: a press hoods or lights it.
 var lamp := false
+## The light spell, held: let go, it flies.
+var cast := false

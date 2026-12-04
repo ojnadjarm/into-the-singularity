@@ -1,0 +1,62 @@
+shader_type spatial;
+// The light spell's light in the air and on stone (Spell4's multimesh): INSTANCE_CUSTOM.x the kind (0 a glow, 1 a
+// spark, 2 a mote: cards facing the eye; 3 a mark lying on its stone), y its seed, z its light, w its age's share (a glow's: its heart's share).
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+
+varying flat vec4 own;
+varying flat vec3 col;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+
+void vertex() {
+	own = INSTANCE_CUSTOM;
+	col = COLOR.rgb;
+	if (own.x < 2.5) {
+		float s = length(MODEL_MATRIX[0].xyz);
+		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0] * s, INV_VIEW_MATRIX[1] * s, INV_VIEW_MATRIX[2] * s, MODEL_MATRIX[3]);
+	}
+}
+
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float a = 0.0;
+	vec3 c = col;
+	if (own.x < 0.5) {
+		// a glow: a tight heart in a wide soft fall, six faint rays turning
+		float rays = 0.5 + 0.5 * cos(6.0 * atan(p.y, p.x) + own.y * 6.2832 + TIME * 0.8);
+		a = own.w * exp(-r * r * 26.0) + 0.3 * exp(-r * 3.4) * (0.85 + 0.15 * rays);
+		a *= 1.0 - smoothstep(0.75, 1.0, r);
+	} else if (own.x < 1.5) {
+		// a spark: a hard point that cools from white to its colour as it ages
+		a = 1.0 - smoothstep(0.25, 1.0, r);
+		c = mix(vec3(1.0, 0.95, 0.85), col, own.w);
+		a *= 1.0 - own.w * own.w;
+	} else if (own.x < 2.5) {
+		// a mote hanging where the ball went by: it twinkles and goes out
+		a = (1.0 - smoothstep(0.2, 1.0, r)) * (0.55 + 0.45 * sin(TIME * (5.0 + 9.0 * own.y) + 40.0 * own.y));
+		a *= 1.0 - smoothstep(0.5, 1.0, own.w);
+	} else {
+		// a mark: a white heart that cools to embers in the stone's cracks, a ring where the ball met it
+		float ang = atan(p.y, p.x);
+		float crack = noise(vec2(ang * 2.6 + own.y * 17.0, r * 2.2)) * noise(vec2(ang * 5.3 - own.y * 9.0, r * 5.0 + 3.0));
+		crack = smoothstep(0.1, 0.3, crack);
+		float heart = exp(-r * r * 9.0);
+		float ring = exp(-pow((r - 0.62) * 9.0, 2.0));
+		float cool = own.w;
+		float breath = 0.8 + 0.2 * sin(TIME * 2.6 + own.y * 6.2832) * noise(p * 4.0 + TIME * 0.7);
+		a = (heart * (1.6 - 1.2 * cool) + ring * (0.9 - 0.5 * cool) * crack + 0.55 * crack * (1.0 - r)) * breath;
+		a *= (1.0 - smoothstep(0.8, 1.0, r)) * (1.0 - smoothstep(0.7, 1.0, cool));
+		c = mix(vec3(1.0, 0.93, 0.8), col, clamp(cool * 3.0 + r * 0.8, 0.0, 1.0));
+	}
+	ALBEDO = c * a * own.z;
+}

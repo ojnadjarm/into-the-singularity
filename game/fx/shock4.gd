@@ -30,6 +30,9 @@ const BEATS := {
 	"uprooted": {"nod": 0.3, "shell": [1.6, 0.0, 0.3, 0.25, 0.6, 0.2, 0.6]},
 	"wake": {"shell": [0.0, 3.5, 0.7, 0.35, 0.6, 1.2, 2.0]},
 	"sleep": {"shell": [3.5, 0.0, 0.5, 0.35, 0.6, 0.3, 0.6]},
+	"cast": {"fov": 80.0, "push": 0.9, "nod": 0.5},
+	"impact": {"stop": 2, "fov": -150.0, "roll": 0.8, "lens": 5.0, "shell": [0.0, 7.0, 0.7, 0.6, 1.0, 1.0, 2.2]},
+	"impact_far": {"shell": [0.0, 6.0, 0.8, 0.6, 0.7, 0.7, 2.2]},
 }
 ## The cut: m it crosses (from behind him), s, m wide, bend, light.
 const CUT := [-4.0, 14.0, 0.3, 0.07, 1.2, 1.0]
@@ -145,8 +148,11 @@ func tick(w: Walker4, i: Intent, mechanics: Array) -> void:
 	_feet = feet
 	var blink: Blink4
 	var twist: Twist4
+	var spell: Spell4
 	for m in mechanics:
-		if m is Blink4:
+		if m is Spell4:
+			spell = m
+		elif m is Blink4:
 			blink = m
 		elif m is Twist4:
 			twist = m
@@ -167,6 +173,8 @@ func tick(w: Walker4, i: Intent, mechanics: Array) -> void:
 				fire(e, Pack4.TO_GODOT * Vector3(twist.stake.x, twist.stake.y, twist.stake.z), 0.0)
 			"leave", "take":
 				fire(e, Pack4.TO_GODOT * Vector3(twist.c.x, twist.c.y, twist.c.z), 0.0)
+			"impact", "impact_far":
+				fire(e, Pack4.TO_GODOT * Vector3(spell.hit.x, spell.hit.y, spell.hit.z), signf(spell.hit.w - w.feet.w))
 			"blocked":
 				pass
 			_:

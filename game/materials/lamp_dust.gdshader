@@ -13,6 +13,10 @@ uniform vec3 light = vec3(0.0);
 // How much of its dust the lamp finds (Lamp4.dust): the glow's share and the share of motes lit.
 uniform float amount = 0.0;
 uniform vec3 lamp_at;
+// Other lights that find it (Lamp4.found): where (world), their light by their share of its dust.
+uniform int n_found = 0;
+uniform vec3 found_at[4];
+uniform vec3 found_light[4];
 // The film's dust colour, linear (film/hall/path/scene.py DUST).
 uniform vec3 tint = vec3(0.95, 0.84, 0.66);
 uniform float gain = 0.5;
@@ -105,11 +109,17 @@ void fragment() {
 			float sharp = 1.0 - smoothstep(0.2, 0.7, fq);
 			lit += tread * mix(0.02 * amount, mote, sharp) * 6.0;
 		}
-		float d = length((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - lamp_at);
+		vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float d = length(world - lamp_at);
+		vec3 lights = light / (d * d + 1.0);
+		for (int k = 0; k < n_found; k++) {
+			vec3 to = world - found_at[k];
+			lights += found_light[k] / (dot(to, to) + 1.0);
+		}
 		float w = twist_kind == 0 ? slice_w : twist_w(place);
 		// the end's colour as bright as the dust's own
 		vec3 end = 2.0 * w > span.x + span.y ? ANA : KATA;
 		const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-		ALBEDO = mix(tint, end * dot(tint, LUMA) / dot(end, LUMA), way) * light * gain / (d * d + 1.0) * lit;
+		ALBEDO = mix(tint, end * dot(tint, LUMA) / dot(end, LUMA), way) * lights * gain * lit;
 	}
 }

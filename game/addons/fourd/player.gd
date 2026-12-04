@@ -26,6 +26,8 @@ func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
 	_hood = _of(Growth4)
 	_hood.hold = _of(Hold4)
 	_of(Moth4).hood = _hood
+	# first: held, it takes the slide before the walker and the others
+	mechanics.insert(0, Spell4.new())
 
 func _ready() -> void:
 	add_child(camera)
@@ -65,15 +67,18 @@ func read() -> Intent:
 	_look = Vector2.ZERO
 	var use := Input.is_action_pressed("use")
 	var blink := Input.is_action_pressed("blink")
+	var cast := Input.is_action_pressed("cast")
 	if _hush:
-		_hush = use
+		_hush = use or cast
 		use = false
+		cast = false
 	if (_first == "use" and not use) or (_first == "blink" and not blink):
 		_first = ""
 	if _first == "":
 		_first = "use" if use else ("blink" if blink else "")
 	i.use = _first == "use"
 	i.blink = _first == "blink"
+	i.cast = cast and _first == ""
 	i.turn = Input.is_action_pressed("bend")
 	i.alt = Input.is_action_pressed("stake")
 	i.lamp = Input.is_action_pressed("lamp")
