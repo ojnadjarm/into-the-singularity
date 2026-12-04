@@ -37,3 +37,11 @@ room's own box (a chamber cell's floor is the chamber's). Every bare face needs 
 - The cold key rakes the whole length the lines run (the bowl: from over his start to the far wall's foot; the twist:
   over his shoulder down the bore's floor), under the ribs' feet (2.26), 600..700 W; dark stays 75..88 % from his start.
 - The twist's key is thin (reach under 1.5): a thick one is shadowed at the mouth by the bore's rock beside the cut.
+
+## The ruin kit (T2307)
+
+After a room's own `dress()`, `ruin.apply` lays the kit by rule (`ruin.RULE`): wear on its stones, bays (responds,
+strings, corbel tables, figures in aedicules, blind lancets) on free walls over 2.2 m, chains and dead roots from its
+ceilings, broken courses under its lips, worn noses on its steps, chunks adrift where he sees out. A room changes the
+rule with `RUIN = {...}` in its `rooms/<id>.py` (`{"statues": 0}`, `{"cut": 50_000}`); it never places a kit piece by
+hand. The chamber and the hall get it from `export.py` (`RUIN`, `ruin.over`). Check: `python -m unittest test_ruin`.

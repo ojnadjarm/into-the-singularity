@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import pack  # noqa: E402
 import route  # noqa: E402
+import ruin  # noqa: E402
 import slicer as S  # noqa: E402
 import tree  # noqa: E402
 
@@ -34,6 +35,8 @@ BAKED = ("stone", "step", "cloak", "wood")  # the same at every w: the lamps' li
 FINE, LEAST = 0.4, 0.04  # an edge near a lamp splits while longer than FINE of its distance to it and LEAST m
 ROOTS = ((0.1, 0.0, CELL), (0.03, 25.0, CELL / 2), (0.0, 12.0, CELL / 2))  # roots of r m or more: drawn within m (0: always), in cells of m
 FADE = 2.0  # m over which a root chunk fades out past its distance (loft4.gd's FADE)
+RUIN = {"chamber": ((7.6, -8.5, -4.6, 0.0), {"cut": 26_000, "eyes": [(7.6, -8.5, -4.6, 1.4), (-1.0, -8.5, -0.02, 1.4)]}),  # the ruin kit over each pack's boxes (T2307): from his start, its rule
+        "hall": ((9.0, -12.3, 0.5, 3.2), {"cut": 24_000, "treads": 400})}
 
 
 def hall():
@@ -52,7 +55,7 @@ def weld(lo):
     rank = np.empty_like(order)
     rank[order] = np.arange(len(order))
     keep = first[order]
-    out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, lo.keys[:, keep], rank[inv.ravel()][lo.F], lo.uv[keep], lo.tone[keep], lo.part[keep])
+    out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, lo.keys[:, keep], rank[inv.ravel()][lo.F], lo.uv[keep], lo.tone[keep], lo.part[keep], far=lo.far)
     out.pairs, out.tris = pack.split(out.keys, out.F)
     return out
 
@@ -193,7 +196,7 @@ def refine(lo, lamps_):
                        np.column_stack([m0, v1, m1])[two], np.column_stack([v0, m0, m1])[two], np.column_stack([v0, m1, v2])[two],
                        np.column_stack([v0, m0, m2])[three], np.column_stack([m0, v1, m1])[three], np.column_stack([m2, m1, v2])[three],
                        np.column_stack([m0, m1, m2])[three]])
-    out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, V[None], F, uv, tone, part)
+    out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, V[None], F, uv, tone, part, far=lo.far)
     out.pairs, out.tris = pack.split(out.keys, out.F)
     return out
 
@@ -217,19 +220,16 @@ def tesseract():
     return pack.Tet("tesseract", "iron", True, P, b.T, b.N, np.zeros((n, 3)), np.ones(n), np.zeros(n))
 
 
-def colliders(lofts, tets):
-    """Boxes (x0 y0 z0 w0 x1 y1 z1 w1): each piece of a held solid loft that is an axis-aligned box, a step piece that is
-    not one (flagstones that touch) as its bounding box unless flat (a face the chamber's bounds cut off), each tet
-    body's 4D bounding box (the tesseract is one)."""
-    out = []
+def solids(lofts):
+    """Each piece one stands on or is stopped by: its box (x0 y0 z0 w0 x1 y1 z1 w1), its material, its tone."""
     for lo in lofts:
-        if not lo.drawn or lo.material not in SOLID or not np.allclose(lo.keys, lo.keys[:1]):
+        if not lo.drawn or lo.material not in SOLID or not np.allclose(lo.keys, lo.keys[:1]) or lo.name.startswith("ruin"):
             continue
         _, pid = np.unique(np.round(lo.keys[0], 6), axis=0, return_inverse=True)
         pid = pid.ravel()
         F, n = pid[lo.F], pid.max() + 1
-        P = np.zeros((n, 3))
-        P[pid] = lo.keys[0]
+        P, tone = np.zeros((n, 3)), np.zeros(n)
+        P[pid], tone[pid] = lo.keys[0], lo.tone
         edges = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
         lab = connected_components(coo_matrix((np.ones(len(edges)), edges.T), (n, n)), directed=False)[1]
         for c in np.unique(lab[F[:, 0]]):
@@ -238,10 +238,27 @@ def colliders(lofts, tets):
             a, b = Q.min(0), Q.max(0)
             box = len(Q) == 8 and np.all(np.isclose(Q, a) | np.isclose(Q, b))
             if box or (lo.material == "step" and (b - a).min() > 0.01):
-                out.append([*a, lo.span[0], *b, lo.span[1]])
+                yield [*a, lo.span[0], *b, lo.span[1]], lo.material, float(tone[np.unique(E)].mean())
+
+
+def colliders(lofts, tets):
+    """Boxes (x0 y0 z0 w0 x1 y1 z1 w1): each piece of a held solid loft that is an axis-aligned box, a step piece that is
+    not one (flagstones that touch) as its bounding box unless flat (a face the chamber's bounds cut off), each tet
+    body's 4D bounding box (the tesseract is one)."""
+    out = [box for box, _, _ in solids(lofts)]
     for t in tets:
         out.append([*t.P.min(0), *t.P.max(0)])
     return {"boxes": [[round(float(x), 6) for x in b] for b in out]}
+
+
+def ruined(name, lofts):
+    """The ruin kit's lofts over the pack's boxes: dressing, never colliders."""
+    start, rule = RUIN[name]
+    still = [lo for lo in lofts if lo.drawn and len(lo.ws) == 1]
+    found = list(solids(lofts))
+    out, count = ruin.over("ruin", [box for box, _, _ in found], start, still, rule, [(mat, tone) for _, mat, tone in found])
+    print("%s ruin: %s" % (name, ", ".join("%s %d" % kv for kv in sorted(count.items()))))
+    return out
 
 
 def main():
@@ -268,6 +285,7 @@ def main():
         if faces.any():
             chamber.append(subset(lo, faces))
     chamber = [subset(lo, route.keep(lo)) for lo in chamber] + route.pieces()  # L0: the chamber's 4D route (T2144)
+    chamber += ruined("chamber", chamber)
     if "--hall" not in sys.argv:  # the chamber pack as it is
         pack.write(os.path.join(OUT, "chamber.glb"), chamber, [tesseract()])
         with open(os.path.join(OUT, "chamber.json"), "w") as f:
@@ -275,7 +293,7 @@ def main():
     if "--chamber" in sys.argv:  # the hall pack as it is
         return
     lit, whole = lamps(), []
-    for lo in lofts:
+    for lo in lofts + ruined("hall", lofts):
         if lo.name == "root":
             for (_, _, cell), c in zip(ROOTS, thin(lo)):
                 whole += [reach(k) for k in chunks(c, cell)]

@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
 import geo as G  # noqa: E402
 import kit  # noqa: E402
 import pack  # noqa: E402
+import ruin  # noqa: E402
 
 ROOMS = os.path.join(HERE, "..", "..", "game", "pack", "rooms")
 EPS = 1e-4
@@ -422,7 +423,7 @@ def weld(lo):
     rank[order] = np.arange(len(order))
     keep = first[order]
     out = pack.Loft(lo.name, lo.material, lo.drawn, lo.ws, lo.span, lo.taper, lo.keys[:, keep], rank[inv.ravel()][lo.F], lo.uv[keep],
-                    lo.tone[keep], lo.part[keep])
+                    lo.tone[keep], lo.part[keep], far=lo.far)
     out.pairs, out.tris = pack.split(out.keys, out.F)
     return out
 
@@ -431,9 +432,9 @@ def lofts(room):
     """The pieces as one loft a material and span (part: a piece), then the other materials' boxes as they are."""
     groups = {}
     for pc in room.pieces:
-        groups.setdefault((pc["material"], tuple(pc["span"])), []).append(pc)
+        groups.setdefault((pc["material"], tuple(pc["span"]), pc.get("taper", 0.0), pc.get("far", 0.0)), []).append(pc)
     out, part = [], 0
-    for k, ((mat, span), pcs) in enumerate(sorted(groups.items(), key=lambda g: (g[0][0], g[0][1]))):
+    for k, ((mat, span, taper, far), pcs) in enumerate(sorted(groups.items())):
         V, U, T, P = [], [], [], []
         for pc in pcs:
             Vf = pc["V"][pc["F"]].reshape(-1, 3)
@@ -442,8 +443,8 @@ def lofts(room):
             V.append(Vf), T.append(tone), P.append(np.full(len(Vf), part, float))
             part += 1
         V = np.vstack(V)
-        lo = pack.Loft("%s_%s_%d" % (room.id, mat, k), mat, True, np.array([(span[0] + span[1]) / 2]), np.array(span), 0.0, V[None],
-                       np.arange(len(V)).reshape(-1, 3), np.vstack(U), np.concatenate(T), np.concatenate(P))
+        lo = pack.Loft("%s_%s_%d" % (room.id, mat, k), mat, True, np.array([(span[0] + span[1]) / 2]), np.array(span), taper, V[None],
+                       np.arange(len(V)).reshape(-1, 3), np.vstack(U), np.concatenate(T), np.concatenate(P), far=far)
         out.append(weld(lo))
     return out + [box_loft(b) for b in room.boxes if b.material != "stone" or len(b.keys) > 1]
 
@@ -471,6 +472,8 @@ def dress(data, extra=None):
     if extra is not None and hasattr(extra, "dress"):
         room.kind = "stone"
         extra.dress(room, kit)
+    count, left = ruin.apply(room, dict(ruin.RULE, **(getattr(extra, "RUIN", {}) or {})), getattr(room, "moving", []))
+    print("%s ruin: %s, %d triangles left" % (room.id, ", ".join("%s %d" % kv for kv in sorted(count.items())), left))
     return lofts(room) + list(getattr(room, "moving", []))
 
 
