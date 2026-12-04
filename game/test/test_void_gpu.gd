@@ -1,7 +1,7 @@
 extends GutTest
 ## A16: the void. Looking down from the raft the far Well shows at least 20 lit points (lamps, lit stone), each at least
-## a pixel and steady; it reads (T2232): it lifts over 3 % of the frame over L 10; the picture at w 0 differs from the one at w 2; it costs at most
-## 0.2 ms (GPU only: tools/gpu-test.sh).
+## a pixel and steady; it reads (T2232): it lifts over 3 % of the frame over L 10; the picture at w 0 differs from the one at w 2; its cost is logged,
+## no cap (owner 12-04: no limits on the sky's cost) (GPU only: tools/gpu-test.sh).
 
 const RAFT := preload("res://rooms/raft.gd")
 const SIZE := Vector2i(1920, 1080)
@@ -14,8 +14,6 @@ const WIDE := 1.0
 const OVER := 0.03
 ## A point's light may waver by this share (the room's mist drifts over it).
 const STEADY := 0.1
-## The kept void looking down on the raft: 0.33-0.52 ms measured (T2200).
-const COST_MS := 0.6
 ## Rounds of on and off turns timed, the least cost kept.
 const ROUNDS := 4
 
@@ -171,7 +169,7 @@ func test_the_void_at_w_0_differs_from_w_2() -> void:
 	assert_gte(p2.size(), LAMPS, "lamp points at w 2")
 	assert_gte(only, 5, "lamps of w 0 gone at w 2")
 
-func test_the_void_costs_little() -> void:
+func test_the_void_cost_is_logged() -> void:
 	if view == null:
 		pending("needs a GPU: tools/gpu-test.sh")
 		return
@@ -202,4 +200,4 @@ func test_the_void_costs_little() -> void:
 		gut.p("the raft looking down, round %d GPU p50: void %.2f ms, none %.2f ms, cost %.2f ms" % [r, with, without, with - without])
 		least = minf(least, with - without)
 	_void(true)
-	assert_lt(least, COST_MS, "the void's cost")
+	pass_test("the void's cost %.2f ms (logged, no cap)" % least)
