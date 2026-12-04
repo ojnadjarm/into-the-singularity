@@ -62,6 +62,7 @@ void fragment() {
 #endif
 	} else {
 #endif
+	vec3 n0 = NORMAL;
 	vec3 n = normalize(face);
 	vec3 w = pow(abs(n), vec3(4.0));
 	w /= w.x + w.y + w.z;
@@ -100,6 +101,7 @@ void fragment() {
 #ifdef POCKETS
 	EMISSION += glow * 0.5 * smoothstep(0.006, 0.0, wall);
 #endif
+	EMISSION += rig_rim_light(n0, VIEW, INV_VIEW_MATRIX) * mix(0.5, 1.0, open) * (0.7 + 0.6 * grey);
 #ifdef PHASE
 	}
 #endif

@@ -51,6 +51,7 @@ void fragment() {
 		discard;
 	}
 #endif
+	vec3 n0 = NORMAL;
 	vec2 q = UV * threads;
 	float fine = 1.0 - smoothstep(0.25, 0.7, max(fwidth(q.x), fwidth(q.y)));
 	float h = weave(q);
@@ -84,4 +85,6 @@ void fragment() {
 #ifdef POCKETS
 	EMISSION = glow * 0.5 * smoothstep(0.006, 0.0, wall);
 #endif
+	// the dark inside his hood takes none
+	EMISSION += rig_rim_light(n0, VIEW, INV_VIEW_MATRIX) * step(0.001, tint.r) * (0.6 + 0.8 * worn.b);
 }

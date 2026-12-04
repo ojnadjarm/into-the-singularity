@@ -115,6 +115,7 @@ func _ready() -> void:
 	motes.material_override = _shader(MOTES, {})
 	_model.add_child(motes)
 	_split()
+	_hem()
 	(_model.find_child("chunks") as MeshInstance3D).extra_cull_margin = 2.0
 	_look()
 	light.omni_range = REACH
@@ -131,9 +132,8 @@ func _look() -> void:
 	var looks := {"bstone": stone, "cut": stone, "ember": _shader(EMBER, {"glow": EMBERS, "strength": GLOW * 1.3}), "soot": _shader(CLOTH, {}, how),
 		"void": _plain(Color.BLACK, 1.0), "wood": _plain(Color(0.085, 0.055, 0.034), 0.75), "cord": _plain(Color(0.2, 0.17, 0.12), 0.9),
 		"iron": _plain(Color(0.055, 0.05, 0.048), 0.42, 0.9), "glass": _horn, "flame": _flame, "echo": _shader(ECHO, {"strength": 0.3, "tint": Color(0.86, 0.74, 0.6)} if phasing == Phasing.POCKETS else {})}
-	looks.void.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if how:
-		looks.void = _shader(CLOTH, {"tint": Color.BLACK}, how)
+	# the dark in his hood bends with him (T2315: plain, it stayed behind as he leaned)
+	looks.void = _shader(CLOTH, {"tint": Color.BLACK}, how)
 	for name in ["wood", "cord", "iron"]:
 		looks[name].vertex_color_use_as_albedo = true
 	if phasing == Phasing.EVENTS:
@@ -215,11 +215,11 @@ func drive(vel: Vector3, yaw_rate := 0.0, w_rate := 0.0) -> void:
 	_yaw_rate = yaw_rate
 	_w_rate = w_rate
 
-## He stands where the walker stands and moves as it moved over dt s; a slide's start and end are his events.
-func follow(w: Walker4, dt: float) -> void:
+## He stands where the walker stands and moves as it moved over dt s, facing heading (none: the walker's way); a slide's start and end are his events.
+func follow(w: Walker4, dt: float, heading := Vector3.ZERO) -> void:
 	var up := (Pack4.TO_GODOT * w.up).normalized()
 	var b := w.basis()
-	var ahead := Pack4.TO_GODOT * Vector3(b[2].x, b[2].y, b[2].z)
+	var ahead := heading if heading else Pack4.TO_GODOT * Vector3(b[2].x, b[2].y, b[2].z)
 	ahead = (ahead - up * ahead.dot(up)).normalized()
 	var was := global_basis.orthonormalized().inverse()
 	global_transform = Transform3D(Basis.looking_at(-ahead, up), Pack4.TO_GODOT * Vector3(w.feet.x, w.feet.y, w.feet.z))
@@ -389,6 +389,93 @@ func _grit() -> MultiMeshInstance3D:
 	g.material_override = _shader(CHIPS, {})
 	g.custom_aabb = AABB(Vector3(-1.2, -0.2, -1.0), Vector3(2.4, 2.8, 2.0))
 	return g
+
+## His mantle's free edge drawn smooth (T2315): the cloth's grid left it in stair steps; each edge point eased toward its neighbours
+## along the edge, the row inside it half as much; the same moves on his chunks' cloth. Worked out once a run.
+func _hem() -> void:
+	if _hems.is_empty():
+		_hems = _eased((_model.find_child("cloth") as MeshInstance3D).mesh)
+	for part in ["cloth", "chunks"]:
+		var m: MeshInstance3D = _model.find_child(part)
+		var key: String = part + str(m.mesh.get_rid())
+		if not _hems.has(key):
+			_hems[key] = _moved(m.mesh, _hems["moves"])
+		m.mesh = _hems[key]
+
+static var _hems := {}
+const HEM_TOP := 1.25
+
+static func _eased(mesh: Mesh) -> Dictionary:
+	var at := {}
+	var pos: Array[Vector3] = []
+	var tris := PackedInt32Array()
+	for i in mesh.get_surface_count():
+		if mesh.surface_get_material(i).resource_name != "soot":
+			continue
+		var a := mesh.surface_get_arrays(i)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var ids := PackedInt32Array()
+		for p in v:
+			var k := Vector3i((p * 1e4).round())
+			if not at.has(k):
+				at[k] = pos.size()
+				pos.append(p)
+			ids.append(at[k])
+		for t in a[Mesh.ARRAY_INDEX]:
+			tris.append(ids[t])
+	var edges := {}
+	for t in range(0, tris.size(), 3):
+		for e in 3:
+			var x := tris[t + e]
+			var y := tris[t + (e + 1) % 3]
+			var k := Vector2i(mini(x, y), maxi(x, y))
+			edges[k] = edges.get(k, 0) + 1
+	var near := {}
+	var inner := {}
+	for k: Vector2i in edges:
+		if edges[k] == 1 and pos[k.x].y < HEM_TOP and pos[k.y].y < HEM_TOP:
+			near.get_or_add(k.x, []).append(k.y)
+			near.get_or_add(k.y, []).append(k.x)
+	for k: Vector2i in edges:
+		if edges[k] > 1:
+			for pair in [[k.x, k.y], [k.y, k.x]]:
+				if near.has(pair[0]) and not near.has(pair[1]):
+					inner.get_or_add(pair[1], []).append(pair[0])
+	var now := {}
+	for i in near:
+		now[i] = pos[i]
+	for pass_ in 24:
+		var next := {}
+		for i in near:
+			var ns: Array = near[i]
+			if ns.size() != 2:
+				next[i] = now[i]
+				continue
+			next[i] = now[i].lerp((now[ns[0]] + now[ns[1]]) * 0.5, 0.5)
+		now = next
+	var moves := {}
+	for i in near:
+		moves[Vector3i((pos[i] * 1e4).round())] = now[i] - pos[i]
+	for i in inner:
+		var d := Vector3.ZERO
+		for j in inner[i]:
+			d += now[j] - pos[j]
+		moves[Vector3i((pos[i] * 1e4).round())] = d / (inner[i] as Array).size() * 0.5
+	return {"moves": moves}
+
+## A mesh with its soot's points moved by moves (keyed by where they stood).
+static func _moved(mesh: Mesh, moves: Dictionary) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	for i in mesh.get_surface_count():
+		var a := mesh.surface_get_arrays(i)
+		if mesh.surface_get_material(i).resource_name == "soot":
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			for j in v.size():
+				v[j] += moves.get(Vector3i((v[j] * 1e4).round()), Vector3.ZERO)
+			a[Mesh.ARRAY_VERTEX] = v
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		out.surface_set_material(i, mesh.surface_get_material(i))
+	return out
 
 ## The lantern's iron, chain and candle out of the prop's mesh into a part of their own: it swings, the crook does not.
 func _split() -> void:

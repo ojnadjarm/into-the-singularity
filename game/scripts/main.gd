@@ -51,6 +51,8 @@ var _use: Control
 var settings := Settings.new()
 ## The atmosphere (T2290): the room's mood as a zone, the fall's field.
 var atmos := Atmos4.new()
+## The bearer in play (T2315): his view kept from room to room; the game opens on him, a smoke run on the eye (FOURD_VIEW: eye or follow).
+var bearer: BearerView
 ## Launched as the game (not under the tests, a tool or a smoke run): its settings file, its window, the brightness card.
 var _game := false
 static var _chamber: Array[Pack4.Loft]
@@ -117,7 +119,10 @@ func _ask_brightness() -> void:
 
 ## The room built and played from its start: the stage as child 0, the dark, him, his lamp, its key card.
 func play(r: Room4) -> void:
-	for n in [_stage, _env, player]:
+	var view := OS.get_environment("FOURD_VIEW") if OS.has_environment("FOURD_VIEW") else ("follow" if _game else "eye")
+	if bearer:
+		view = "follow" if bearer.follows else "eye"
+	for n in [_stage, _env, player, bearer]:
 		if n:
 			n.free()
 	_env = null
@@ -197,6 +202,8 @@ func play(r: Room4) -> void:
 	# no glow in the air about his own eye
 	his.light_volumetric_fog_energy = 0.0
 	player.camera.add_child(his)
+	bearer = BearerView.new(player, his, lantern, view)
+	add_child(bearer)
 	_deal()
 	_turns()
 	_resume()
