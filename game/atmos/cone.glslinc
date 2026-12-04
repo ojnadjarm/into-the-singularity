@@ -1,7 +1,12 @@
-// T2309: an ana-light's cone (AnaLight), cut by the slice: the points r^2 + dw^2 < (h tan a)^2 about its axis, a bell
-// begun |dw| / tan a down from its light; bent toward the hole by lean (h^2 along it), shaded by its boxes as far
-// shadows are (a body within the light's reach along w of the slice). Values (AnaLight.pack):
-// 0 apex.xyz, kind; 1 axis.xyz, tan a; 2 light.rgb, dw; 3 lean.xyz, m to its floor; 4 first box, boxes, reach, slice w
+// T2309, T2313: an ana-light's beam (AnaLight), cut by the slice: light through a 4D mouth (r0 across, w0 along w) spread
+// by tan a across and tw along w, the points r^2 / (r0 + h tan a)^2 + dw^2 / (w0 + h tw)^2 < 1 below its light; past w0
+// along w a bell begun (|dw| - w0) / tw down; bowed toward the hole by lean (h (m - h) off its axis, its ends kept);
+// shaded by its boxes as far shadows are (a body within the light's reach along w of the slice). Values (AnaLight):
+// 0 apex.xyz, kind; 1 axis.xyz, tan a; 2 light.rgb, dw; 3 lean.xyz, m to its floor; 4 first box, boxes, reach, slice w;
+// 5 r0, w0, tw, its aura's share (the air lit about it by its scatter, strongest at its mouth)
+
+// how much wider than it its aura reaches
+#define AURA 1.35
 
 // value noise on a cheap hash (no sin)
 float cone_hash(vec3 p) {
@@ -36,13 +41,18 @@ bool cone_shaded(vec3 p, vec3 to, int first, int count, float reach, float w) {
 	return false;
 }
 
-// whether the ray from eye along v meets the cone's bounds at all (no depth needed)
+// the widest its aura gets off its axis per m down (its spread and its bow)
+float cone_tb(int at) {
+	return AURA * (air.v[at + 1].w + length(air.v[at + 3].xyz) * air.v[at + 3].w);
+}
+
+// whether the ray from eye along v meets the beam's bounds at all (no depth needed)
 bool cone_met(int at, vec3 eye, vec3 v) {
 	vec3 axis = air.v[at + 1].xyz;
 	// a texel wider: its corners may meet what its middle misses
-	float tb = air.v[at + 1].w + length(air.v[at + 3].xyz) * air.v[at + 3].w + 0.03;
+	float tb = cone_tb(at) + 0.03;
 	float k = 1.0 + tb * tb;
-	vec3 D = eye - air.v[at].xyz;
+	vec3 D = eye - (air.v[at].xyz - axis * AURA * air.v[at + 5].x / tb);
 	float va = dot(v, axis);
 	float Da = dot(D, axis);
 	float A = 1.0 - va * va * k;
@@ -60,15 +70,20 @@ vec3 cone_light(int at, vec3 eye, vec3 v, float far, float jit, int steps) {
 	vec3 lean = air.v[at + 3].xyz;
 	float hmax = air.v[at + 3].w;
 	vec4 sh = air.v[at + 4];
-	// the bounds: the cone widened by the most its lean moves it off the axis
-	float tb = ta + length(lean) * hmax;
+	float r0 = air.v[at + 5].x;
+	float w0 = air.v[at + 5].y;
+	float tw = air.v[at + 5].z;
+	float aura = air.v[at + 5].w;
+	// the bounds: a cone from back m above the light, as wide as its aura's mouth there and widened by the bow
+	float tb = cone_tb(at);
+	float back = AURA * r0 / tb;
 	float k = 1.0 + tb * tb;
-	vec3 D = eye - apex;
+	vec3 D = eye - (apex - axis * back);
 	float va = dot(v, axis);
 	float Da = dot(D, axis);
 	float A = 1.0 - va * va * k;
 	float B = dot(D, v) - Da * va * k;
-	float C = dot(D, D) - Da * Da * k + dw * dw;
+	float C = dot(D, D) - Da * Da * k;
 	float disc = B * B - A * C;
 	if (disc <= 0.0 || abs(A) < 1e-6) return vec3(0.0);
 	float q = sqrt(disc);
@@ -85,13 +100,18 @@ vec3 cone_light(int at, vec3 eye, vec3 v, float far, float jit, int steps) {
 	} else {
 		t1 = min(min(ra, rb), far);
 	}
-	// no further than its floor along the axis
+	// between its light and its floor along the axis
 	if (abs(va) > 1e-4) {
-		float tf = (hmax - Da) / va;
-		if (va > 0.0) t1 = min(t1, tf);
-		else t0 = max(t0, tf);
+		float tc = (back - Da) / va;
+		float tf = (back + hmax - Da) / va;
+		t0 = max(t0, min(tc, tf));
+		t1 = min(t1, max(tc, tf));
+	} else if (Da < back || Da > back + hmax) {
+		return vec3(0.0);
 	}
 	if (t1 <= t0) return vec3(0.0);
+	// where the bell begins along w (0: at its light), and its crown's softness
+	float h0 = max(abs(dw) - w0, 0.0) / max(tw, 1e-4);
 	float dt = (t1 - t0) / float(steps);
 	float sum = 0.0;
 	bool dark = false;
@@ -100,21 +120,25 @@ vec3 cone_light(int at, vec3 eye, vec3 v, float far, float jit, int steps) {
 		vec3 p = eye + v * (t0 + (float(i) + jit) * dt);
 		vec3 d = p - apex;
 		float h = dot(d, axis);
-		if (h <= 0.0) continue;
-		vec3 off = d - axis * h - lean * h * h;
-		float r2 = dot(off, off);
-		float s = (r2 + dw * dw) / max(h * h * ta * ta, 1e-4);
-		if (s >= 1.0) continue;
-		// thick about its axis, soft to its skin and its crown (where the bell begins: s is ~1 there too)
-		float hc = h - abs(dw) / ta;
-		float body = pow(1.0 - s, 1.4) * smoothstep(0.0, 0.9, hc);
-		// rays: the same along each line from the light (the opening's edge breaks it); dust: slow lumps in it
-		float ray = cone_noise(off / h * 9.0 + axis * 3.0);
+		if (h <= 0.0 || h > hmax) continue;
+		vec3 off = d - axis * h - lean * h * (hmax - h);
+		float rr = r0 + h * ta;
+		float ww = w0 + h * tw;
+		// the slice's cut of it: as wide as it is whole by the root of cut, its core as full
+		float cut = 1.0 - dw * dw / (ww * ww);
+		if (cut <= 0.0) continue;
+		float s = dot(off, off) / (rr * rr * cut);
+		// soft to its skin, and past it its aura; the crown where the bell begins soft
+		float u = h / hmax;
+		float body = s < 1.0 ? pow(1.0 - s, 0.9) : aura * exp(-2.5 * (s - 1.0)) * (1.0 - u) * (1.0 - u);
+		body *= smoothstep(0.0, 0.7, h - h0) * smoothstep(0.0, 0.35, h);
+		// rays: the same along each line from the bounds' apex (the mouth's edge breaks it); dust: slow lumps in it
+		float ray = cone_noise(off / (h + back) * 18.0 + axis * 3.0);
 		float lump = cone_noise(p * 1.3 + vec3(0.0, 0.0, air.v[MISC].w * 0.04));
-		float rays = 0.35 + 0.65 * ray * ray;
-		float dust = 0.4 + 0.6 * lump * lump;
-		// its light falls off from the crown down (the bell is lit as a whole beam's top is)
-		float e = body * rays * dust / (hc * hc + r2 + 3.0);
+		float rays = 0.15 + 0.85 * ray * ray;
+		float dust = 0.5 + 0.5 * lump * lump;
+		// brightest at its mouth, a quarter of it at its floor
+		float e = body * rays * dust / (1.0 + 3.0 * u * u);
 		if (e < 1e-4) continue;
 		// the shade every other step (a step's is the one before's)
 		if (sh.y > 0.0 && i - shaded >= 2) {

@@ -2,7 +2,9 @@ shader_type spatial;
 // T2309: dust on the fall (FallDust): every speck streams toward the great hole (fall_0), slower and redder as it goes
 // (time runs slow down the well) and the deeper the walk is (fall_depth), then fades and is gone; a speck is a streak
 // as long as it is fast. Specks fill a box about the eye anchored in the world; tau, a speck's age, moves with w.
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+// T2313: lit by the room's lights as dust is (brightest looking into a light: forward scatter, shadowed as the stone
+// is), glow of their own only a share of it, so dust shows in shafts and about flames and barely in the dark.
+render_mode blend_add, depth_draw_never, cull_disabled, fog_disabled, skip_vertex_transform, ambient_light_disabled, specular_disabled;
 
 global uniform float slice_w;
 global uniform vec4 fall_0;
@@ -10,6 +12,10 @@ global uniform float fall_depth;
 uniform vec3 tint : source_color = vec3(1.0, 0.82, 0.6);
 uniform vec3 deep : source_color = vec3(0.55, 0.16, 0.08);
 uniform float gain = 0.4;
+// Its own glow by its lit, how much a light lights it, how forward it scatters (Henyey-Greenstein g).
+uniform float glow = 0.25;
+uniform float catch = 4.0;
+uniform float forward = 0.5;
 // Its flicker (Hz; 0: steady), the least pixels across.
 uniform float flicker = 0.0;
 uniform float px = 1.5;
@@ -17,10 +23,10 @@ uniform float px = 1.5;
 uniform float rate = 0.06;
 uniform float run = 3.0;
 uniform float along_w = 0.35;
-uniform float shutter = 0.004;
+uniform float shutter = 0.012;
 // The box (m), a speck's width (m), how it slows at its end.
 const vec3 BOX = vec3(14.0, 9.0, 14.0);
-const float SIZE = 0.012;
+const float SIZE = 0.016;
 const float SLOW = 2.6;
 
 varying vec3 lit;
@@ -62,9 +68,18 @@ void vertex() {
 	// none in his face, none speckling the far view; a long streak spreads its light
 	lit *= smoothstep(0.5, 1.2, d) * (1.0 - smoothstep(4.5, 7.0, d)) / (1.0 + length(s) / (8.0 * size));
 	if (flicker > 0.0) lit *= 0.35 + 0.65 * abs(sin(TIME * flicker * (0.6 + h) + 40.0 * h));
-	POSITION = PROJECTION_MATRIX * vec4(p, 1.0);
+	VERTEX = p;
+	NORMAL = vec3(0.0, 0.0, 1.0);
 }
 
 void fragment() {
-	ALBEDO = lit * gain * (1.0 - smoothstep(0.0, 1.0, abs(UV.y))) * (1.0 - smoothstep(0.6, 1.0, abs(along)));
+	vec3 c = lit * gain * (1.0 - smoothstep(0.0, 1.0, abs(UV.y))) * (1.0 - smoothstep(0.6, 1.0, abs(along)));
+	ALBEDO = c;
+	EMISSION = c * glow;
+}
+
+void light() {
+	float k = dot(-LIGHT, VIEW);
+	float hg = (1.0 - forward * forward) / pow(1.0 + forward * forward - 2.0 * forward * k, 1.5);
+	DIFFUSE_LIGHT += ATTENUATION * LIGHT_COLOR * catch * hg / (4.0 * PI);
 }

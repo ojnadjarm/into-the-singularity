@@ -1,6 +1,7 @@
 extends GutTest
-## T2309: the air pass holds each term once and lets it go; an ana-light's bell begins |dw| / TAN down from its light
-## (the seal: 3.3 m at w 0), its spot's angle is the bell's on its floor, none lit when the bell ends above it.
+## T2309, T2313: the air pass holds each term once and lets it go; an ana-light's beam is whole from its light while
+## the slice is within its mouth along w (the seal at w 0), a bell begun below it past that, its spot's angle the cut's
+## on its floor, none lit when the slice is past its reach.
 
 func test_the_pass_holds_a_term_once_and_drops_it() -> void:
 	var t := AirTerm.new()
@@ -16,7 +17,7 @@ func test_a_tier_sets_the_air_s_size_steps_and_terms() -> void:
 	LensPass.tier = "low"
 	assert_eq(AirPass.tier(), [4, 6, 1])
 	LensPass.tier = "medium"
-	assert_eq(AirPass.tier(), [2, 8, 2])
+	assert_eq(AirPass.tier(), [4, 16, 2])
 	LensPass.tier = was
 
 func _seal_light() -> SpotLight3D:
@@ -31,18 +32,22 @@ func _seal_light() -> SpotLight3D:
 	add_child_autofree(stage)
 	return spot
 
-func test_the_bell_begins_a_dw_over_tan_down_and_its_spot_is_its_floor_s() -> void:
+func test_the_beam_is_whole_within_its_mouth_a_bell_past_it_and_its_spot_is_its_floor_s() -> void:
 	var spot := _seal_light()
 	var a := AnaLight.at(spot, 6.5)
-	assert_eq(spot.light_volumetric_fog_energy, 0.0, "no mist: the bell is the air's")
+	assert_eq(spot.light_volumetric_fog_energy, 0.0, "no mist: the beam is the air's")
 	Loft4.slice_at(0.0)
 	a._process(0.0)
-	assert_almost_eq(absf(a.term.vecs[11]) / AnaLight.TAN, 3.33, 0.05, "the seal's bell 3.3 m down at w 0")
-	var floor_r := sqrt(6.5 * 6.5 * AnaLight.TAN * AnaLight.TAN - 1.2 * 1.2)
-	assert_almost_eq(spot.spot_angle, rad_to_deg(atan(floor_r / 6.5)), 1e-3)
+	assert_lt(absf(a.term.vecs[11]), a.mouth_w(), "the seal's beam whole from its oculus at w 0")
+	assert_almost_eq(a.mouth_w() + 6.5 * a.spread_w(), 1.8, 1e-4, "as thick along w as its reach at its floor")
+	var whole := AnaLight.MOUTH + 6.5 * AnaLight.TAN
+	assert_almost_eq(spot.spot_angle, rad_to_deg(atan(whole * sqrt(1.0 - 1.2 * 1.2 / (1.8 * 1.8)) / 6.5)), 1e-3)
+	Loft4.slice_at(1.2 + 1.6)
+	a._process(0.0)
+	assert_gt((1.6 - a.mouth_w()) / a.spread_w(), 1.0, "past its mouth: a bell begun below its light")
 	Loft4.slice_at(1.2)
 	a._process(0.0)
-	assert_almost_eq(spot.spot_angle, rad_to_deg(atan(AnaLight.TAN)), 1e-3, "whole at its own w")
+	assert_almost_eq(spot.spot_angle, rad_to_deg(atan(whole / 6.5)), 1e-3, "whole at its own w")
 	Loft4.slice_at(1.2 + 2.4)
 	a._process(0.0)
 	assert_false(spot.visible, "the bell ends above the floor: none lit there")

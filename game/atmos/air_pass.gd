@@ -1,7 +1,7 @@
 class_name AirPass
 extends CompositorEffect
-## T2309: the air's light in one pass after the opaque and see-through draws (before the lens): every term held
-## (add, drop) marched at a half of the frame's size (a quarter in tier low; air_pass.glsl) over the rect the terms
+## T2309, T2313: the air's light in one pass after the opaque and see-through draws (before the lens): every term held
+## (add, drop) marched at a quarter of the frame's size (a half in tier high; air_pass.glsl) over the rect the terms
 ## cover, then added to the frame by a depth-aware upsample (air_up.glsl); nothing done while no term is held.
 
 const MARCH := preload("res://atmos/air_pass.glsl")
@@ -11,7 +11,7 @@ const HEAD := 8
 const MAX_TERMS := 8
 const MAX_BOXES := 64
 ## Per tier: the air's scale (1 / its size), steps along a ray, the most terms drawn.
-const TIERS := {"low": [4, 6, 1], "medium": [2, 8, 2], "high": [2, 12, 4]}
+const TIERS := {"low": [4, 6, 1], "medium": [4, 16, 2], "high": [2, 16, 4]}
 
 ## PASS_TIME: GPU timestamps "air<" and "air>" about the pass (a check reads them).
 static var timed := OS.has_environment("PASS_TIME")
@@ -87,6 +87,9 @@ func _render_callback(_type: int, data: RenderData) -> void:
 		return
 	var lo := Vector2i(rect.position / scale)
 	var hi := Vector2i((rect.end / scale).ceil()).min(small)
+	# marched 2 texels wider than it is added: the upsample's kernel reads them (none stale from a frame before)
+	var mlo := (lo - Vector2i(2, 2)).max(Vector2i.ZERO)
+	var mhi := (hi + Vector2i(2, 2)).min(small)
 	if small != _size or not _lit.is_valid():
 		_resize(small)
 	var head := PackedFloat32Array()
@@ -94,7 +97,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	head.append_array([b.x.x, b.x.y, b.x.z, 0.0, b.y.x, b.y.y, b.y.z, 0.0, b.z.x, b.z.y, b.z.z, 0.0,
 		cam.origin.x, cam.origin.y, cam.origin.z, Loft4.w, proj.x.x, proj.y.y, proj.z.z, proj.w.z,
 		size.x, size.y, small.x, small.y, drawn.size(), t[1], scale, Time.get_ticks_msec() / 1000.0,
-		lo.x, lo.y, hi.x, hi.y])
+		mlo.x, mlo.y, mhi.x, mhi.y])
 	var boxes := PackedFloat32Array()
 	for term: AirTerm in drawn:
 		var v := term.vecs.duplicate()
@@ -137,7 +140,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	var list := _rd.compute_list_begin()
 	_rd.compute_list_bind_compute_pipeline(list, _march_pipe)
 	_rd.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_march, 0, [lit, deep, buf]), 0)
-	_rd.compute_list_dispatch(list, ceili((hi.x - lo.x) / 8.0), ceili((hi.y - lo.y) / 8.0), 1)
+	_rd.compute_list_dispatch(list, ceili((mhi.x - mlo.x) / 8.0), ceili((mhi.y - mlo.y) / 8.0), 1)
 	_rd.compute_list_add_barrier(list)
 	_rd.compute_list_bind_compute_pipeline(list, _up_pipe)
 	_rd.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_up, 0, [color, deep, lit_in]), 0)
