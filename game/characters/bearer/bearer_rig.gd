@@ -5,14 +5,18 @@ extends RefCounted
 ## m/s his full pace; w a second his full slide.
 const PACE := 2.4
 const SLIDE := 1.2
-## His crook at rest (his model's metres): the grip between his hands, its shoe; the hook the lantern hangs by, the lantern's length.
+## His crook at rest (his model's metres): the grip between his hands, its shoe (T2321: the staff cut short below his hands, the shoe tucked up over his wisps' tips; SHOE the model's own); the hook the lantern hangs by, the lantern's length.
 const GRIP := Vector3(0.169, 1.19, 0.353)
-const TIP := Vector3(0.13, 0.0, 0.46)
+const TIP := Vector3(0.1439, 0.42, 0.4224)
+const SHOE := Vector3(0.13, 0.0, 0.46)
 const HOOK := Vector3(0.215, 1.975, 0.52)
 const HANG := 0.27
 ## m he hovers over the ground at rest, m his bob goes each way.
 const HOVER := 0.17
 const BOB := 0.03
+## T2321: m he rises at full pace; radians he rolls from side to side as he glides.
+const LIFT := 0.04
+const WEAVE := 0.06
 const AXIS := Vector2(0.03, 0.0)
 const NECK := Vector2(1.5, 0.02)
 
@@ -60,7 +64,7 @@ func step(dt: float, vel: Vector3, yaw_rate: float, w_rate: float) -> void:
 	_vel = flat
 	var turn := clampf(yaw_rate, -4.0, 4.0)
 	# he leans into his pace and banks into a turn; loose springs: he rocks past upright as he stops
-	var want := Vector2(0.3 * vel.z / PACE, -0.14 * vel.x / PACE - 0.06 * turn * glide)
+	var want := Vector2(0.3 * vel.z / PACE, -0.14 * vel.x / PACE - 0.06 * turn * glide + WEAVE * glide * sin(time * TAU / 2.2))
 	_lean_v += ((want - lean) * 30.0 - _lean_v * 4.5) * dt
 	lean += _lean_v * dt
 	_twist_v += ((Vector2(-0.11, 0.09) * turn - twist) * 60.0 - _twist_v * 9.0) * dt
@@ -76,9 +80,9 @@ func step(dt: float, vel: Vector3, yaw_rate: float, w_rate: float) -> void:
 	tail = (tail + _tail_v * dt).limit_length(0.42)
 	_wind_v += ((-0.45 * turn - wind) * 18.0 - _wind_v * 3.0) * dt
 	wind = clampf(wind + _wind_v * dt, -1.2, 1.2)
-	# he hovers: a slow bob at rest, lower and steadier at pace, late after a tread that rises or falls
-	var bob := BOB * (sin(time * TAU / 3.4) + 0.3 * sin(time * TAU / 1.9 + 1.0)) * (1.0 - 0.6 * glide)
-	_hover_v += ((HOVER + bob - 0.04 * glide - clampf(vel.y * 0.05, -0.08, 0.08) - hover) * 40.0 - _hover_v * 6.0) * dt
+	# he hovers: a slow bob at rest, higher and swelling at pace (T2321: so it reads from behind), late after a tread that rises or falls
+	var bob := BOB * (sin(time * TAU / 3.4) + 0.3 * sin(time * TAU / 1.9 + 1.0)) * (1.0 + 0.3 * glide)
+	_hover_v += ((HOVER + bob + LIFT * glide - clampf(vel.y * 0.05, -0.08, 0.08) - hover) * 40.0 - _hover_v * 6.0) * dt
 	hover += _hover_v * dt
 	_slide_v += ((clampf(w_rate / SLIDE, -1.0, 1.0) - slide) * 60.0 - _slide_v * 11.0) * dt
 	slide += _slide_v * dt

@@ -84,7 +84,9 @@ vec3 rig_point(vec3 p, float cloth) {
 	float wave = sin(rig_time * 1.7 - down * 4.5 + round_him * 1.7) + 0.5 * sin(rig_time * 2.9 - down * 8.0 - round_him * 2.3);
 	q.xz += vec2(cos(round_him * 2.0 + rig_time * 0.4), sin(round_him * 2.0 + rig_time * 0.4)) * 0.03 * d2 * wave * (1.0 + rig_stir);
 	q += mix(rig_hem, rig_tail, down) * down * (1.0 - cloth);
-	q.y += (0.3 * length(rig_tail.xz) + 0.012 * wave) * d2;
+	// T2321: in a glide they fan out and stream up behind him, a shape that reads from behind too
+	q.xz += out2 * 0.3 * rig_glide * d2;
+	q.y += (0.5 * length(rig_tail.xz) + 0.012 * wave) * d2;
 	// a slide: his tips smear back along w
 	q -= RIG_ASIDE * 0.3 * rig_slide * d2;
 	// the robe's hem swings behind his moves

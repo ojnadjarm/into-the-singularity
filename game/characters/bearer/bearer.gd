@@ -35,8 +35,12 @@ const WARM := Color(1.0, 0.56, 0.2)
 ## His cuts' glow, under a room's key; his one light's reach in m.
 const GLOW := 0.22
 const REACH := 3.5
+## His under light's strength.
+const UNDER := 0.65
 ## His echo from him (his own frame): where he stands one slice over.
 const ASIDE := Vector3(0.3, 0.0, -0.14)
+## The model's metres below which his staff is drawn up (under his lower hand's cord).
+const SHORT := 0.98
 ## His middle (the model's metres): an event's blows and folds turn about it.
 const HEART := Vector3(0.03, 0.95, 0.0)
 
@@ -74,6 +78,8 @@ var lit := false:
 		lit = v
 		_dress()
 var light := OmniLight3D.new()
+## T2321: his hollow's light under his hem: a pool on the floor beneath him that shows his hover, his wisps lit from within.
+var under := OmniLight3D.new()
 var _model: Node3D
 ## His lantern's parts: they swing from the hook.
 var _hung: Array[Node3D] = []
@@ -123,6 +129,12 @@ func _ready() -> void:
 	light.omni_range = REACH
 	light.omni_attenuation = 2.0
 	add_child(light)
+	under.light_color = EMBERS
+	under.omni_range = 1.8
+	under.omni_attenuation = 2.2
+	under.light_specular = 0.15
+	under.light_volumetric_fog_energy = 0.15
+	add_child(under)
 	_dress()
 
 ## His materials and parts for his phasing.
@@ -492,6 +504,11 @@ func _split() -> void:
 	for i in prop.mesh.get_surface_count():
 		var arrays := prop.mesh.surface_get_arrays(i)
 		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		# T2321: the shaft below his hands drawn up, the iron shoe whole, so it hangs over his wisps' tips
+		for k in v.size():
+			if v[k].y < SHORT:
+				v[k] += (BearerRig.TIP - BearerRig.SHOE) * clampf((SHORT - v[k].y) / (SHORT - 0.11), 0.0, 1.0)
+		arrays[Mesh.ARRAY_VERTEX] = v
 		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 		var stays := PackedInt32Array()
 		var goes := PackedInt32Array()
@@ -538,6 +555,8 @@ func _place() -> void:
 	var burns := lantern and lit
 	# whole (never sawn), his chest's light stands clear of his hands
 	light.position = _model.transform * (_hung[0].transform * Vector3(0.215, 1.83, 0.52)) if burns else rig.at(Vector3(0.0, 1.05, 0.42 if phasing == Phasing.SLABS else 0.68)) * SIZE
+	under.position = rig.at(Vector3(0.03, 0.4, -0.05)) * SIZE
+	under.light_energy = UNDER * (1.0 + 0.4 * rig.glide + 0.15 * sin(rig.breath))
 
 static func _plain(c: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

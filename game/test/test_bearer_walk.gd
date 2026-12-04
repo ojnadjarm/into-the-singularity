@@ -66,3 +66,16 @@ func test_a_slide_sinks_and_turns_him_then_lets_go() -> void:
 	for k in 120:
 		rig.step(1.0 / 60.0, Vector3.ZERO, 0.0, 0.0)
 	assert_almost_eq(rig.at(head).y - rig.hover, up - BearerRig.HOVER, 0.01, "and is upright again, his bob apart")
+
+## T2321: the highest of his wisps' tips (rig.gdshaderinc's RIG_WISPS, tip 0.31) as rig_point poses it, his lean apart.
+func _tips(rig: BearerRig) -> float:
+	var d2 := pow((0.62 - 0.31) / (0.62 - 0.14), 2.0)
+	return 0.31 - 0.12 * d2 + (0.5 * Vector2(rig.tail.x, rig.tail.z).length() + 0.012) * d2 + rig.hover - 0.05 * absf(rig.slide)
+
+func test_his_crook_s_shoe_hangs_over_his_wisps_tips_at_rest_and_in_a_glide() -> void:
+	var rig := BearerRig.new()
+	var least := INF
+	for k in 600:
+		rig.step(1.0 / 60.0, Vector3(0, 0, BearerRig.PACE if k > 120 and k < 360 else 0.0), 0.5 if k > 240 and k < 300 else 0.0, 0.0)
+		least = minf(least, rig.tip().y - _tips(rig))
+	assert_gt(least, 0.02, "the shoe over the tips")

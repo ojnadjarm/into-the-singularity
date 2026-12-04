@@ -39,7 +39,7 @@ void vertex() {
 		// his wake: it stays where he left it, sinking, curling a little, spreading thin
 		at = o + v * 0.3 * t - up * 0.05 * t + b[0] * 0.03 * sin(t * 2.0 + seed * 20.0);
 		size = mix(0.04, 0.16, 1.0 - exp(-1.5 * t)) * (0.7 + 0.6 * fract(seed * 7.3));
-		cover = 0.2 * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.2 * life, life, t));
+		cover = 0.28 * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.2 * life, life, t));
 	}
 	float away = length((VIEW_MATRIX * vec4(at, 1.0)).xyz);
 	// never under a pixel and a half across

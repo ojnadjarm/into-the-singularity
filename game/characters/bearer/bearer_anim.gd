@@ -84,7 +84,11 @@ func _ready() -> void:
 		for turn in 6:
 			var ms := PackedFloat32Array()
 			for shown in [true, false]:
-				him.visible = shown
+				# T2321 ANIM_GPU_PART=under: his under light alone toggled, not all of him
+				if OS.get_environment("ANIM_GPU_PART") == "under":
+					him.under.visible = shown
+				else:
+					him.visible = shown
 				var got := PackedFloat32Array()
 				for n in 36:
 					await RenderingServer.frame_post_draw
