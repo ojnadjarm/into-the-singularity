@@ -1,0 +1,127 @@
+// T2309: an ana-light's cone (AnaLight), cut by the slice: the points r^2 + dw^2 < (h tan a)^2 about its axis, a bell
+// begun |dw| / tan a down from its light; bent toward the hole by lean (h^2 along it), shaded by its boxes as far
+// shadows are (a body within the light's reach along w of the slice). Values (AnaLight.pack):
+// 0 apex.xyz, kind; 1 axis.xyz, tan a; 2 light.rgb, dw; 3 lean.xyz, m to its floor; 4 first box, boxes, reach, slice w
+
+// value noise on a cheap hash (no sin)
+float cone_hash(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+
+float cone_noise(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(cone_hash(i), cone_hash(i + vec3(1, 0, 0)), f.x), mix(cone_hash(i + vec3(0, 1, 0)), cone_hash(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(cone_hash(i + vec3(0, 0, 1)), cone_hash(i + vec3(1, 0, 1)), f.x), mix(cone_hash(i + vec3(0, 1, 1)), cone_hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// whether the way from p to the light passes a box that shades it at this slice
+bool cone_shaded(vec3 p, vec3 to, int first, int count, float reach, float w) {
+	vec3 inv = 1.0 / (to + vec3(1e-6));
+	for (int i = 0; i < count; i++) {
+		vec4 lo = air.v[BOXES + 2 * (first + i)];
+		vec4 hi = air.v[BOXES + 2 * (first + i) + 1];
+		if (w < lo.w - reach || w > hi.w + reach) continue;
+		vec3 a = (lo.xyz - p) * inv;
+		vec3 b = (hi.xyz - p) * inv;
+		vec3 n = min(a, b);
+		vec3 f = max(a, b);
+		float t0 = max(max(n.x, n.y), max(n.z, 0.0));
+		float t1 = min(min(f.x, f.y), min(f.z, 1.0));
+		if (t0 < t1) return true;
+	}
+	return false;
+}
+
+// whether the ray from eye along v meets the cone's bounds at all (no depth needed)
+bool cone_met(int at, vec3 eye, vec3 v) {
+	vec3 axis = air.v[at + 1].xyz;
+	// a texel wider: its corners may meet what its middle misses
+	float tb = air.v[at + 1].w + length(air.v[at + 3].xyz) * air.v[at + 3].w + 0.03;
+	float k = 1.0 + tb * tb;
+	vec3 D = eye - air.v[at].xyz;
+	float va = dot(v, axis);
+	float Da = dot(D, axis);
+	float A = 1.0 - va * va * k;
+	float B = dot(D, v) - Da * va * k;
+	float C = dot(D, D) - Da * Da * k;
+	return B * B - A * C > 0.0;
+}
+
+vec3 cone_light(int at, vec3 eye, vec3 v, float far, float jit, int steps) {
+	vec3 apex = air.v[at].xyz;
+	vec3 axis = air.v[at + 1].xyz;
+	float ta = air.v[at + 1].w;
+	vec3 tint = air.v[at + 2].rgb;
+	float dw = air.v[at + 2].w;
+	vec3 lean = air.v[at + 3].xyz;
+	float hmax = air.v[at + 3].w;
+	vec4 sh = air.v[at + 4];
+	// the bounds: the cone widened by the most its lean moves it off the axis
+	float tb = ta + length(lean) * hmax;
+	float k = 1.0 + tb * tb;
+	vec3 D = eye - apex;
+	float va = dot(v, axis);
+	float Da = dot(D, axis);
+	float A = 1.0 - va * va * k;
+	float B = dot(D, v) - Da * va * k;
+	float C = dot(D, D) - Da * Da * k + dw * dw;
+	float disc = B * B - A * C;
+	if (disc <= 0.0 || abs(A) < 1e-6) return vec3(0.0);
+	float q = sqrt(disc);
+	float ra = (-B - q) / A;
+	float rb = (-B + q) / A;
+	float t0 = 0.0;
+	float t1 = far;
+	if (A > 0.0) {
+		t0 = max(ra, 0.0);
+		t1 = min(rb, far);
+		if (Da + va * 0.5 * (ra + rb) <= 0.0) return vec3(0.0);
+	} else if (va > 0.0) {
+		t0 = max(max(ra, rb), 0.0);
+	} else {
+		t1 = min(min(ra, rb), far);
+	}
+	// no further than its floor along the axis
+	if (abs(va) > 1e-4) {
+		float tf = (hmax - Da) / va;
+		if (va > 0.0) t1 = min(t1, tf);
+		else t0 = max(t0, tf);
+	}
+	if (t1 <= t0) return vec3(0.0);
+	float dt = (t1 - t0) / float(steps);
+	float sum = 0.0;
+	bool dark = false;
+	int shaded = -9;
+	for (int i = 0; i < steps; i++) {
+		vec3 p = eye + v * (t0 + (float(i) + jit) * dt);
+		vec3 d = p - apex;
+		float h = dot(d, axis);
+		if (h <= 0.0) continue;
+		vec3 off = d - axis * h - lean * h * h;
+		float r2 = dot(off, off);
+		float s = (r2 + dw * dw) / max(h * h * ta * ta, 1e-4);
+		if (s >= 1.0) continue;
+		// thick about its axis, soft to its skin and its crown (where the bell begins: s is ~1 there too)
+		float hc = h - abs(dw) / ta;
+		float body = pow(1.0 - s, 1.4) * smoothstep(0.0, 0.9, hc);
+		// rays: the same along each line from the light (the opening's edge breaks it); dust: slow lumps in it
+		float ray = cone_noise(off / h * 9.0 + axis * 3.0);
+		float lump = cone_noise(p * 1.3 + vec3(0.0, 0.0, air.v[MISC].w * 0.04));
+		float rays = 0.35 + 0.65 * ray * ray;
+		float dust = 0.4 + 0.6 * lump * lump;
+		// its light falls off from the crown down (the bell is lit as a whole beam's top is)
+		float e = body * rays * dust / (hc * hc + r2 + 3.0);
+		if (e < 1e-4) continue;
+		// the shade every other step (a step's is the one before's)
+		if (sh.y > 0.0 && i - shaded >= 2) {
+			dark = cone_shaded(p, apex - p, int(sh.x), int(sh.y), sh.z, sh.w);
+			shaded = i;
+		}
+		if (!dark) sum += e;
+	}
+	return tint * sum * dt;
+}

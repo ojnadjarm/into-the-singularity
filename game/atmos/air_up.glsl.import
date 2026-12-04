@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://33epv3i4h7vg"
+path="res://.godot/imported/air_up.glsl-f3a80c727b40e4ad11accee15f9c8ddd.res"
+
+[deps]
+
+source_file="res://atmos/air_up.glsl"
+dest_files=["res://.godot/imported/air_up.glsl-f3a80c727b40e4ad11accee15f9c8ddd.res"]
+
+[params]
+

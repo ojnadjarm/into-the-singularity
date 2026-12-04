@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dpgu3b544x1hc"
+path="res://.godot/imported/air_pass.glsl-bc45954dfcc976158a0813ae99ce6d22.res"
+
+[deps]
+
+source_file="res://atmos/air_pass.glsl"
+dest_files=["res://.godot/imported/air_pass.glsl-bc45954dfcc976158a0813ae99ce6d22.res"]
+
+[params]
+
