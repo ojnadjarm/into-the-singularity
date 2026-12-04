@@ -96,7 +96,12 @@ class Over(unittest.TestCase):
         self.assertTrue(all(lo.name.startswith("ruin") for lo in self.lofts))
 
     def test_small_pieces_are_not_drawn_far_off(self):
-        self.assertTrue(all(lo.far > 0 for lo in self.lofts))
+        """Each loft's distance counts from its own box's centre: its pieces within the rule's m of it are drawn."""
+        for lo in self.lofts:
+            V = lo.keys[0]
+            r = np.linalg.norm(V - (V.min(0) + V.max(0)) / 2, axis=1).max()
+            self.assertGreaterEqual(lo.far - r, ruin.RULE["small"] - 1e-5)
+            self.assertLessEqual(lo.far - r, ruin.RULE["far"] + 1e-5)
 
     def test_nothing_stands_over_a_step_past_the_relief(self):
         """Up to his head over each tread, clear of the wall's own relief and the next step's."""

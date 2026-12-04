@@ -19,6 +19,7 @@ from scipy.spatial import ConvexHull
 
 import geo as G
 import kit
+import pack
 
 HEAD, RELIEF = 2.2, 0.036
 ALL = (-60.0, 60.0)
@@ -27,10 +28,13 @@ RULE = {
     "least": 6_000,  # a room already near it still gets this many, if the test's 60 k hold
     "wear": {"chip": 0.3, "spall": 0.1, "sink": 0.05, "proud": 0.12},  # the share of a room's stones
     "bay": 2.6,  # m between responds along a free wall
-    "statues": 5, "lancets": 6, "chains": 5, "falls": 7, "drift": 6, "teeth": 60,
+    "statues": 5, "lancets": 6, "chains": 5, "falls": 7, "teeth": 60,
+    "drift": 0,  # chunks adrift past the room (the room's haze is a box about its lofts: it grows with them)
     "treads": 260,  # m of step noses
     "near": 9.0,  # m from his start within which chains have open links and figures their folds
     "far": 26.0,  # m past which small pieces are not drawn
+    "small": 9.0,  # m past which a step's nose and a face's ashlar are not drawn
+    "cell": 4.0,  # m: pieces with a distance are drawn in cells of this size, each by its own
     "drift_off": (2.0, 4.0),  # m past the room's own box a chunk drifts (the room's haze is a box about its lofts)
     "drift_w": 1.6,  # a drifting chunk's half span along w (it tapers out of the cut beyond)
 }
@@ -962,7 +966,7 @@ class Ruin:
             if left <= 0:
                 break
             M = np.column_stack([along, out, t])
-            if self.put(nosing(rng, L), lambda V, M=M, p=p: np.asarray(V, float) @ M.T + p, span, far=R["far"] / 2, relief=True, check=False,
+            if self.put(nosing(rng, L), lambda V, M=M, p=p: np.asarray(V, float) @ M.T + p, span, far=R["small"], relief=True, check=False,
                         on=p + along * L / 2 - (out + t) * 0.02):
                 left -= L
 
@@ -983,7 +987,7 @@ class Ruin:
         for near, p, M, L, H, span, floor in sorted(sites, key=lambda s: s[0]):
             if self.left < R["cut"] * 0.3 or near > R["far"]:  # the rest is the treads'
                 break
-            self.put(ashlar(self.rng, L, H, most=0.014 if floor else 0.03), lambda V, M=M, p=p: np.asarray(V, float) @ M.T + p, span, far=R["far"] / 2, relief=True,
+            self.put(ashlar(self.rng, L, H, most=0.014 if floor else 0.03), lambda V, M=M, p=p: np.asarray(V, float) @ M.T + p, span, far=R["small"], relief=True,
                      check=False, on=p + M @ [L / 2, -0.02, H / 2])
 
     def drift(self):
@@ -1018,6 +1022,32 @@ class Ruin:
                 c = w + rng.uniform(-1.0, 1.0)
                 if self.put(made, None, (c - R["drift_w"], c + R["drift_w"]), taper=1.2):
                     break
+
+
+def cells(lofts, cell=RULE["cell"]):
+    """Each loft with a distance as one loft a grid cell its pieces fall in, its distance from that cell's centre:
+    Godot counts a loft's distance from its box's centre."""
+    out = []
+    for lo in lofts:
+        if not lo.far or len(lo.ws) != 1:
+            out.append(lo)
+            continue
+        V = lo.keys[0]
+        _, inv = np.unique(lo.part, return_inverse=True)
+        c = np.zeros((inv.max() + 1, 3))
+        np.add.at(c, inv, V)
+        c /= np.bincount(inv)[:, None]
+        which = np.unique(np.floor(c / cell).astype(np.int64), axis=0, return_inverse=True)[1].ravel()[inv]
+        if np.linalg.norm(V - (V.min(0) + V.max(0)) / 2, axis=1).max() <= lo.far:  # all of it within its distance of its centre: one loft
+            which[:] = 0
+        for i in range(which.max() + 1):
+            used, F = np.unique(lo.F[which[lo.F[:, 0]] == i], return_inverse=True)
+            P = lo.keys[:, used]
+            far = lo.far + float(np.linalg.norm(P[0] - (P[0].min(0) + P[0].max(0)) / 2, axis=1).max())
+            k = pack.Loft("%s_%d" % (lo.name, i), lo.material, lo.drawn, lo.ws, lo.span, lo.taper, P, F.reshape(-1, 3), lo.uv[used], lo.tone[used], lo.part[used], far=far)
+            k.pairs, k.tris = pack.split(k.keys, k.F)
+            out.append(k)
+    return out
 
 
 def apply(room, rule, moving=()):
@@ -1056,4 +1086,4 @@ def over(rid, boxes, start, lofts=(), rule=None, skins=None):
     r.edges(r.lips(shown, planes))
     r.facing(shown, planes)
     r.treads(shown, planes)
-    return dress.lofts(room), r.count
+    return cells(dress.lofts(room), rule["cell"]), r.count

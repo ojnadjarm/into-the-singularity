@@ -474,7 +474,7 @@ def dress(data, extra=None):
         extra.dress(room, kit)
     count, left = ruin.apply(room, dict(ruin.RULE, **(getattr(extra, "RUIN", {}) or {})), getattr(room, "moving", []))
     print("%s ruin: %s, %d triangles left" % (room.id, ", ".join("%s %d" % kv for kv in sorted(count.items())), left))
-    return lofts(room) + list(getattr(room, "moving", []))
+    return ruin.cells(lofts(room)) + list(getattr(room, "moving", []))
 
 
 def extra_of(rid):
