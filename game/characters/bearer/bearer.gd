@@ -8,10 +8,10 @@ extends Node3D
 enum Phasing { SLABS, ECHOES, SHARDS, POCKETS, EVENTS }
 ## An event's animation, each along the event's aim (T2289): TEAR his halves slip past each other along a fault and knock home; SCATTER a blow knocks his chunks loose, the struck side first, home last;
 ## STUTTER all of him skipping about, each skip nearer home; DRIFT one part of him (hood, lantern side or robe's foot) left behind as he leans in, caught up; BURST drawn in to where the blow lands, half his chunks blown out of our slice, growing back;
-## FOLD he turns out of our slice to a sliver and pops back; SWEEP a gap passing through him; SHIVER a ripple through him from one spot (the idle flicker).
+## FOLD he winds in to a thread about his own axis, out of our slice, and pops back; SWEEP a gap passing through him; SHIVER a ripple through him from one spot (the idle flicker).
 enum Kind { NONE, TEAR, SCATTER, STUTTER, DRIFT, BURST, FOLD, SWEEP, SHIVER }
 ## How long each lasts in s.
-const LASTS: Array[float] = [0.0, 1.1, 1.5, 0.6, 2.0, 1.4, 0.75, 1.1, 0.4]
+const LASTS: Array[float] = [0.0, 1.1, 1.5, 0.6, 2.0, 1.4, 0.75, 1.1, 0.55]
 ## The game's events and the animations each may play.
 const REACTS := {&"slide_start": [Kind.TEAR, Kind.DRIFT], &"slide_end": [Kind.SWEEP, Kind.STUTTER], &"blink": [Kind.FOLD, Kind.STUTTER], &"hit": [Kind.BURST, Kind.SCATTER], &"idle": [Kind.SHIVER]}
 
@@ -75,10 +75,21 @@ var lit := false:
 		_dress()
 var light := OmniLight3D.new()
 var _model: Node3D
+## His lantern's parts: they swing from the hook.
+var _hung: Array[Node3D] = []
 var _flame := StandardMaterial3D.new()
 var _horn := _plain(Color(0.16, 0.1, 0.05, 0.75), 0.35)
 var _phased: Array[ShaderMaterial] = []
 var _energy := 0.55
+## His pose (T2308): drive() or follow() give his moves, his shaders and his crook take the rig's numbers each frame.
+var rig := BearerRig.new()
+var _vel := Vector3.ZERO
+var _yaw_rate := 0.0
+var _w_rate := 0.0
+var _carried := Vector3.ZERO
+var _fold := 1.0
+var _feet := Vector4.INF
+var _heading := Vector3.ZERO
 
 func _ready() -> void:
 	_model = MODEL.instantiate()
@@ -96,13 +107,14 @@ func _ready() -> void:
 		f.name = "smear%d" % side
 		f.mesh = QuadMesh.new()
 		f.material_override = _shader(SMEAR, {"side": side})
-		f.position = flame.position + flame.get_aabb().get_center()
-		flame.get_parent().add_child(f)
+		f.position = flame.get_aabb().get_center()
+		flame.add_child(f)
 	_model.add_child(_grit())
 	var motes := _grit()
 	motes.name = "motes"
 	motes.material_override = _shader(MOTES, {})
 	_model.add_child(motes)
+	_split()
 	(_model.find_child("chunks") as MeshInstance3D).extra_cull_margin = 2.0
 	_look()
 	light.omni_range = REACH
@@ -167,13 +179,19 @@ func _look() -> void:
 func _process(delta: float) -> void:
 	clock += delta
 	burst *= exp(-delta * 5.0)
+	rig.step(delta, _vel, _yaw_rate, _w_rate)
+	var pose := rig.uniforms()
 	for m in _phased:
+		for k in pose:
+			m.set_shader_parameter(k, pose[k])
 		m.set_shader_parameter("clock", clock)
 		m.set_shader_parameter("unrest", unrest)
 		m.set_shader_parameter("slide", slide)
 		m.set_shader_parameter("burst", burst)
 	if phasing == Phasing.ECHOES:
 		light.light_energy = _energy * (1.0 + 0.6 * absf(slide) + 3.0 * burst)
+	if phasing != Phasing.EVENTS or kind == Kind.NONE:
+		_pose()
 	if phasing != Phasing.EVENTS:
 		return
 	if kind == Kind.NONE:
@@ -190,6 +208,31 @@ func _process(delta: float) -> void:
 	for m in _phased:
 		m.set_shader_parameter("since", since)
 	_carry()
+
+## His moves this frame, his own frame (+z ahead): m/s, his turn in radians a second, his slide in w a second.
+func drive(vel: Vector3, yaw_rate := 0.0, w_rate := 0.0) -> void:
+	_vel = vel
+	_yaw_rate = yaw_rate
+	_w_rate = w_rate
+
+## He stands where the walker stands and moves as it moved over dt s; a slide's start and end are his events.
+func follow(w: Walker4, dt: float) -> void:
+	var up := (Pack4.TO_GODOT * w.up).normalized()
+	var b := w.basis()
+	var ahead := Pack4.TO_GODOT * Vector3(b[2].x, b[2].y, b[2].z)
+	ahead = (ahead - up * ahead.dot(up)).normalized()
+	var was := global_basis.orthonormalized().inverse()
+	global_transform = Transform3D(Basis.looking_at(-ahead, up), Pack4.TO_GODOT * Vector3(w.feet.x, w.feet.y, w.feet.z))
+	if _feet.is_finite() and dt > 0.0:
+		var moved := w.feet - _feet
+		var slid := moved.w / dt
+		if absf(slid) > 0.1 and absf(_w_rate) <= 0.1:
+			react(&"slide_start", 1.0, Vector4(0, 0, 0, signf(slid)))
+		elif absf(slid) <= 0.1 and absf(_w_rate) > 0.1:
+			react(&"slide_end", 1.0, Vector4(0, 0, 0, signf(_w_rate)))
+		drive(was * (Pack4.TO_GODOT * Vector3(moved.x, moved.y, moved.z)) / dt, _heading.signed_angle_to(ahead, up) / dt, slid)
+	_feet = w.feet
+	_heading = ahead
 
 ## He snaps back into our slice.
 func snap() -> void:
@@ -278,7 +321,7 @@ func _carry() -> void:
 			# his lantern side: crook and lantern go with it
 			var x := clampf(since / 1.9 * 1.15, 0.0, 1.0)
 			var out := smoothstep(0.0, 0.45, x) * (1.0 - smoothstep(0.7, 0.88, x)) - 0.15 * sin(PI * clampf((x - 0.86) / 0.14, 0.0, 1.0))
-			carried = (Vector3.UP * 0.05 * sin(PI * clampf(out, 0.0, 1.0)) - way * 0.3 * out) * power if floorf(seed * 3.0) == 1.0 else Vector3.ZERO
+			carried = (Vector3.UP * 0.06 * sin(PI * clampf(out, 0.0, 1.0)) - way * 0.36 * out) * power if floorf(seed * 3.0) == 1.0 else Vector3.ZERO
 			flare = 0.4 * absf(out)
 		Kind.BURST:
 			flare = 3.0 * exp(-since * 3.5)
@@ -291,15 +334,20 @@ func _carry() -> void:
 		Kind.SWEEP:
 			flare = 0.9 * sin(PI * clampf(since / 1.05, 0.0, 1.0))
 		Kind.SHIVER:
-			flare = 0.5 * sin(PI * clampf(since / 0.4, 0.0, 1.0))
-	for part in ["prop", "glass", "flame"]:
-		(_model.find_child(part) as Node3D).position = carried
-	# thin along his aim, about his heart
-	var squash := Basis(way * (width - 1.0) * way.x + Vector3.RIGHT, way * (width - 1.0) * way.y + Vector3.UP, way * (width - 1.0) * way.z + Vector3.BACK)
-	_model.transform = Transform3D(squash * SIZE, (HEART - squash * HEART) * SIZE)
-	_place()
-	light.position += carried * SIZE
+			flare = 0.9 * sin(PI * clampf(since / 0.55, 0.0, 1.0))
+	_carried = carried
+	_fold = width
+	_pose()
 	light.light_energy = _energy * (1.0 + flare * power)
+
+## What no shader moves: his crook in his hands, its shoe on the ground; his lantern plumb from its hook; his light; all drawn in to his axis in a fold.
+func _pose() -> void:
+	var fold := Transform3D(Basis.from_scale(Vector3(_fold, 1.0, _fold)), Vector3(HEART.x, 0.0, HEART.z) * (1.0 - _fold))
+	var event := Transform3D(Basis(), _carried)
+	(_model.find_child("prop") as Node3D).transform = fold * event * rig.crook()
+	for n in _hung:
+		n.transform = fold * event * rig.lamp()
+	_place()
 
 ## The shaders' hash (phase.gdshaderinc), for what the script moves with them.
 static func _hash(n: float) -> float:
@@ -314,7 +362,7 @@ func _hop(q: float) -> Vector3:
 	var turn := _hash(q * 3.7 + seed * 53.0) * TAU
 	var along := lerpf(1.0, _hash(q * 5.9 + seed * 29.0) * 2.0 - 1.0, minf(1.0, q))
 	var square := way.cross(Vector3.UP if absf(way.y) < 0.9 else Vector3.RIGHT).normalized()
-	return (way * along + (square * cos(turn) + way.cross(square) * sin(turn)) * sqrt(1.0 - along * along)) * 0.16 * far * (1.0 - 0.09 * q)
+	return (way * along + (square * cos(turn) + way.cross(square) * sin(turn)) * sqrt(1.0 - along * along)) * 0.1 * far * (1.0 - 0.09 * q)
 
 static func _out(x: float) -> float:
 	return 1.0 - (1.0 - clampf(x, 0.0, 1.0)) ** 3
@@ -342,12 +390,40 @@ func _grit() -> MultiMeshInstance3D:
 	g.custom_aabb = AABB(Vector3(-1.2, -0.2, -1.0), Vector3(2.4, 2.8, 2.0))
 	return g
 
+## The lantern's iron, chain and candle out of the prop's mesh into a part of their own: it swings, the crook does not.
+func _split() -> void:
+	var prop: MeshInstance3D = _model.find_child("prop")
+	var crook := ArrayMesh.new()
+	var hung := ArrayMesh.new()
+	for i in prop.mesh.get_surface_count():
+		var arrays := prop.mesh.surface_get_arrays(i)
+		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var stays := PackedInt32Array()
+		var goes := PackedInt32Array()
+		var name: String = prop.mesh.surface_get_material(i).resource_name
+		for t in range(0, index.size(), 3):
+			var c := (v[index[t]] + v[index[t + 1]] + v[index[t + 2]]) / 3.0
+			var lamp := name != "wood" and c.y > 1.66 and c.y < 1.973 and Vector2(c.x - BearerRig.HOOK.x, c.z - BearerRig.HOOK.z).length() < 0.1
+			(goes if lamp else stays).append_array(index.slice(t, t + 3))
+		for part in [[crook, stays], [hung, goes]]:
+			if part[1].size():
+				arrays[Mesh.ARRAY_INDEX] = part[1]
+				part[0].add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+				part[0].surface_set_material(part[0].get_surface_count() - 1, prop.mesh.surface_get_material(i))
+	prop.mesh = crook
+	var lamp := MeshInstance3D.new()
+	lamp.name = "lamp"
+	lamp.mesh = hung
+	_model.add_child(lamp)
+	_hung = [lamp, _model.find_child("glass"), _model.find_child("flame")]
+
 ## The prop shown or not, his one light at the flame or in his chest.
 func _dress() -> void:
 	if not _model:
 		return
-	for part in ["prop", "glass", "flame"]:
-		(_model.find_child(part) as Node3D).visible = lantern
+	for part in ["prop", "glass", "flame", "lamp"]:
+		(_model.find_child(part, true, false) as Node3D).visible = lantern
 	for n in _model.find_children("smear*", "", true, false):
 		n.visible = lantern and lit and phasing == Phasing.ECHOES
 	var burns := lantern and lit
@@ -367,7 +443,7 @@ func _dress() -> void:
 func _place() -> void:
 	var burns := lantern and lit
 	# whole (never sawn), his chest's light stands clear of his hands
-	light.position = Vector3(0.215, 1.83, 0.52) * SIZE if burns else Vector3(0.0, 1.05, 0.42 if phasing == Phasing.SLABS else 0.68) * SIZE
+	light.position = _model.transform * (_hung[0].transform * Vector3(0.215, 1.83, 0.52)) if burns else rig.at(Vector3(0.0, 1.05, 0.42 if phasing == Phasing.SLABS else 0.68)) * SIZE
 
 static func _plain(c: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

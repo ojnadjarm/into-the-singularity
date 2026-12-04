@@ -3,6 +3,7 @@ shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, cull_back;
 #define EVENT
 #include "res://characters/bearer/phase.gdshaderinc"
+#include "res://characters/bearer/rig.gdshaderinc"
 
 uniform vec3 tint : source_color = vec3(1.0, 0.8, 0.62);
 uniform float slot = 1.0;
@@ -13,6 +14,7 @@ varying float level;
 void vertex() {
 	at = VERTEX;
 	level = wake(VERTEX, NORMAL, slot);
+	rig(VERTEX, NORMAL, 0.0);
 }
 
 void fragment() {

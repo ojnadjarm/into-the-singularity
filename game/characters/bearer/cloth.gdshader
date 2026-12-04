@@ -9,17 +9,21 @@ varying vec3 at;
 #ifdef EVENT
 varying float heat;
 #endif
+#endif
+#include "res://characters/bearer/rig.gdshaderinc"
 
 void vertex() {
+#ifdef PHASE
 	at = VERTEX;
+#endif
 #ifdef SHARDS
 	phase = shard(VERTEX, UV2);
 #endif
 #ifdef EVENT
 	heat = shift(vec3(UV2.x, COLOR.a * 2.4, UV2.y - 1.0), VERTEX, NORMAL);
 #endif
+	rig(VERTEX, NORMAL, 1.0);
 }
-#endif
 
 uniform sampler2D stone_orh : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 tint : source_color = vec3(0.105, 0.1, 0.098);

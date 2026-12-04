@@ -8,6 +8,7 @@ varying vec2 phase;
 #ifdef EVENT
 varying float heat;
 #endif
+#include "res://characters/bearer/rig.gdshaderinc"
 
 uniform sampler2D stone_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D stone_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -29,6 +30,7 @@ void vertex() {
 #ifdef EVENT
 	heat = shift(vec3(UV2.x, COLOR.a * 2.4, UV2.y - 1.0), VERTEX, NORMAL);
 #endif
+	rig(VERTEX, NORMAL, 0.0);
 }
 
 void fragment() {
@@ -68,12 +70,8 @@ void fragment() {
 	vec2 ny = texture(stone_normal, at.xz).rg * 2.0 - 1.0;
 	vec2 nz = texture(stone_normal, at.xy).rg * 2.0 - 1.0;
 	n = normalize(n + relief * (w.x * vec3(0.0, nx.y, nx.x) + w.y * vec3(ny.x, 0.0, ny.y) + w.z * vec3(nz.x, nz.y, 0.0)));
-#ifdef EVENT
-	// a turned chunk keeps its own normal, the rock's relief on it
+	// a posed point, a turned chunk keep their own normal, the rock's relief on it
 	NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (MODEL_NORMAL_MATRIX * (n - normalize(face))));
-#else
-	NORMAL = normalize(mat3(VIEW_MATRIX) * (MODEL_NORMAL_MATRIX * n));
-#endif
 	float open = COLOR.g;
 	float wear = COLOR.b;
 	float grey = dot(rock, vec3(0.2126, 0.7152, 0.0722)) * 2.0;

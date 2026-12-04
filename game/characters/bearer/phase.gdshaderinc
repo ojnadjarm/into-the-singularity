@@ -186,11 +186,21 @@ vec3 burst_from() {
 	return HEART - aim.xyz * 0.25;
 }
 
-// the fold: his width along aim left as he turns out of our slice (a breath wider, a sliver, a pop past 1, whole)
-float fold_width() {
-	float thin = mix(1.0, 0.035, smoothstep(0.06, 0.26, since) * smoothstep(0.06, 0.26, since)) + 0.06 * sin(3.14159 * clamp(since / 0.1, 0.0, 1.0));
-	float pop = clamp((since - 0.42) / 0.07, 0.0, 1.0);
-	return mix(thin, 1.0, pop) + 0.16 * sin(clamp((since - 0.42) / 0.3, 0.0, 1.0) * 6.283) * exp(-(since - 0.42) * 9.0) * step(0.42, since);
+// the fold: his width about his own axis at t s as he winds out of our slice (a breath wider, a thread, a pop past 1, whole)
+float fold_width(float t) {
+	float thin = mix(1.0, 0.035, smoothstep(0.06, 0.26, t) * smoothstep(0.06, 0.26, t)) + 0.06 * sin(3.14159 * clamp(t / 0.1, 0.0, 1.0));
+	float pop = clamp((t - 0.42) / 0.07, 0.0, 1.0);
+	return mix(thin, 1.0, pop) + 0.16 * sin(clamp((t - 0.42) / 0.3, 0.0, 1.0) * 6.283) * exp(-(t - 0.42) * 9.0) * step(0.42, t);
+}
+
+// the fold on a point: drawn in to his axis and wound about it, the side the fold comes from first; gives how far gone it is (0..1)
+float fold(inout vec3 v, inout vec3 n) {
+	float wide = fold_width(since - 0.06 * dot(v - HEART, aim.xyz) - 0.04);
+	float turn = (1.0 - wide) * 2.4 * aim.w;
+	vec2 o = (v.xz - HEART.xz) * wide;
+	v.xz = HEART.xz + vec2(o.x * cos(turn) + o.y * sin(turn), o.y * cos(turn) - o.x * sin(turn));
+	n.xz = vec2(n.x * cos(turn) + n.z * sin(turn), n.z * cos(turn) - n.x * sin(turn));
+	return 1.0 - min(1.0, wide);
 }
 
 // a chunk's vertex and normal moved for the event; gives its heat (0 home, 1 far out or crossing)
@@ -229,16 +239,19 @@ float shift(vec3 c, inout vec3 v, inout vec3 n) {
 		// bands of him square to aim a step behind the rest
 		float q = floor(since * 16.0);
 		float r = hash(floor(dot(c, cross(A, across())) * 5.0 + hash(q + seed) * 5.0) * 3.1 + q * 1.7 + seed * 13.0);
-		off = hops[0] + across() * (r > 0.8 ? 0.05 : (r < 0.16 ? -0.05 : 0.0)) * step(since, 0.5);
-		heat = min(1.0, length(off) / STEP) * 0.5;
-		thins = false;
+		float live = step(since, 0.5);
+		off = hops[0] + across() * (r > 0.8 ? 0.07 : (r < 0.16 ? -0.07 : 0.0)) * live;
+		// a band now and then is not in our slice at all
+		w = (r > 0.42 && r < 0.54 ? 2.15 : 0.0) * live;
+		heat = max(min(1.0, length(off) / STEP) * 0.5, w * 0.4);
 	} else if (kind == DRIFT) {
 		// he leans into the move, the part is left behind and above, then caught up; the vertex's own share: no gap at the joint
 		float part = mix(drift_part(v), drift_part(c), 0.3);
 		float e = drift_out(1.0 - part + 0.15 * h);
-		w = part * e * aim.w;
-		off = A * 0.025 * sin(3.14159 * clamp(since / 0.3, 0.0, 1.0)) * c.y / 1.8 - A * 0.3 * part * e + UP * 0.05 * part * sin(3.14159 * clamp(e, 0.0, 1.0));
-		heat = abs(e) * (0.25 * part + 2.4 * part * (1.0 - part));
+		w = part * e * aim.w * 1.7;
+		off = A * 0.04 * sin(3.14159 * clamp(since / 0.3, 0.0, 1.0)) * c.y / 1.8 - A * 0.36 * part * e + UP * 0.06 * part * sin(3.14159 * clamp(e, 0.0, 1.0));
+		ang = 0.5 * part * e * (k - 0.5);
+		heat = abs(e) * (0.5 * part + 3.2 * part * (1.0 - part));
 	} else if (kind == BURST) {
 		// drawn in to where the blow lands, then thrown out from there
 		vec3 from = burst_from();
@@ -263,24 +276,29 @@ float shift(vec3 c, inout vec3 v, inout vec3 n) {
 			heat = flash;
 		}
 	} else if (kind == FOLD) {
-		heat = 1.0 - min(1.0, fold_width());
+		heat = fold(v, n);
+		thins = false;
 	} else if (kind == SWEEP) {
 		// a gap passing through him along aim: the band in it out of our slice, back as it passes
 		float len = 0.35 + 0.6 * abs(A.y);
 		float d = (dot(c - HEART, A) + 0.1 * (h - 0.5) - mix(-len - 0.25, len + 0.25, smoothstep(0.0, 1.0, since / 1.05))) / (0.4 + 0.6 * abs(A.y));
 		float live = step(since, 1.05);
-		float b = (1.0 - smoothstep(0.12, 0.3, abs(d))) * live;
+		float b = (1.0 - smoothstep(0.17, 0.38, abs(d))) * live;
 		w = b * THICK;
-		// ahead of the gap he swells from it, and rides on a little
+		// ahead of the gap he swells from it and rides on; either side of it he stands out of true, turned about the gap's way
 		vec3 round = away - A * dot(away, A);
-		off = (round * 0.09 * smoothstep(0.2, 0.32, d) * smoothstep(0.62, 0.36, d) + A * 0.04 * smoothstep(0.0, 0.3, d) * sin(3.14159 * clamp(since / 1.05, 0.0, 1.0))) * live;
-		heat = max(b, (1.0 - smoothstep(0.25, 0.6, abs(d))) * live);
+		float near = (1.0 - smoothstep(0.3, 0.75, abs(d))) * live;
+		off = (round * 0.15 * smoothstep(0.22, 0.4, d) * smoothstep(0.75, 0.42, d) + A * 0.05 * smoothstep(0.0, 0.3, d) * sin(3.14159 * clamp(since / 1.05, 0.0, 1.0))) * live
+			+ across() * 0.05 * sign(d) * near;
+		vec3 from = c - HEART - A * dot(c - HEART, A);
+		off += (cross(A, from) * sin(0.7 * near * sign(d)) + from * (cos(0.7 * near) - 1.0));
+		heat = max(b, (1.0 - smoothstep(0.3, 0.8, abs(d))) * live);
 	} else if (kind == SHIVER) {
 		// a ripple through him from one spot: the chunks it passes start from his skin
-		float on = (1.0 - smoothstep(0.08, 0.34, abs(length(c - HEART - A * 0.3 - UP * (hash(seed * 7.0) - 0.5)) - since * 3.6))) * (0.3 + 0.7 * h);
-		off = away * 0.08 * on;
-		w = on * 1.7;
-		ang = on * (k - 0.5);
+		float on = (1.0 - smoothstep(0.08, 0.4, abs(length(c - HEART - A * 0.3 - UP * (hash(seed * 7.0) - 0.5)) - since * 3.0))) * (0.3 + 0.7 * h);
+		off = away * 0.13 * on;
+		w = on * 2.0;
+		ang = on * (k - 0.5) * 2.5;
 		heat = on;
 	}
 	w *= power;
@@ -304,9 +322,9 @@ float wake(inout vec3 v, vec3 n, float slot) {
 		v += aim.xyz * STEP * slot * open * power;
 		return far < 1.5 ? 0.2 * max(0.0, open) : 0.0;
 	} else if (kind == STUTTER) {
-		// where he was a step and two ago
+		// where he was a step and two ago, nearer and farther than he is
 		int i = int(far);
-		v += hops[i] * power;
+		v = HEART + (v - HEART) * (1.0 + 0.07 * far * (hash(seed * 3.0 + floor(since * 16.0)) > 0.5 ? 1.0 : -1.0)) + hops[i] * power;
 		return since < 0.5 + 0.0625 * far && slot > 0.0 && hops[i] != hops[0] ? 0.9 / far : 0.0;
 	} else if (kind == BURST) {
 		// the shock: four shells of him swelling from where the blow landed, the far side ahead, fading
@@ -316,9 +334,9 @@ float wake(inout vec3 v, vec3 n, float slot) {
 		v = from + (v - from) * (1.0 + 0.085 * shell * e * power) + aim.xyz * 0.03 * shell * e * power + n * 0.015 * e;
 		return step(0.04, since) * (1.0 - smoothstep(0.12, 0.75, since)) * 0.8 / (0.5 + shell);
 	} else if (kind == FOLD) {
-		// the pop: one ring of him each way along the fold
+		// the pop: one ring of him out from his axis, one in to it
 		float e = out_cubic((since - 0.42) / 0.33);
-		v += aim.xyz * STEP * slot * e * 0.9 * power;
+		v.xz = HEART.xz + (v.xz - HEART.xz) * (1.0 + 0.3 * slot * e * power);
 		return far < 1.5 && since > 0.42 ? 1.2 * (1.0 - e) : 0.0;
 	}
 	return 0.0;
