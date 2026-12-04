@@ -15,13 +15,15 @@ const BONE := Color(0.26, 0.245, 0.205)
 const PAGE := Color(0.24, 0.21, 0.16)
 const LEATHER := [Color(0.06, 0.028, 0.019), Color(0.024, 0.036, 0.032), Color(0.04, 0.033, 0.052), Color(0.075, 0.054, 0.026)]
 ## Dyes long faded: madder, woad, weld, undyed, verdigris.
-const CLOTH := [Color(0.085, 0.03, 0.026), Color(0.028, 0.04, 0.066), Color(0.11, 0.08, 0.034), Color(0.12, 0.11, 0.092), Color(0.034, 0.05, 0.036)]
+const CLOTH := [Color(0.085, 0.03, 0.026), Color(0.028, 0.04, 0.066), Color(0.11, 0.08, 0.034), Color(0.075, 0.068, 0.057), Color(0.034, 0.05, 0.036)]
 const SACK := Color(0.12, 0.1, 0.074)
 const IRON := Color(0.05, 0.045, 0.042)
 const RUST := Color(0.085, 0.045, 0.027)
 const ROOT := Color(0.075, 0.055, 0.04)
 const MOSS := Color(0.036, 0.054, 0.024)
 const SOOT := Color(0.015, 0.014, 0.013)
+## Broken stone's grit on a cut: the stone's own, a little darker.
+const GRIT := Color(0.8, 0.78, 0.74)
 ## No prop stands higher: over it the stone is the ruin kit's.
 const FLAME := Color(1.0, 0.5, 0.14)
 const TOP := 2.2
@@ -61,7 +63,24 @@ const KINDS := {
 	"pebbles": {"site": "floor", "n": 4, "far": 26.0},
 	"straw": {"site": "floor", "n": 3, "far": 22.0},
 	"bit": {"site": "air", "n": 6, "far": 110.0},
+	"candelabra": {"site": "foot", "n": 3, "far": 44.0},
+	"drum": {"site": "foot", "n": 3, "far": 40.0},
+	"amphora": {"site": "foot", "n": 3, "far": 40.0},
+	"spill": {"site": "brink", "n": 4, "far": 60.0},
+	"rafter": {"site": "brink", "n": 4, "far": 70.0},
+	"stump": {"site": "crown", "n": 4, "far": 60.0},
+	"crest": {"site": "crown", "n": 4, "far": 50.0},
+	"vigil": {"site": "crown", "n": 3, "far": 80.0},
+	"drape": {"site": "face", "n": 5, "far": 60.0},
+	"fall": {"site": "face", "n": 4, "far": 50.0},
+	"chain": {"site": "hang", "n": 6, "far": 50.0},
+	"tendril": {"site": "hang", "n": 4, "far": 44.0},
+	"shred": {"site": "hang", "n": 4, "far": 50.0},
+	"shard": {"site": "drift", "n": 6, "far": 130.0},
 }
+## The sites of the cut (Cuts4): brink: on a crown's edge (y out over the drop); crown: on it; face: hung from its edge down its side (z down from 0);
+## hang: under an underside; drift: adrift over it. Their things are not darkened to a foot.
+const CUT := ["brink", "crown", "face", "hang", "drift"]
 
 ## A made prop: its mesh, its box (wide along the wall, deep out from it, tall), its triangles.
 class Made:
@@ -69,6 +88,8 @@ class Made:
 	var wide: float
 	var deep: float
 	var tall: float
+	## m it hangs under its origin.
+	var long: float
 	var tris: int
 
 static var _made := {}
@@ -93,8 +114,9 @@ static func of(kind: String) -> Array:
 			m.wide = maxf(-lo.x, hi.x) * 2.0
 			m.deep = hi.y
 			m.tall = hi.z
+			m.long = -lo.z
 			m.tris = clay.v.size() / 3
-			m.mesh = clay.mesh(KINDS[kind].site != "air")
+			m.mesh = clay.mesh(KINDS[kind].site not in ["air", "face", "hang", "drift"])
 			out.append(m)
 		_made[kind] = out
 	return _made[kind]
@@ -735,4 +757,399 @@ static func bit(seed_: int, k: int) -> Clay:
 			c.bar(Vector3(-0.5, 0, 0), Vector3(0.5, 0.05, 0.03), 0.16, 0.07, c.tone(OLD_WOOD), Clay.MATTE, 0.3)
 		5:
 			_ring(c, Vector3.ZERO, Vector3.BACK, 0.4, 0.08)
+	return c
+
+## A fat candle burnt low: its body, the wax down it, its flame (lit).
+static func _pillar(c: Clay, x: float, y: float, z: float, tall: float, r: float, lit: bool) -> void:
+	var col := c.tone(WAX, 0.12)
+	c.lathe(_at(x, y, z), PackedVector2Array([Vector2(r * 1.7, 0.0), Vector2(r * 1.1, tall * 0.1), Vector2(r, tall * 0.92), Vector2(r * 1.12, tall), Vector2(r * 0.4, tall - r * 0.4), Vector2(0.0, tall - r * 0.5)]), 6, col)
+	c.bar(Vector3(x, y, z + tall - r * 0.5), Vector3(x + 0.004, y, z + tall + r * 0.4), 0.006, 0.006, SOOT)
+	if lit:
+		c.lathe(_at(x, y, z + tall + r * 0.2), PackedVector2Array([Vector2(0.0, 0.0), Vector2(r * 0.55, r * 0.8), Vector2(r * 0.34, r * 2.2), Vector2(0.0, r * 4.0)]), 5, FLAME, Clay.FLAME)
+	var a := c.r(0, TAU)
+	var from := Vector3(x + cos(a) * r, y + sin(a) * r, z + tall * 0.96)
+	c.tube(PackedVector3Array([from, from - Vector3(0, 0, tall * c.r(0.4, 0.9))]), PackedFloat32Array([r * 0.3, r * 0.5]), 4, col)
+
+## An iron stand of dead and dying candles; fallen (k 2): it lies along the wall.
+static func candelabra(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var s := Clay.new(seed_)
+	var tall: float = [1.55, 1.25, 1.5][k]
+	s.lathe(Transform3D.IDENTITY, PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.2, 0.0), Vector2(0.17, 0.04), Vector2(0.03, 0.08), Vector2(0.022, tall * 0.5), Vector2(0.045, tall * 0.53), Vector2(0.022, tall * 0.56), Vector2(0.02, tall)]), 7, c.tone(IRON, 0.2), Clay.IRON)
+	var arms: int = [5, 3, 4][k]
+	for i in arms:
+		var a := TAU * i / arms + 0.4
+		var d := Vector3(cos(a), sin(a), 0)
+		var reach_ := 0.26 if i % 2 == 0 else 0.17
+		var top := tall - (0.0 if i % 2 == 0 else 0.16)
+		s.tube(PackedVector3Array([Vector3(0, 0, top - 0.26), d * reach_ * 0.7 + Vector3(0, 0, top - 0.3), d * reach_ + Vector3(0, 0, top - 0.12)]), PackedFloat32Array([0.014, 0.012, 0.012]), 4, IRON, Clay.IRON)
+		s.lathe(_at(d.x * reach_, d.y * reach_, top - 0.12), PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.06, 0.012), Vector2(0.065, 0.03)]), 6, IRON, Clay.IRON)
+		if k != 2 or i % 2 == 0:
+			_pillar(s, d.x * reach_, d.y * reach_, top - 0.1, s.r(0.06, 0.24), 0.026, k != 2 and s.r(0, 1) < 0.75)
+	if k == 2:
+		c.add(s, _at(-0.7, 0.3, 0.2, 0.12, Basis(Vector3.UP, PI / 2.0 - 0.06)))
+		for i in 3:
+			_pillar(c, c.r(0.3, 0.8), c.r(0.15, 0.5), 0.0, c.r(0.04, 0.1), 0.028, false)
+	else:
+		c.add(s, _at(0.0, 0.34))
+		c.lathe(_at(0.0, 0.34, 0.0, c.r(0, TAU)), PackedVector2Array([Vector2(0.3, 0.0), Vector2(0.22, 0.012), Vector2(0.0, 0.016)]), 7, c.tone(WAX, 0.1))
+	return c
+
+## A fallen column's drums: stacked askew, one rolled off.
+static func drum(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var r := 0.3
+	var z := 0.0
+	for i in [3, 2, 1][k]:
+		var tall := c.r(0.34, 0.5)
+		var rr := r * c.r(0.9, 1.0)
+		var p := PackedVector2Array([Vector2(0.0, 0.0), Vector2(rr * 0.94, 0.0), Vector2(rr, 0.03), Vector2(rr, tall - 0.03), Vector2(rr * 0.94, tall), Vector2(0.0, tall)])
+		c.lathe(_at(c.r(-0.05, 0.05), 0.36 + c.r(-0.03, 0.03), z, c.r(0, TAU), Basis(Vector3.RIGHT, c.r(-0.04, 0.04))), p, 10, c.tone(STONE, 0.08), Clay.STONE)
+		z += tall
+	if k > 0:
+		var p := PackedVector2Array([Vector2(0.0, 0.0), Vector2(r, 0.0), Vector2(r, 0.44), Vector2(0.0, 0.44)])
+		c.lathe(_at(0.72, 0.4, r, 0.3, Basis(Vector3.UP, PI / 2.0)), p, 10, c.tone(STONE, 0.08), Clay.STONE)
+	c.rock(Vector3(0.2, 0.3, 0.0), Vector3(1.5, 0.9, 0.12), DUST, true, Clay.MATTE)
+	_fines(c, 10, 1.4, 0.05, 0.7, 0.09)
+	return c
+
+## Tall jars left standing; one broken at the shoulder, one down.
+static func amphora(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	c.lathe(_at(-0.2, 0.3), _jar([0.95, 0.8, 1.05][k], 0.25, 0.07), 10, c.tone(CLAY, 0.2))
+	match k:
+		0:
+			c.lathe(_at(0.34, 0.26), _jar(0.6, 0.2, 0.06), 10, c.tone(GLAZE, 0.2))
+		1:
+			c.lathe(_at(0.36, 0.3), _jar(0.9, 0.26, 0.07).slice(0, 6), 10, c.tone(CLAY, 0.3), 4.4, 1.0)
+			_shards(c, 12, 0.4, 0.4, CLAY, 0.3)
+		2:
+			c.lathe(_at(0.3, 0.42, 0.2, 0.5, Basis(Vector3.RIGHT, PI / 2.0 - 0.05)), _jar(0.8, 0.22, 0.07), 10, c.tone(GLAZE, 0.2))
+	return c
+
+## A broken wall's top let go: its stones banked on the crown and over its edge, a tongue of them and of dust down its face.
+static func spill(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var wide: float = [2.0, 1.4, 2.6, 1.7][k]
+	c.rock(Vector3(0, -0.45, 0.0), Vector3(wide * 0.9, 1.1, 0.5), GRIT, true, Clay.STONE)
+	for i in [7, 5, 9, 6][k]:
+		var y := c.r(-0.95, 0.22)
+		var s := c.r(0.2, 0.5) * (1.0 if y < 0.0 else 0.8)
+		c.rock(Vector3(c.r(-wide, wide) * 0.42, y, s * 0.3 + c.r(0.0, 0.2)), Vector3(s * c.r(1.0, 1.6), s, s * c.r(0.6, 1.0)), c.tone(STONE), i < 3)
+	for i in [3, 2, 4, 2][k]:
+		var size := Vector3(c.r(0.45, 0.8), c.r(0.3, 0.45), c.r(0.25, 0.38))
+		var y := c.r(-0.6, 0.12)
+		c.box(_at(c.r(-wide, wide) * 0.36, y, size.z * 0.5 + c.r(0.0, 0.2), c.r(-0.7, 0.7), Basis(Vector3.RIGHT, c.r(-0.5, 0.15) if y > -0.1 else c.r(-0.2, 0.2))), size, c.tone(STONE, 0.1), Clay.STONE, 0.16)
+	# down the face: dust in a tongue, stones lodged in it
+	var x0 := c.r(-wide, wide) * 0.2
+	var long := c.r(1.2, 2.0)
+	for j in 5:
+		var t0 := j / 5.0
+		var t1 := (j + 1) / 5.0
+		var w0 := wide * 0.3 * (1.0 - t0 * 0.75)
+		var w1 := wide * 0.3 * (1.0 - t1 * 0.75)
+		c.quad(Vector3(x0 - w0, 0.02, -long * t0), Vector3(x0 + w0, 0.02, -long * t0), Vector3(x0 + w1 + 0.05, 0.02, -long * t1), Vector3(x0 - w1 + 0.05, 0.02, -long * t1), Vector3.UP, c.tone(GRIT, 0.1), Clay.STONE)
+	for i in 4:
+		var s := c.r(0.08, 0.2)
+		c.rock(Vector3(x0 + c.r(-0.3, 0.3), 0.03 + s * 0.2, -c.r(0.05, long * 0.8)), Vector3(s * 1.3, s * 0.7, s), c.tone(STONE))
+	_fines(c, 3, wide, -0.8, 0.1, 0.09)
+	return c
+
+## The roof's timbers where it broke: their stubs lean out over the edge, split; one hangs by its end.
+static func rafter(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var n: int = [3, 2, 4, 2][k]
+	for i in n:
+		var x := (i - (n - 1) / 2.0) * c.r(0.7, 0.95)
+		var out := c.r(0.9, 2.3)
+		var rise := c.r(0.25, 1.0) * out
+		var thick := c.r(0.12, 0.19)
+		var a := Vector3(x, -0.7, 0.14)
+		var b := Vector3(x + c.r(-0.3, 0.3), out, minf(0.3 + rise, 1.6))
+		c.bar(a, b, thick, thick * 1.15, c.tone(WOOD * 0.6, 0.25), Clay.MATTE, 0.22)
+		# its split end
+		var d := (b - a).normalized()
+		for j in 2:
+			c.bar(b - d * 0.1, b + d * c.r(0.2, 0.45) + Vector3(c.r(-0.08, 0.08), 0, c.r(-0.1, 0.1)), thick * 0.3, thick * 0.3, c.tone(OLD_WOOD * 0.6, 0.2), Clay.MATTE, 0.3)
+	c.bar(Vector3(-n * 0.5, -0.3, 0.1), Vector3(n * 0.5, -0.3 + c.r(-0.1, 0.1), 0.12), 0.2, 0.18, c.tone(WOOD * 0.6, 0.2), Clay.MATTE, 0.15)
+	if k % 2 == 0:
+		var x := c.r(-0.4, 0.4)
+		c.bar(Vector3(x, 0.1, 0.1), Vector3(x + 0.25, 0.42, -c.r(1.2, 1.9)), 0.18, 0.2, c.tone(WOOD * 0.6, 0.25), Clay.MATTE, 0.2)
+	for i in 4:
+		var s := c.r(0.15, 0.3)
+		c.rock(Vector3(c.r(-0.8, 0.8), c.r(-0.6, 0.0), s * 0.3), Vector3(s * 1.4, s, s * 0.7), c.tone(STONE))
+	return c
+
+## A sheared wall's teeth: its courses left standing in steps, their blocks loose.
+static func stump(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var courses: int = [3, 2, 4, 1][k]
+	var x0 := -0.9
+	var x1 := 0.9
+	var z := 0.0
+	for j in courses:
+		var tall := c.r(0.3, 0.42)
+		var x := x0
+		while x < x1 - 0.2:
+			var long := minf(c.r(0.45, 0.8), x1 - x)
+			if c.r(0, 1) < 0.88:
+				c.box(_at(x + long / 2.0, -0.26 + c.r(-0.04, 0.04), z + tall / 2.0, c.r(-0.06, 0.06)), Vector3(long - 0.02, c.r(0.4, 0.5), tall - 0.015), c.tone(STONE, 0.1), Clay.STONE, 0.12)
+			x += long
+		z += tall
+		# each course shorter, from one end or both
+		if k % 2 == 0:
+			x0 += c.r(0.3, 0.6)
+		else:
+			x1 -= c.r(0.3, 0.6)
+		if j == 1:
+			x1 -= c.r(0.0, 0.4)
+	for i in 5:
+		var s := c.r(0.12, 0.28)
+		c.rock(Vector3(c.r(-0.9, 0.9), c.r(-0.5, 0.0), s * 0.3), Vector3(s * 1.4, s, s * 0.8), c.tone(STONE))
+	return c
+
+## A blade of grass or fern from a, leaning.
+static func _blades(c: Clay, at: Vector3, n: int, tall: float, col: Color) -> void:
+	for i in n:
+		var a := c.r(0, TAU)
+		var lean := Vector3(cos(a), sin(a), 0) * tall * c.r(0.2, 0.7)
+		var side := Vector3(-sin(a), cos(a), 0) * 0.02
+		var tip := at + lean + Vector3(0, 0, tall * c.r(0.6, 1.0))
+		var mid := at + lean * 0.35 + Vector3(0, 0, tall * 0.55)
+		var tint := c.tone(col, 0.3)
+		c.tri(at - side, at + side, mid, Vector3(cos(a), sin(a), 0.3), tint)
+		c.tri(mid - side * 0.6, mid + side * 0.6, tip, Vector3(cos(a), sin(a), 0.3), tint)
+		c.tri(at - side, mid, mid - side * 0.6, Vector3(cos(a), sin(a), 0.3), tint)
+
+## What grew on a wall's top: moss in cushions, dry grass, roots gone over its edge and down.
+static func crest(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var wide: float = [1.8, 1.2, 2.4, 1.5][k]
+	for i in [6, 4, 8, 5][k]:
+		var s := c.r(0.16, 0.42)
+		c.rock(Vector3(c.r(-wide, wide) / 2.0, c.r(-0.7, 0.05), s * 0.12), Vector3(s * 1.3, s, s * 0.6), c.tone(MOSS * 0.6, 0.3), false, Clay.MATTE)
+	for i in [5, 3, 7, 4][k]:
+		_blades(c, Vector3(c.r(-wide, wide) / 2.0, c.r(-0.6, 0.0), 0.05), 5, c.r(0.3, 0.7), Color(0.1, 0.095, 0.05))
+	for i in [3, 2, 4, 2][k]:
+		var x := c.r(-wide, wide) * 0.45
+		var long := c.r(0.7, 2.0)
+		_root(c, Vector3(x, -c.r(0.1, 0.6), 0.04), Vector3(x + c.r(-0.2, 0.2), 0.03, 0.02), c.r(0.03, 0.05), Vector3.BACK, 0)
+		_root(c, Vector3(x, 0.03, 0.02), Vector3(x + c.r(-0.5, 0.5), 0.03, -long), c.r(0.025, 0.045), Vector3.UP, 3)
+	return c
+
+## Candles someone kept on a wall's top: burnt to stubs in their own wax, some still alight, the wax run over the edge.
+static func vigil(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var n: int = [5, 4, 7][k]
+	var wide: float = [1.0, 0.7, 1.5][k]
+	c.lathe(_at(0.0, -0.3, 0.0, c.r(0, TAU)), PackedVector2Array([Vector2(wide * 0.18, 0.0), Vector2(wide * 0.15, 0.015), Vector2(wide * 0.08, 0.03), Vector2(0.0, 0.035)]), 9, c.tone(WAX * 0.6, 0.1))
+	for i in n:
+		var x := c.r(-wide, wide) * 0.3
+		var y := c.r(-0.6, -0.12)
+		_pillar(c, x, y, 0.02, c.r(0.08, 0.5) * (1.0 if i % 3 else 0.5), c.r(0.03, 0.055), c.r(0, 1) < 0.7)
+	for i in 3:
+		var x := c.r(-wide, wide) * 0.4
+		var long := c.r(0.15, 0.7)
+		c.tube(PackedVector3Array([Vector3(x, -0.08, 0.03), Vector3(x, 0.018, 0.0), Vector3(x + c.r(-0.03, 0.03), 0.02, -long * 0.6), Vector3(x, 0.022, -long)]), PackedFloat32Array([0.035, 0.03, 0.02, 0.028]), 4, c.tone(WAX, 0.1))
+	return c
+
+## Cloth thrown over a wall's top long ago and held there by stones: it hangs down the face in torn strips, a band its only device.
+static func drape(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var wide: float = [1.0, 0.7, 1.3, 0.85, 1.6][k]
+	var long: float = [3.0, 2.2, 3.8, 1.6, 2.6][k]
+	var col: Color = CLOTH[k]
+	var pale: Color = CLOTH[3]
+	var strips := 9
+	# over the top
+	c.quad(Vector3(-wide / 2.0, -0.5, 0.035), Vector3(wide / 2.0, -0.5, 0.035), Vector3(wide / 2.0, 0.035, 0.03), Vector3(-wide / 2.0, 0.035, 0.03), Vector3.BACK, c.tone(col * 0.55, 0.1))
+	for i in 3:
+		var s := c.r(0.18, 0.3)
+		c.rock(Vector3(c.r(-wide, wide) * 0.4, c.r(-0.4, -0.1), s * 0.35), Vector3(s * 1.4, s, s * 0.8), c.tone(STONE))
+	for i in strips:
+		var x0 := -wide / 2.0 + wide * i / strips
+		var x1 := x0 + wide / strips * (0.96 if i % 2 else 1.0)
+		var own := long * c.r(0.55, 1.0) * (0.5 if c.r(0, 1) > 0.85 else 1.0)
+		var rows := 7
+		for j in rows:
+			var z0 := -own * j / rows
+			var z1 := -own * (j + 1) / rows
+			var y0 := 0.05 + 0.03 * sin(j * 1.1 + i * 0.9) * minf(1.0, j * 0.5)
+			var y1 := 0.05 + 0.03 * sin((j + 1) * 1.1 + i * 0.9)
+			var band := (-z0 > 0.3 and -z0 < 0.45) or (-z0 > long * 0.45 and -z0 < long * 0.45 + 0.3 and (i + k) % 2 == 0)
+			var end := x0 + (x1 - x0) * c.r(0.2, 0.8) if j == rows - 1 else x1
+			var na := Vector3(-0.55 if i % 2 else 0.55, 1, 0.2 * sin(j * 1.1 + i)).normalized()
+			var nb := Vector3(0.55 if i % 2 else -0.55, 1, 0.2 * sin(j * 1.1 + i)).normalized()
+			var q := [Vector3(x0, y0, z0), Vector3(x1, y0 + 0.03, z0), Vector3(end, y1 + 0.03, z1), Vector3(x0, y1, z1)]
+			var sw := [sqrt(-z0) * 0.8, sqrt(-z0) * 0.8, sqrt(-z1) * 0.8, sqrt(-z1) * 0.8]
+			var tint := c.tone(pale * 0.3 if band else col * (0.2 if k == 3 else 0.34), 0.2) * (1.0 - 0.35 * j / rows)
+			c.smooth([q[0], q[1], q[2]], [na, nb, nb], tint, Clay.MATTE, [sw[0], sw[1], sw[2]])
+			c.smooth([q[0], q[2], q[3]], [na, nb, na], tint, Clay.MATTE, [sw[0], sw[2], sw[3]])
+	return c
+
+## Roots come over a wall's top and down its face in a curtain, their ends loose in the air; moss where they hold.
+static func fall(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var wide: float = [1.6, 1.0, 2.2, 1.3][k]
+	var long: float = [3.2, 2.2, 4.0, 1.6][k]
+	for i in [4, 3, 5, 3][k]:
+		var x := c.r(-wide, wide) / 2.0
+		var own := long * c.r(0.45, 1.0)
+		var r := c.r(0.025, 0.055)
+		_root(c, Vector3(x, -c.r(0.1, 0.5), 0.04), Vector3(x, 0.04, 0.02), r, Vector3.BACK, 0)
+		var path := PackedVector3Array()
+		var rr := PackedFloat32Array()
+		var sw := PackedFloat32Array()
+		var ph := c.r(0, 6.0)
+		for j in 9:
+			var t := j / 8.0
+			path.append(Vector3(x + sin(t * 5.0 + ph) * 0.14 * t + c.r(-0.02, 0.02), 0.04 + 0.2 * maxf(0.0, t - 0.55), -own * t))
+			rr.append(r * (1.0 - 0.9 * t))
+			sw.append(sqrt(own * t) * maxf(0.0, t - 0.4) * 1.6)
+		c.tube(path, rr, 4, c.tone(ROOT, 0.25), Clay.MATTE, sw)
+		for j in [3, 5]:
+			var tip := path[j] + Vector3(c.r(-0.4, 0.4), 0.02, -c.r(0.2, 0.6))
+			c.tube(PackedVector3Array([path[j], path[j].lerp(tip, 0.5), tip]), PackedFloat32Array([rr[j] * 0.6, rr[j] * 0.35, 0.003]), 3, c.tone(ROOT, 0.25), Clay.MATTE, PackedFloat32Array([sw[j], sw[j], sw[j]]))
+	return c
+
+## A heavy chain from a down long m, its links 16 cm, every other one turned; it sways with its depth.
+static func _links(c: Clay, a: Vector3, long: float, size := 0.16) -> Vector3:
+	var n := maxi(1, roundi(long / (size * 0.72)))
+	var step := long / n
+	for i in n:
+		var z0 := a.z - step * i + size * 0.14
+		var z1 := a.z - step * (i + 1) - size * 0.14
+		var side := (Vector3.RIGHT if i % 2 else Vector3.UP) * size * 0.3
+		var path := PackedVector3Array()
+		var sw := PackedFloat32Array()
+		for p in [[0.0, 0.0], [0.2, 1.0], [0.8, 1.0], [1.0, 0.0], [0.8, -1.0], [0.2, -1.0], [0.0, 0.0]]:
+			var z := lerpf(z0, z1, p[0])
+			path.append(Vector3(a.x, a.y, z) + side * p[1])
+			sw.append(sqrt(maxf(0.0, a.z - z)))
+		c.tube(path, PackedFloat32Array([size * 0.085, size * 0.085, size * 0.085, size * 0.085, size * 0.085, size * 0.085, size * 0.085]), 3, c.tone(IRON, 0.3) if c.r(0, 1) > 0.25 else c.tone(RUST, 0.3), Clay.IRON, sw, false)
+	return a - Vector3(0, 0, long)
+
+## What a chain was hung for: a hook, a ring, a cage (empty), a censer (its coal alight), a bare end, a wheel of candles.
+static func chain(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var long: float = [1.4, 2.4, 3.4, 4.6, 0.8, 2.0][k]
+	c.box(_at(0.0, 0.0, -0.03), Vector3(0.22, 0.22, 0.06), IRON, Clay.IRON)
+	var end := _links(c, Vector3(0, 0, -0.04), long - ([0.4, 0.3, 1.2, 0.5, 0.0, 0.5][k]))
+	var sw := sqrt(-end.z)
+	var iron := c.tone(IRON, 0.2)
+	match k:
+		0:
+			var path := PackedVector3Array()
+			var rr := PackedFloat32Array()
+			var s := PackedFloat32Array()
+			for p in [Vector3(0, 0, 0), Vector3(0, 0, -0.18), Vector3(0.04, 0, -0.3), Vector3(0.13, 0, -0.36), Vector3(0.22, 0, -0.28), Vector3(0.24, 0, -0.14)]:
+				path.append(end + p)
+				rr.append(0.028 - 0.003 * path.size())
+				s.append(sw)
+			c.tube(path, rr, 5, iron, Clay.IRON, s)
+		1:
+			_ring(c, end - Vector3(0, 0, 0.16), Vector3.UP, 0.16, 0.022, sw)
+		2:
+			# a cage: its hoops and bars, its door hung open
+			for z in [0.0, -0.5, -1.0]:
+				_ring(c, end + Vector3(0, 0, z - 0.12), Vector3.BACK, 0.3 if z < 0.0 else 0.12, 0.016, sqrt(-(end.z + z - 0.12)))
+			for i in 8:
+				var a := TAU * i / 8.0
+				if i == 2:
+					continue
+				var d := Vector3(cos(a), sin(a), 0)
+				c.tube(PackedVector3Array([end + d * 0.12 + Vector3(0, 0, -0.12), end + d * 0.3 + Vector3(0, 0, -0.62), end + d * 0.3 + Vector3(0, 0, -1.12)]), PackedFloat32Array([0.012, 0.012, 0.012]), 3, iron, Clay.IRON,
+					PackedFloat32Array([sw, sqrt(-(end.z - 0.62)), sqrt(-(end.z - 1.12))]), false)
+			c.lathe(_at(end.x, end.y, end.z - 1.14), PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.3, 0.0)]), 8, iron, Clay.IRON)
+		3:
+			# a censer: a pierced bowl on three chains, its coal
+			for i in 3:
+				var a := TAU * i / 3.0
+				c.tube(PackedVector3Array([end, end + Vector3(cos(a) * 0.17, sin(a) * 0.17, -0.34)]), PackedFloat32Array([0.008, 0.008]), 3, iron, Clay.IRON, PackedFloat32Array([sw, sw]), false)
+			var at := _at(end.x, end.y, end.z - 0.48)
+			c.lathe(at, PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.1, 0.02), Vector2(0.19, 0.1), Vector2(0.18, 0.16), Vector2(0.17, 0.16), Vector2(0.0, 0.07)]), 8, c.tone(IRON, 0.2), Clay.IRON)
+			c.lathe(_at(end.x, end.y, end.z - 0.4), PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.07, 0.0), Vector2(0.05, 0.05), Vector2(0.0, 0.07)]), 5, FLAME * 0.5, Clay.FLAME)
+		5:
+			# a wheel of candles
+			for i in 3:
+				var a := TAU * i / 3.0
+				c.tube(PackedVector3Array([end, end + Vector3(cos(a) * 0.5, sin(a) * 0.5, -0.45)]), PackedFloat32Array([0.008, 0.008]), 3, iron, Clay.IRON, PackedFloat32Array([sw, sw]), false)
+			_ring(c, end - Vector3(0, 0, 0.45), Vector3.BACK, 0.5, 0.025, sw)
+			for i in 6:
+				var a := TAU * i / 6.0 + 0.3
+				_pillar(c, end.x + cos(a) * 0.5, end.y + sin(a) * 0.5, end.z - 0.43, c.r(0.05, 0.16), 0.024, c.r(0, 1) < 0.65)
+	# every vertex under the chain's end sways with it
+	for i in c.uv.size():
+		if c.v[i].z < end.z - 0.001:
+			c.uv[i].y = sw
+	return c
+
+## Roots through the stone overhead, hanging loose.
+static func tendril(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var long: float = [1.6, 2.6, 3.6, 0.9][k]
+	for i in [4, 4, 5, 3][k]:
+		var x := c.r(-0.5, 0.5)
+		var y := c.r(-0.5, 0.5)
+		var own := long * c.r(0.4, 1.0)
+		var r := c.r(0.022, 0.05)
+		var path := PackedVector3Array()
+		var rr := PackedFloat32Array()
+		var sw := PackedFloat32Array()
+		var ph := c.r(0, 6.0)
+		for j in 8:
+			var t := j / 7.0
+			path.append(Vector3(x + sin(t * 4.0 + ph) * 0.12 * t, y + cos(t * 3.0 + ph) * 0.12 * t, -own * t))
+			rr.append(r * (1.0 - 0.92 * t))
+			sw.append(sqrt(own * t))
+		c.tube(path, rr, 4, c.tone(ROOT, 0.25), Clay.MATTE, sw)
+		for j in [3, 5]:
+			var tip := path[j] + Vector3(c.r(-0.35, 0.35), c.r(-0.35, 0.35), -c.r(0.2, 0.5))
+			c.tube(PackedVector3Array([path[j], path[j].lerp(tip, 0.5), tip]), PackedFloat32Array([rr[j] * 0.6, rr[j] * 0.35, 0.003]), 3, c.tone(ROOT, 0.25), Clay.MATTE, PackedFloat32Array([sw[j], sw[j], sw[j]]))
+	c.rock(Vector3(0, 0, -0.04), Vector3(0.7, 0.7, 0.2), c.tone(MOSS * 0.6, 0.3), false, Clay.MATTE)
+	return c
+
+## Cloth caught overhead: what is left of a hanging, in long tatters.
+static func shred(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	var long: float = [2.0, 3.0, 1.2, 4.0][k]
+	var col: Color = [CLOTH[3] * 0.5, CLOTH[0], CLOTH[4], CLOTH[1]][k]
+	c.bar(Vector3(-0.7, 0, -0.04), Vector3(0.7, 0, -0.04), 0.06, 0.06, c.tone(WOOD), Clay.MATTE, 0.1)
+	for i in 6:
+		var x0 := -0.66 + 0.22 * i
+		var x1 := x0 + c.r(0.12, 0.21)
+		var own := long * c.r(0.35, 1.0)
+		var rows := 6
+		for j in rows:
+			var z0 := -0.05 - own * j / rows
+			var z1 := -0.05 - own * (j + 1) / rows
+			var y0 := 0.05 * sin(j * 1.2 + i * 1.7)
+			var y1 := 0.05 * sin((j + 1) * 1.2 + i * 1.7)
+			var end := x0 + (x1 - x0) * c.r(0.1, 0.6) if j == rows - 1 else x1
+			var na := Vector3(-0.6 if i % 2 else 0.6, 1, 0).normalized()
+			var nb := Vector3(0.6 if i % 2 else -0.6, 1, 0).normalized()
+			var q := [Vector3(x0, y0, z0), Vector3(x1, y0 + 0.04, z0), Vector3(end, y1 + 0.04, z1), Vector3(x0 + 0.02 * j, y1, z1)]
+			var sw := [sqrt(-z0), sqrt(-z0), sqrt(-z1), sqrt(-z1)]
+			var tint := c.tone(col * 0.4, 0.2) * (1.0 - 0.4 * j / rows)
+			c.smooth([q[0], q[1], q[2]], [na, nb, nb], tint, Clay.MATTE, [sw[0], sw[1], sw[2]])
+			c.smooth([q[0], q[2], q[3]], [na, nb, na], tint, Clay.MATTE, [sw[0], sw[2], sw[3]])
+	return c
+
+## A piece of the roof still adrift where it broke, about its own middle, 1 m across: a block, a stone, a voussoir, a beam's end, two stones in their mortar, a slate.
+static func shard(seed_: int, k: int) -> Clay:
+	var c := Clay.new(seed_)
+	match k:
+		0:
+			c.box(Transform3D.IDENTITY, Vector3(1.0, 0.62, 0.5), STONE, Clay.STONE, 0.3)
+		1:
+			c.rock(Vector3.ZERO, Vector3(1.0, 0.8, 0.7), STONE, true)
+		2:
+			c.box(Transform3D.IDENTITY, Vector3(0.8, 0.9, 0.55), STONE, Clay.STONE, 0.42)
+		3:
+			c.bar(Vector3(-0.5, 0, 0), Vector3(0.5, 0.06, 0.04), 0.2, 0.2, c.tone(WOOD), Clay.MATTE, 0.35)
+		4:
+			c.box(_at(-0.24, 0, 0), Vector3(0.5, 0.5, 0.4), STONE, Clay.STONE, 0.25)
+			c.box(_at(0.26, 0.05, 0.03, 0.2), Vector3(0.46, 0.5, 0.42), c.tone(STONE), Clay.STONE, 0.25)
+		5:
+			c.box(Transform3D.IDENTITY, Vector3(1.0, 0.7, 0.07), c.tone(Color(0.5, 0.52, 0.56)), Clay.STONE, 0.3)
 	return c

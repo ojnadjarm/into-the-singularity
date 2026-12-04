@@ -27,7 +27,15 @@ const SETS := 0.7
 const SET_APART := 2.5
 const OPEN := 0.7
 const EDGE := 0.4
-const STANDING := ["rubble", "blocks", "pots", "bones", "crate", "barrel", "bench", "stool", "sacks", "books", "candles", "bucket", "chains", "rags"]
+const STANDING := ["rubble", "blocks", "pots", "bones", "crate", "barrel", "bench", "stool", "sacks", "books", "candles", "bucket", "chains", "rags", "candelabra", "drum", "amphora"]
+## The cut's things at density 1 (T2327), nearest his route first: on crowns and their edges, down their faces, under undersides, adrift.
+const MOST := {"crown": 140, "face": 60, "hang": 70, "drift": 200}
+## m from his route within which nothing hangs.
+const HUNG_OFF := 4.2
+## m between two things on a crown, down a face, under an underside.
+const CUT_APART := {"crown": 1.5, "face": 1.8, "hang": 1.3}
+## m from his route within which nothing is adrift.
+const ADRIFT_OFF := 5.0
 
 ## What the last room built was given: sites, props, marks, triangles, ms to plan.
 static var last := {}
@@ -57,7 +65,7 @@ static func of(room: Room4) -> Dictionary:
 			clear.append(AABB(l.at, Vector3.ZERO).grow(0.7))
 		var r := route(room)
 		var sites := Sites4.find(s, r, clear)
-		var p := plan(sites, Dressing.of(id), r, hash(id))
+		var p := plan(sites, Dressing.of(id), r, hash(id), Cuts4.find(Cuts4.of(room), s, r, clear, sites.sites))
 		p.ms = (Time.get_ticks_usec() - t) / 1000.0
 		_plans[id] = p
 	return _plans[id]
@@ -90,10 +98,12 @@ static func _pick(weights: Dictionary, kinds: Array, rng: RandomNumberGenerator)
 ## gather (Dressing.SETS: what was left together, laid out along the wall, its wall piece and its marks over it), single things between; wall faces, ledges, the open
 ## floor well off the walk (things left standing, more at a floor's edge; flat things anywhere), marks on stone, small things in the air.
 ## Things on w's well apart share a place: sliding, one thins as the other swells.
-static func plan(found: Sites4, mood: Dictionary, r: Array, seed_: int) -> Dictionary:
+## The cut (cuts): its crowns' edges take what fell and what was left on them (a spill, the roof's timbers, a wall's teeth, growth, candles), their faces toward him
+## cloth and roots hung down them, undersides chains and roots, the air over an edge pieces of the roof adrift on a w of their own.
+static func plan(found: Sites4, mood: Dictionary, r: Array, seed_: int, cuts: Cuts4 = null) -> Dictionary:
 	var props: Array = []
 	var marks: Array = []
-	var by_site := {"foot": [], "corner": [], "wall": [], "ledge": [], "floor": [], "air": []}
+	var by_site := {"foot": [], "corner": [], "wall": [], "ledge": [], "floor": [], "air": [], "brink": [], "crown": [], "face": [], "hang": [], "drift": []}
 	for k in Props4.KINDS:
 		by_site[Props4.KINDS[k].site].append(k)
 	var low: Array = []
@@ -121,7 +131,7 @@ static func plan(found: Sites4, mood: Dictionary, r: Array, seed_: int) -> Dicti
 		var size := maxf(m.wide, maxf(m.deep, m.tall)) * scale
 		var reach := minf(s.reach, REACH)
 		props.append({"kind": kind, "variant": variant, "at": Transform3D(b.scaled_local(Vector3.ONE * scale), s.at), "w": s.w, "reach": reach,
-			"far": clampf(size * Props4.KINDS[kind].far, 8.0, 60.0), "spin": 0.0})
+			"far": clampf(size * Props4.KINDS[kind].far, 12.0, 80.0), "spin": 0.0})
 		if kind != "skirt" and Props4.KINDS[kind].site in ["foot", "corner"]:
 			var wide := maxf(m.wide, 0.3) * scale * 1.3
 			var deep := maxf(m.deep, 0.2) * scale * 2.4
@@ -130,7 +140,7 @@ static func plan(found: Sites4, mood: Dictionary, r: Array, seed_: int) -> Dicti
 	var stand := func(kind: String, s: Sites4.Site, near: float) -> float:
 		var v := rng.randi() % Props4.of(kind).size()
 		var m: Props4.Made = Props4.of(kind)[v]
-		var scale := minf(rng.randf_range(0.95, 1.3), s.room / m.deep)
+		var scale := minf(rng.randf_range(1.0, 1.45), s.room / m.deep)
 		var need: float = Props4.KINDS[kind].get("wall", 0.0)
 		if scale < 0.5 or m.tall * scale > minf(s.head, Props4.TOP) or need * scale > s.wall + 0.25:
 			return 0.0
@@ -232,7 +242,7 @@ static func plan(found: Sites4, mood: Dictionary, r: Array, seed_: int) -> Dicti
 					if kind != "" and fresh.call(kind, s.at, s.w, SAME):
 						var v := rng.randi() % Props4.of(kind).size()
 						var m: Props4.Made = Props4.of(kind)[v]
-						var scale := rng.randf_range(0.9, 1.25)
+						var scale := rng.randf_range(0.9, 1.3)
 						var across := maxf(m.wide, m.deep * 2.0) * scale
 						if across * 0.5 < s.room and apart.call(low, s.at, across + 0.5, s.w) and found.stands(s, across * 0.5):
 							put.call(kind, v, s, turn, scale)
@@ -256,10 +266,105 @@ static func plan(found: Sites4, mood: Dictionary, r: Array, seed_: int) -> Dicti
 		var turn := Basis(Vector3(rng.randf() - 0.5, rng.randf() - 0.5, rng.randf() - 0.5).normalized(), rng.randf() * TAU)
 		props.append({"kind": "bit", "variant": rng.randi() % Props4.of("bit").size(), "at": Transform3D(turn.scaled_local(Vector3.ONE * size), s.at), "w": s.w, "reach": s.reach,
 			"far": clampf(size * Props4.KINDS.bit.far, 8.0, 20.0), "spin": rng.randf_range(0.04, 0.2) * (1.0 if rng.randf() > 0.5 else -1.0)})
+	if cuts:
+		_cut(cuts, mood, r, props)
 	var kinds := {}
 	for s in found.sites:
 		kinds[s.kind] = kinds.get(s.kind, 0) + 1
 	return {"props": props, "marks": marks, "sites": found.sites.size(), "cells": found.cells, "kinds": kinds}
+
+## The cut's sites dressed (plan), nearest first.
+static func _cut(cuts: Cuts4, mood: Dictionary, r: Array, props: Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	var by := {}
+	for k in Props4.KINDS:
+		var site: String = Props4.KINDS[k].site
+		if not by.has(site):
+			by[site] = []
+		by[site].append(k)
+	var ordered := cuts.sites.duplicate()
+	ordered.sort_custom(func(a: Sites4.Site, b: Sites4.Site) -> bool: return a.room < b.room if a.room != b.room else a.lot < b.lot)
+	var taken := {"crown": [], "face": [], "hang": []}
+	var n := {"crown": 0, "face": 0, "hang": 0, "drift": 0}
+	var free := func(what: String, at: Vector3) -> bool:
+		for t: Vector3 in taken[what]:
+			if t.distance_to(at) < CUT_APART[what]:
+				return false
+		return true
+	var lay := func(kind: String, v: int, at: Transform3D, w: float, reach: float, spin := 0.0) -> void:
+		var m: Props4.Made = Props4.of(kind)[v]
+		var size := maxf(m.wide, maxf(m.deep, m.tall + m.long)) * at.basis.x.length()
+		props.append({"kind": kind, "variant": v, "at": at, "w": w, "reach": reach, "far": clampf(size * Props4.KINDS[kind].far, 30.0, 150.0), "spin": spin})
+	for s: Sites4.Site in ordered:
+		rng.seed = s.lot
+		var near := clampf(1.25 - s.room / 34.0, 0.3, 1.0)
+		# his way from here, and its w
+		var toward := Vector3.ZERO
+		var w := 0.0
+		var best := INF
+		for q in r:
+			var d := Vector3(q[0], q[1], q[2]) - s.at
+			if d.length() < best:
+				best = d.length()
+				toward = d
+				w = q[3]
+		var facing := s.out.dot(Vector3(toward.x, toward.y, 0).normalized()) > -0.25
+		# farther things larger: they are read from his walk
+		var grow := 1.0 + clampf((s.room - 6.0) / 22.0, 0.0, 1.1)
+		if s.kind == "hang":
+			if s.room < HUNG_OFF or n.hang >= MOST.hang * mood.cut or rng.randf() > mood.hang * near or not free.call("hang", s.at):
+				continue
+			for attempt in 4:
+				var kind := _pick(mood.kinds, by.hang, rng)
+				if kind == "":
+					break
+				var v := rng.randi() % Props4.of(kind).size()
+				var long: float = Props4.of(kind)[v].long
+				if s.head < long * 0.55:
+					continue
+				var scale := clampf(s.head / long, 0.55, 1.2 * minf(grow, 1.35)) * rng.randf_range(0.8, 1.0)
+				lay.call(kind, v, Transform3D((Basis(s.up, rng.randf() * TAU) * s.frame()).scaled_local(Vector3.ONE * scale), s.at), s.w, s.reach)
+				taken.hang.append(s.at)
+				n.hang += 1
+				break
+			continue
+		if n.crown < MOST.crown * mood.cut and rng.randf() < (mood.spill * (1.0 if facing else 0.5) if s.edge else mood.crest) * near and free.call("crown", s.at):
+			var kind := _pick(mood.kinds, by.brink + by.crown if s.edge else by.crown, rng)
+			if kind != "":
+				var b := s.frame() if s.edge else Basis(s.up, rng.randf_range(-0.5, 0.5)) * s.frame()
+				if rng.randf() > 0.5:
+					b.x = -b.x
+				lay.call(kind, rng.randi() % Props4.of(kind).size(), Transform3D(b.scaled_local(Vector3.ONE * rng.randf_range(0.8, 1.2) * (1.0 if kind == "vigil" else grow)), s.at), s.w, s.reach)
+				taken.crown.append(s.at)
+				n.crown += 1
+		if s.edge and facing and s.room >= HUNG_OFF and s.wall >= 1.5 and n.face < MOST.face * mood.cut and rng.randf() < mood.drape * near and free.call("face", s.at):
+			for attempt in 3:
+				var kind := _pick(mood.kinds, by.face, rng)
+				if kind == "":
+					break
+				var v := rng.randi() % Props4.of(kind).size()
+				var long: float = Props4.of(kind)[v].long
+				if s.wall - 0.3 < long * 0.6:
+					continue
+				lay.call(kind, v, Transform3D(s.frame().scaled_local(Vector3.ONE * clampf((s.wall - 0.3) / long, 0.6, 1.25 * minf(grow, 1.3)) * rng.randf_range(0.8, 1.0)), s.at), s.w, s.reach)
+				taken.face.append(s.at)
+				n.face += 1
+				break
+		if s.edge and s.head >= Cuts4.OVER and n.drift < MOST.drift * mood.cut and rng.randf() < mood.adrift * near:
+			# a trail of the roof's pieces up from where it broke, each on a w of its own beside his
+			for k in rng.randi_range(2, 6):
+				var size := rng.randf_range(0.12, 0.4) * (2.0 if rng.randf() > 0.9 else 1.0) * grow
+				var at := s.at - s.out * rng.randf_range(-0.6, 0.9) + s.along * rng.randf_range(-1.2, 1.2) + s.up * (size + rng.randf_range(0.2, s.head) * rng.randf_range(0.4, 1.0))
+				var turn := Basis(Vector3(rng.randf() - 0.5, rng.randf() - 0.5, rng.randf() - 0.5).normalized(), rng.randf() * TAU)
+				var reach := rng.randf_range(0.7, 1.6)
+				var clear := true
+				for q in r:
+					clear = clear and Vector3(q[0], q[1], q[2]).distance_to(at) >= ADRIFT_OFF
+				if not clear:
+					continue
+				lay.call("shard", rng.randi() % Props4.of("shard").size(), Transform3D(turn.scaled_local(Vector3.ONE * size), at), w + rng.randf_range(-0.75, 0.75) * reach, reach,
+					rng.randf_range(0.03, 0.14) * (1.0 if rng.randf() > 0.5 else -1.0))
+				n.drift += 1
 
 func _init(p: Dictionary = {}) -> void:
 	name = "Dress4"
@@ -311,7 +416,7 @@ func _init(p: Dictionary = {}) -> void:
 		node.multimesh = mm
 		node.material_override = key[1]
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.extra_cull_margin = 0.3
+		node.extra_cull_margin = 0.6
 		node.visibility_range_end = far + CELL
 		add_child(node)
 	last = {"sites": p.sites, "cells": p.cells, "props": p.props.size(), "marks": p.marks.size(), "tris": tris + 2 * p.marks.size(), "draws": groups.size(), "ms": p.get("ms", 0.0)}

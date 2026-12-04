@@ -17,11 +17,16 @@ const SETS := {
 }
 const BASE := {
 	"density": 1.0, "walls": 1.0, "floor": 1.0, "mark_k": 1.0, "air": 36,
+	# the cut (T2327): cut: its share of Dress4.MOST; the chance an edge facing him takes a thing (spill), a crown off an edge (crest), a face a hanging (drape),
+	# an underside one (hang), an edge a trail adrift over it (adrift)
+	"cut": 1.0, "spill": 1.0, "crest": 0.45, "drape": 0.85, "hang": 0.85, "adrift": 0.6,
 	"sets": {"fall": 1.0, "vigil": 0.25, "stores": 0.25, "captive": 0.15, "works": 0.2, "growth": 0.15, "study": 0.15, "arms": 0.1, "rest": 0.15},
 	"kinds": {"rubble": 1.0, "dust": 0.9, "blocks": 0.7, "heap": 1.0, "pots": 0.25, "candles": 0.3, "bones": 0.15, "books": 0.1, "stool": 0.08, "bench": 0.05,
 		"crate": 0.25, "barrel": 0.25, "bucket": 0.08, "sacks": 0.06, "chains": 0.12, "rags": 0.2, "roots": 0.25, "moss": 0.0, "planks": 0.35, "ladder": 0.15,
 		"spears": 0.04, "shelf": 0.35, "banner": 0.5, "shackle": 0.2, "hook": 0.3, "sconce": 0.4, "creeper": 0.35,
-		"ledge_candles": 1.0, "ledge_pots": 0.6, "ledge_books": 0.4, "pebbles": 1.0, "straw": 0.0, "bit": 1.0},
+		"ledge_candles": 1.0, "ledge_pots": 0.6, "ledge_books": 0.4, "pebbles": 1.0, "straw": 0.0, "bit": 1.0,
+		"candelabra": 0.3, "drum": 0.35, "amphora": 0.25, "spill": 1.0, "rafter": 0.6, "stump": 0.8, "crest": 0.3, "vigil": 0.45, "drape": 0.6, "fall": 0.5,
+		"chain": 1.0, "tendril": 0.5, "shred": 0.45, "shard": 1.0},
 	"marks": {"crack": 1.0, "damp": 0.6, "soot": 0.3, "tally": 0.0, "scuff": 0.8, "lichen": 0.0},
 }
 const ROOMS := {
