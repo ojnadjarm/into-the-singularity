@@ -12,6 +12,7 @@ driver/driver="Dummy"
 
 StirHook="*res://anim/stirs.gd"
 FortressHook="*res://rooms/fortress_hook.gd"
+DressHook="*res://dress/dress_hook.gd"
 
 [display]
 window/size/viewport_width=1280
