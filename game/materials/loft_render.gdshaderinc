@@ -250,6 +250,8 @@ const float WARM_OVER = 0.12;
 
 // A rod widened past its own width takes only its own share of the light.
 void light() {
+	// out in the void (rooms/fortress.gdshader) no room's lamp reaches it
+#ifndef VOID
 	float e = max(dot(NORMAL, LIGHT), 0.0) * ATTENUATION * sqrt(thin);
 	// warm only by the flame: its light's far end falls grey
 	float lum = dot(LIGHT_COLOR, vec3(0.2126, 0.7152, 0.0722));
@@ -265,4 +267,5 @@ void light() {
 		vec3 f = f0 + (1.0 - f0) * pow(1.0 - max(dot(VIEW, h), 0.0), 5.0);
 		SPECULAR_LIGHT += e * LIGHT_COLOR * f * a * a / (4.0 * PI * d * d);
 	}
+#endif
 }
