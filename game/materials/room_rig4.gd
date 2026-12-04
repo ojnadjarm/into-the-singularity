@@ -1,7 +1,8 @@
 class_name RoomRig4
 extends Node3D
 ## A room's light (art plan rule 1: black, one cold key, one warm flame, one bounce) in pack coordinates: the lights it
-## declares hung on load, and air(): the hall's haze, a mist and motes in each shaft that follow its light along w.
+## declares hung on load, and air(): the hall's haze, a mist and motes in each shaft that follow its light along w (the
+## rendered look: an AnaLight).
 
 const DUST := preload("res://materials/dust.gdshader")
 const COLD := Color(0.34, 0.5, 1.0)
@@ -187,6 +188,10 @@ func air(env: Environment, room: Room4) -> void:
 				break
 		var length := top.distance_to(end)
 		c.set_meta("lit", Vector2(0.0, length))
+		if Look4.rendered:
+			# T2309: the rendered look's shaft is a 4D cone the slice cuts (its bell in the air pass), not a mist
+			AnaLight.at(c, length)
+			continue
 		var r := maxf(0.15, length * tan(deg_to_rad(c.spot_angle)) * MIST_SHARE)
 		var up := Vector3.RIGHT if absf(way.x) < 0.9 else Vector3.UP
 		var turn := Basis.looking_at(way, up) * Basis(Vector3.RIGHT, PI / 2.0)

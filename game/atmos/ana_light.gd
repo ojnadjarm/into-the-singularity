@@ -1,0 +1,146 @@
+class_name AnaLight
+extends Node
+## T2309: a light through an opening as a 4D cone of half angle atan(TAN) from its spot along its way, at its Light4's
+## w: the slice cuts it in a bell begun |dw| / TAN down from the light, whole at its own w (cone.glslinc, an AirPass
+## term); its spot's angle the bell's on the floor (none when the bell ends above it); the boxes near its beam shade
+## the bell as far shadows do (within its reach along w); motes in it. Under its SpotLight3D, beside its Light4.
+
+const MOTES := preload("res://atmos/ana_motes.gdshader")
+## tan of the cone's half angle (the seal: its bell begins 3.3 m down at w 0).
+const TAN := 0.36
+## The bell's light in the air by its light's energy.
+const POWER := 0.05
+## The most boxes that shade it, and how many motes it holds.
+const BOXES := 24
+const MOTE_N := 260
+const MOTE_GAIN := 0.55
+
+var term := AirTerm.new()
+## m along its way to its floor.
+var length := 6.0
+## How far it leans toward the hole (Field4's fall), m off its axis per m² down (phase 6 sets it).
+var lean := Vector3.ZERO
+var _spot: SpotLight3D
+var _l4: Light4
+var _bodies: Array[Loft4] = []
+var _motes: MultiMeshInstance3D
+var _seen := NAN
+
+## The ana-light of spot (its Light4 its first child), length m to its floor; the spot lights no haze from now on.
+static func at(spot: SpotLight3D, length_: float) -> AnaLight:
+	var a := AnaLight.new()
+	a.length = length_
+	spot.light_volumetric_fog_energy = 0.0
+	spot.add_child(a)
+	return a
+
+func _ready() -> void:
+	_spot = get_parent()
+	_l4 = _spot.get_child(0)
+	term.kind = AirTerm.CONE
+	_motes = _make_motes()
+	# under a plain Node it stands in the world: where its light is, shown when its spot is hidden
+	_motes.transform = _spot.global_transform
+	add_child(_motes)
+	AirPass.add(term)
+
+func _exit_tree() -> void:
+	AirPass.drop(term)
+
+func _process(_delta: float) -> void:
+	if _bodies.is_empty() and is_nan(_seen):
+		_gather()
+	var apex := _spot.global_position
+	var way := -_spot.global_basis.z.normalized()
+	var dw := _l4.w - Loft4.w
+	var c := _spot.light_color.srgb_to_linear()
+	var e := _l4.energy * Light4.gain(dw, _l4.reach) * POWER
+	var boxes := PackedFloat32Array()
+	for b in _bodies:
+		if not is_instance_valid(b) or not b.is_visible_in_tree():
+			continue
+		var box := b.global_transform * b.get_aabb()
+		var s: Variant = b.get_instance_shader_parameter("shift")
+		var shift: float = s if s != null else 0.0
+		# out of its reach along w, or under its floor: it shades nothing
+		var off := maxf(maxf(b.span.x + shift - Loft4.w, Loft4.w - b.span.y - shift), 0.0)
+		if off > _l4.reach or _below(box, apex, way):
+			continue
+		boxes.append_array([box.position.x, box.position.y, box.position.z, clampf(b.span.x + shift, -1e4, 1e4),
+			box.end.x, box.end.y, box.end.z, clampf(b.span.y + shift, -1e4, 1e4)])
+	term.boxes = boxes
+	term.vecs = PackedFloat32Array([apex.x, apex.y, apex.z, AirTerm.CONE, way.x, way.y, way.z, TAN,
+		c.r * e, c.g * e, c.b * e, dw, lean.x, lean.y, lean.z, length,
+		0.0, term.boxes.size() / 8, _l4.reach, Loft4.w, 0.0, 0.0, 0.0, 0.0])
+	var r := length * (TAN + lean.length() * length)
+	term.bounds = AABB(apex, Vector3.ZERO).expand(apex + way * length).grow(r)
+	if Loft4.w != _seen:
+		_seen = Loft4.w
+		_fit(dw)
+
+## Every corner of box lies past the floor along the way.
+func _below(box: AABB, apex: Vector3, way: Vector3) -> bool:
+	for k in 8:
+		if (box.get_endpoint(k) - apex).dot(way) < length - 0.05:
+			return false
+	return true
+
+## The spot's angle the bell's on its floor; none lit there when the bell ends above it.
+func _fit(dw: float) -> void:
+	var r2 := length * length * TAN * TAN - dw * dw
+	_spot.visible = r2 > 0.0025
+	if _spot.visible:
+		_spot.spot_angle = rad_to_deg(atan(sqrt(r2) / length))
+	var m := _motes.multimesh.mesh.material as ShaderMaterial
+	m.set_shader_parameter("apex", _spot.global_position)
+	m.set_shader_parameter("axis", -_spot.global_basis.z.normalized())
+	m.set_shader_parameter("light_w", _l4.w)
+	m.set_shader_parameter("lean", lean)
+	m.set_shader_parameter("gain", MOTE_GAIN * Light4.gain(dw, _l4.reach))
+
+## The box lofts in its beam near its cone (the BOXES nearest its axis).
+func _gather() -> void:
+	_seen = INF
+	var apex := _spot.global_position
+	var way := -_spot.global_basis.z.normalized()
+	var reach := AABB(apex, Vector3.ZERO).expand(apex + way * length).grow(length * TAN + 0.5)
+	var found: Array = []
+	var stage := _spot.get_parent().get_parent()
+	for n in stage.find_children("*", "MeshInstance3D", true, false):
+		var l := n as Loft4
+		if l == null or l.mesh == null or l.mesh.get_faces().size() != 36:
+			continue
+		var box := l.global_transform * l.get_aabb()
+		if not box.intersects(reach) or not Shade4.in_beam(_spot, box):
+			continue
+		var to := box.get_center() - apex
+		found.append([(to - way * to.dot(way)).length(), l])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for f in found.slice(0, BOXES):
+		_bodies.append(f[1])
+
+## MOTE_N motes through its cone, from the light to its floor.
+func _make_motes() -> MultiMeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2309
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.012, 0.012)
+	var mat := ShaderMaterial.new()
+	mat.shader = MOTES
+	mat.set_shader_parameter("tint", _spot.light_color)
+	mat.set_shader_parameter("tan_a", TAN)
+	quad.material = mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = quad
+	mm.instance_count = MOTE_N
+	var side := Vector3.RIGHT
+	for i in MOTE_N:
+		var t := sqrt(rng.randf_range(0.04, 1.0))
+		var p := Vector3(0.0, 0.0, -length * t) + (side * length * TAN * t * sqrt(rng.randf())).rotated(Vector3.FORWARD, rng.randf() * TAU)
+		mm.set_instance_transform(i, Transform3D(Basis(), p))
+	var out := MultiMeshInstance3D.new()
+	out.name = "motes"
+	out.multimesh = mm
+	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return out
