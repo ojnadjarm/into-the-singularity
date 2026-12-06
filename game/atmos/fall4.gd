@@ -3,7 +3,8 @@ extends RefCounted
 ## T2290: the pull toward the holes (Void4.holes()): the way to each (world), its ring in w (the angle about it inside
 ## which light from behind it is turned: wider ana and deeper in the walk), the walk's depth; kept in Field4 each frame.
 ## T2367: a beat (Shock4.beat) swells the rings (an ana beat or one with no end; a kata beat narrows them) and they
-## ring back to rest: the lens bends the stone about a hole by it.
+## ring back to rest: the lens bends the stone about a hole by it. T2373: his whole view is drawn toward the great hole
+## by the swell (ShockPass), a hole in sight or not.
 
 ## A ring by its hole's canvas half; how much wider a w ana (none under FLOOR of it), and at the walk's end by its start.
 const RING := 0.3
@@ -16,6 +17,9 @@ const GREAT := ["blink", "refused", "fell", "impact"]
 const GULP_FALL := 0.5
 const GULP_HZ := 1.7
 const GULP_FLOOR := 0.35
+## The rad his view is drawn toward the great hole a unit of swell, a right angle from it; the swell under which none.
+const SWAY := 0.05
+const SWAY_END := 0.01
 
 ## How deep the walk is: 0 at its start, 1 at the singularity.
 static var depth := 0.0
@@ -40,6 +44,10 @@ static func beat(kind: String, _at: Vector3, end: float) -> void:
 	_amp = clampf(gulp + (GULP.x if kind in GREAT else GULP.y) * (-1.0 if end < 0.0 else 1.0), -1.0, 1.0)
 	_t = 0.0
 	gulp = _amp
+
+## His view's pull now: the way to the great hole (world) by its rad (under 0: away).
+static func pull() -> Vector3:
+	return dir(0) * (gulp * SWAY) if absf(gulp) > SWAY_END else Vector3.ZERO
 
 ## No swell.
 static func still() -> void:

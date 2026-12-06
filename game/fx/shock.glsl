@@ -5,7 +5,8 @@
 // shell crosses it and the light gathers on its crest; rings about a place, one each share of a unit of w the slice
 // stands off there (a slide: a train running outward ana, inward kata; a bowl or a bend: its contours, standing); his
 // whole view bulged or pinched as a lens (a bowl tipped, a blink drawn, a refusal); a refusal shuts it between two slabs
-// of the stone that refused him, a slit left along the cut's way, their edges lit in the end's colour (T2367).
+// of the stone that refused him, a slit left along the cut's way, their edges lit in the end's colour (T2367); at a beat
+// his whole view is drawn toward the great hole and let go (T2373: Fall4.pull).
 
 // m from their middle the rings start and are whole
 #define RING_NEAR vec2(0.5, 1.4)
@@ -30,10 +31,10 @@ const vec2 SLAM_WAY = vec2(0.82, 0.572);
 #define SLAM vec2(2.15, 0.3)
 #define TEETH vec2(0.05, 2.3)
 #define SLAB 0.035
-#define LIP vec2(0.014, 0.38)
-// the edge's light at the ana end and the kata end (the seam's ochre and blue)
-const vec3 LIP_ANA = vec3(1.0, 0.48, 0.16);
-const vec3 LIP_KATA = vec3(0.2, 0.5, 1.0);
+#define LIP vec2(0.014, 0.3)
+// the edge's light at the ana end and the kata end (the seam's ochre and blue): it stands for the stone under it
+const vec3 LIP_ANA = vec3(1.0, 0.36, 0.05);
+const vec3 LIP_KATA = vec3(0.12, 0.4, 1.0);
 // a bent sample is let go as the stone it meets stands this share of the pixel's depth nearer or farther (from, whole)
 #define EDGE vec2(0.2, 0.45)
 
@@ -50,6 +51,10 @@ layout(push_constant, std430) uniform Shock {
 	vec4 cam;  // the projection's P00, P11, P22, P32 (reverse z, y down)
 	vec4 term; // bulge (under 0 a pinch), the rings' height (m), their phase (rad), the slam (signed by the end)
 } p;
+
+layout(set = 0, binding = 3, std140) uniform Fall {
+	vec4 pull; // the way to the great hole (view) by the rad his view is drawn to it at a right angle from it
+} fall;
 
 // the stone at a place of the frame (view)
 vec3 stone(vec2 uv) {
@@ -71,6 +76,11 @@ void main() {
 	float r2 = dot(n, n);
 	float k = p.term.x;
 	vec2 at = 0.5 + 0.5 * n * (k > 0.0 ? 1.0 - 0.5 * k * (2.0 - r2) : 1.0 + 0.5 * k * r2);
+	if (fall.pull.xyz != vec3(0.0)) {
+		vec3 v = normalize(vec3(n.x / p.cam.x, n.y / p.cam.y, -1.0));
+		vec3 o = v + fall.pull.xyz - v * dot(v, fall.pull.xyz);
+		if (o.z < -0.05) at += seen(o) - uv;
+	}
 	float d = texture(depth, uv).r;
 	vec2 off = vec2(0.0);
 	float gain = 0.0;
@@ -133,7 +143,7 @@ void main() {
 		// each slab's edge broken in teeth, the two out of step
 		float gap = mix(SLAM.x, SLAM.y, abs(p.term.w)) + TEETH.x * (abs(fract(along * TEETH.y + (side > 0.0 ? 0.37 : 0.0)) - 0.5) + 0.4 * abs(fract(along * TEETH.y * 3.7 + (side > 0.0 ? 0.11 : 0.6)) - 0.5));
 		float past = (abs(side) - gap) / LIP.x;
-		c = mix(c, c * SLAB, smoothstep(0.0, 0.5, past)) + (p.term.w > 0.0 ? LIP_ANA : LIP_KATA) * (LIP.y * abs(p.term.w) * exp(-past * past));
+		c = mix(mix(c, c * SLAB, smoothstep(0.0, 0.5, past)), (p.term.w > 0.0 ? LIP_ANA : LIP_KATA) * LIP.y, abs(p.term.w) * exp(-past * past));
 	}
 	imageStore(color, px, vec4(c, 1.0));
 }

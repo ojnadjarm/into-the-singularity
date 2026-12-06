@@ -6,7 +6,7 @@ extends Node
 ## kata (a slide: a train of rings; a blink: one great one behind the cut, a plane of light crossing the room the
 ## seam's way; a refusal: one that meets stone and comes back, and his view shut between two slabs of that stone for the
 ## stop, T2367); a slice bent stands in rings, one each share of a unit of w it rises (a bowl's about its middle, a
-## bend's from its stake to the crease at its reach). The Fall answers every beat (Fall4.beat).
+## bend's from its stake to the crease at its reach). The Fall answers every beat (Fall4.beat) and draws his view (T2373).
 
 ## FOURD_SHOCK=off: none of it (a check's before).
 static var on := OS.get_environment("FOURD_SHOCK") != "off"
@@ -314,6 +314,7 @@ func _advance() -> void:
 	effect.rings = _rings[1] if _rings else effect.rings
 	effect.term = Vector4(lens + kick.x, _rings[2] if _rings else 0.0, _rings[3] if _rings else 0.0, shut)
 	effect.shells = rows.slice(maxi(0, rows.size() - 3))
+	effect.pull = Fall4.pull()
 	if effect.busy():
 		_attach()
 

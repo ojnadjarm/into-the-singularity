@@ -23,12 +23,19 @@ uniform vec3 band_b = vec3(0.0);
 // peeled over metres of a shallow bowl. Its faces are
 // drawn PIT_IN m inside its box: clear of the bent rooms' stones, which stand as far off their wall as the box does
 // (film/hall/rooms/bent.py's OUT + PROUD) and showed through it in patches.
+// T2373: a face of it is no plate: the pit goes on past it as a shaft of the box's other two sides, its walls charted
+// in the same lines (a finer one each PIT_FINE of w) where his sight meets them, dimmer by PIT_FAR.x m down it, with
+// PIT_FAR.y of their own light, black where it meets none; the face's own lines stay where the wall is under PIT_FACE m
+// behind it.
 uniform float pit = 0.0;
 const float PIT_IN = 0.03;
 const vec2 PIT = vec2(0.05, 0.25);
+const float PIT_FINE = 0.0125;
 const float PIT_DEEP = 0.9;
 const vec3 PIT_LIGHT = vec3(0.1, 0.5, 0.16);
 const float PIT_MOUTH = 0.22;
+const vec2 PIT_FAR = vec2(5.0, 0.012);
+const float PIT_FACE = 1.2;
 uniform bool baked = false;
 uniform vec3 lamp = vec3(0.0);
 
@@ -65,6 +72,15 @@ void vertex() {
 	float turn = 0.9 * fract(part * 0.61803) - 0.45;
 	brush = vec2(cos(turn), sin(turn));
 	lamps = baked ? vec4((MODELVIEW_MATRIX * vec4(CUSTOM2.xyz, 0.0)).xyz, CUSTOM2.w) : vec4(0.0);
+}
+
+// The w lines' light where the rock stands deep (w) under the slice: lines too near each other for the pixel fade out
+// (no moire far down a steep bowl).
+float pit_lines(float deep) {
+	vec3 f = deep / vec3(PIT_FINE, PIT);
+	vec3 px = fwidth(f);
+	vec3 on = (1.0 - smoothstep(vec3(0.0), 1.5 * px, abs(fract(f + 0.5) - 0.5))) * (1.0 - smoothstep(vec3(0.25), vec3(0.6), px));
+	return dot(on, vec3(0.4 * PIT_LIGHT.x, PIT_LIGHT.xy)) * exp(-deep / PIT_DEEP);
 }
 
 // A light's specular a unit of it from l (toward the light).
@@ -131,16 +147,16 @@ void fragment() {
 	METALLIC = metal;
 	EMISSION = albedo * emission + SEAM_EMBER * (1.0 - left) * (1.0 - left) * (end > 0.0 ? ANA : KATA);
 	if (pit > 0.0 && twist_kind != 0 && over <= 0.0) {
-		// lines too near each other for the pixel fade out (no moire far down a steep bowl)
-		float f = -over / PIT.x;
-		float px = fwidth(f);
-		float fine = (1.0 - smoothstep(0.0, 1.5 * px, abs(fract(f + 0.5) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, px));
-		float g = -over / PIT.y;
-		px = fwidth(g);
-		float strong = (1.0 - smoothstep(0.0, 1.5 * px, abs(fract(g + 0.5) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, px));
 		// m in from the line along the face
 		float in_m = -over * mpp / max(length(vec2(dFdx(over), dFdy(over))), 1e-6);
-		EMISSION += pit * (end > 0.0 ? ANA : KATA) * ((PIT_LIGHT.x * fine + PIT_LIGHT.y * strong) * exp(over / PIT_DEEP) + PIT_LIGHT.z * exp(-in_m / PIT_MOUTH));
+		// his sight carried on past the face to the shaft's wall
+		vec3 ray = normalize(place - (inverse(MODEL_MATRIX) * INV_VIEW_MATRIX[3]).xyz);
+		vec3 face = abs(cross(dFdx(place), dFdy(place)));
+		vec3 far = (box_at + PIT_IN + step(0.0, ray) * (box_size - 2.0 * PIT_IN) - place) / (ray + vec3(1e-6));
+		float m = face.x >= face.y && face.x >= face.z ? min(far.y, far.z) : (face.y >= face.z ? min(far.x, far.z) : min(far.x, far.y));
+		float e;
+		float wall = (pit_lines(max(-seam_over(place + ray * m, gone, e), 0.0)) + PIT_FAR.y) * exp(-m / PIT_FAR.x);
+		EMISSION += pit * (end > 0.0 ? ANA : KATA) * (pit_lines(-over) * exp(-m / PIT_FACE) + wall + PIT_LIGHT.z * exp(-in_m / PIT_MOUTH));
 	}
 	if (bare) {
 		// the dark ground the brush left bare: a hole there would cost a room 5 ms

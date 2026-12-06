@@ -84,12 +84,12 @@ func _save(path: String, frames: int) -> void:
 		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(path, 0.93)
 
-## The pass by what bends (shells, rings, the lens, all three) against rest, three turns each, by turns.
+## The pass by what bends (shells, rings, the lens, all three, the slam, the Fall's pull) against rest, three turns each, by turns.
 func _cost() -> void:
 	var p: Player4 = main.player
 	var feet := Pack4.TO_GODOT * Vector3(p.walker.feet.x, p.walker.feet.y, p.walker.feet.z)
 	var shells := [[feet, 3.0, 1.0, 0.5, 1.0, 1.0], [feet, 6.0, 1.0, 0.5, 1.0, -1.0], [Vector3(0.6, 0.6, 0.5).normalized(), 2.0, 0.2, 0.9, 3.0, 5.0]]
-	var cases := {"shells": [shells, Vector4.ZERO], "rings": [[], Vector4(0.0, 0.2, 1.0, 0.0)], "lens": [[], Vector4(0.2, 0.0, 0.0, 0.0)], "all": [shells, Vector4(0.2, 0.2, 1.0, 0.0)], "slam": [[], Vector4(0.0, 0.0, 0.0, 1.0)]}
+	var cases := {"shells": [shells, Vector4.ZERO], "rings": [[], Vector4(0.0, 0.2, 1.0, 0.0)], "lens": [[], Vector4(0.2, 0.0, 0.0, 0.0)], "all": [shells, Vector4(0.2, 0.2, 1.0, 0.0)], "slam": [[], Vector4(0.0, 0.0, 0.0, 1.0)], "pull": [[], Vector4.ZERO, Fall4.dir(0) * Fall4.GULP.x * Fall4.SWAY]}
 	var ms := {"rest": 0.0}
 	p.shock.effect.feet = feet
 	p.shock.effect.rings = [TAU / Shock4.WAVE, 0.0, 9.0, 18.0, 1.0]
@@ -97,11 +97,13 @@ func _cost() -> void:
 		for c in cases:
 			p.shock.effect.shells = cases[c][0]
 			p.shock.effect.term = cases[c][1]
+			p.shock.effect.pull = cases[c][2] if cases[c].size() > 2 else Vector3.ZERO
 			p.shock._attach()
 			for i in 10:
 				await RenderingServer.frame_post_draw
 			ms[c] = ms.get(c, 0.0) + await Kit.gpu(get_viewport()) / 3.0
 		p.shock.effect.term = Vector4.ZERO
+		p.shock.effect.pull = Vector3.ZERO
 		p.shock.effect.shells = []
 		for i in 10:
 			await RenderingServer.frame_post_draw

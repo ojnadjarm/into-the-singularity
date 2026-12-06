@@ -14,6 +14,8 @@ var shells: Array = []
 var term := Vector4.ZERO
 var feet := Vector3.ZERO
 var rings := [0.0, 0.0, 0.0, 0.0, 0.0]
+## The way to the great hole (world) by the rad his view is drawn to it (Fall4.pull).
+var pull := Vector3.ZERO
 
 var _rd: RenderingDevice
 var _shader: RID
@@ -23,6 +25,7 @@ var _copy_pipe: RID
 var _linear: RID
 var _nearest: RID
 var _copy: RID
+var _fall: RID
 var _size := Vector2i.ZERO
 
 func _init() -> void:
@@ -33,7 +36,7 @@ func _init() -> void:
 
 ## Anything bends now.
 func busy() -> bool:
-	return not shells.is_empty() or term.x != 0.0 or term.y != 0.0 or term.w != 0.0
+	return not shells.is_empty() or term.x != 0.0 or term.y != 0.0 or term.w != 0.0 or pull != Vector3.ZERO
 
 func _make() -> void:
 	_shader = _rd.shader_create_from_spirv(SHADER.get_spirv())
@@ -49,10 +52,11 @@ func _make() -> void:
 	s.min_filter = RenderingDevice.SAMPLER_FILTER_NEAREST
 	s.mag_filter = RenderingDevice.SAMPLER_FILTER_NEAREST
 	_nearest = _rd.sampler_create(s)
+	_fall = _rd.uniform_buffer_create(16)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _rd:
-		for r in [_copy, _shader, _copier, _linear, _nearest]:
+		for r in [_copy, _shader, _copier, _linear, _nearest, _fall]:
 			if r.is_valid():
 				_rd.free_rid(r)
 
@@ -60,7 +64,8 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	var now := shells
 	var t := term
 	var g := rings
-	if not _pipe.is_valid() or (now.is_empty() and t.x == 0.0 and t.y == 0.0 and t.w == 0.0):
+	var drawn := pull
+	if not _pipe.is_valid() or (now.is_empty() and t.x == 0.0 and t.y == 0.0 and t.w == 0.0 and drawn == Vector3.ZERO):
 		return
 	var buffers := data.get_render_scene_buffers() as RenderSceneBuffersRD
 	var scene := data.get_render_scene_data() as RenderSceneDataRD
@@ -89,6 +94,8 @@ func _render_callback(_type: int, data: RenderData) -> void:
 		b.append_array([s[2], s[3], s[4], s[5]])
 	var pc := a + b
 	pc.append_array([proj.x.x, proj.y.y, proj.z.z, proj.w.z, t.x, t.y, t.z, t.w])
+	drawn = to_view * drawn
+	_rd.buffer_update(_fall, 0, 16, PackedFloat32Array([drawn.x, drawn.y, drawn.z, 0.0]).to_byte_array())
 	var color := buffers.get_color_layer(0)
 	if size != _size:
 		if _copy.is_valid():
@@ -114,6 +121,10 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	deep.binding = 2
 	deep.add_id(_nearest)
 	deep.add_id(buffers.get_depth_layer(0))
+	var sway := RDUniform.new()
+	sway.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER
+	sway.binding = 3
+	sway.add_id(_fall)
 	var into := RDUniform.new()
 	into.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
 	into.binding = 1
@@ -128,7 +139,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	_rd.compute_list_dispatch(list, groups.x, groups.y, 1)
 	_rd.compute_list_add_barrier(list)
 	_rd.compute_list_bind_compute_pipeline(list, _pipe)
-	_rd.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shader, 0, [out, was, deep]), 0)
+	_rd.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shader, 0, [out, was, deep, sway]), 0)
 	_rd.compute_list_set_push_constant(list, bytes, bytes.size())
 	_rd.compute_list_dispatch(list, groups.x, groups.y, 1)
 	_rd.compute_list_end()
