@@ -95,6 +95,8 @@ class Iron:
 		var iron: Dictionary = Look4.MATERIALS.iron
 		mat.set_shader_parameter("albedo", Look4.shown(iron.color))
 		mat.set_shader_parameter("warm", Look4.shown(Look4.WARM))
+		mat.set_shader_parameter("fill_from", Pack4.TO_GODOT * Look4.FILL_FROM.normalized())
+		mat.set_shader_parameter("rim", Look4.shown(Look4.RIM))
 		m.surface_set_material(0, mat)
 		return m
 

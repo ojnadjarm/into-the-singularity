@@ -7,6 +7,8 @@ const STONE := 0.0
 const MATTE := 1.0
 const IRON := 2.0
 const FLAME := 3.0
+## Woven stuff: matte, its threads and its stains the shader's.
+const CLOTH := 1.25
 
 var v := PackedVector3Array()
 var n := PackedVector3Array()
@@ -160,6 +162,46 @@ func lathe(at: Transform3D, profile: PackedVector2Array, sides: int, col: Color,
 			if profile[i].x > 1e-4 or profile[i + 1].x > 1e-4:
 				smooth([p[0], p[1], p[2]], [nn[0], nn[1], nn[2]], col, kind)
 				smooth([p[0], p[2], p[3]], [nn[0], nn[2], nn[3]], col, kind)
+
+## A hung strip of cloth from x0..x1 at z top down long m, y out from the wall: pleated across (pleat m deep, folds of them), billowing a little, torn to a
+## ragged tip; col: its colour at (t down it 0..1, u across it 0..1); swaying more with depth.
+func cloth(x0: float, x1: float, top: float, long: float, y: float, col: Callable, pleat := 0.02, folds := 1.0, cols := 4, rows := 10) -> void:
+	var ph := r(0.0, TAU)
+	var tip := r(0.15, 0.85)
+	var torn := r(0.55, 0.8)
+	var jag := PackedFloat32Array()
+	for i in cols + 1:
+		jag.append(r(0.0, 0.07))
+	var p: Array = []
+	for j in rows + 1:
+		var t := float(j) / rows
+		var row: Array[Vector3] = []
+		# past torn it narrows to its tip, each thread its own length
+		var k := 1.0 - smoothstep(torn, 1.0, t) * 0.92
+		for i in cols + 1:
+			var u := float(i) / cols
+			var x := lerpf(lerpf(x0, x1, tip), lerpf(x0, x1, u), k)
+			var out := y + pleat * minf(1.0, t * 5.0) * sin(u * PI * 2.0 * folds + ph) + 0.6 * pleat * t * sin(t * 4.0 + ph * 1.7 + u)
+			row.append(Vector3(x, out, top - long * (t - jag[i] * smoothstep(torn, 1.0, t))))
+		p.append(row)
+	for j in rows:
+		for i in cols:
+			var idx := [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]
+			var q: Array = []
+			var nn: Array = []
+			var sw: Array = []
+			for a in idx:
+				var i0 := maxi(a[0] - 1, 0)
+				var i1 := mini(a[0] + 1, cols)
+				var j0 := maxi(a[1] - 1, 0)
+				var j1 := mini(a[1] + 1, rows)
+				var n3: Vector3 = (p[a[1]][i1] - p[a[1]][i0]).cross(p[j0][a[0]] - p[j1][a[0]]).normalized()
+				q.append(p[a[1]][a[0]])
+				nn.append(n3 if n3.y >= 0.0 else -n3)
+				sw.append(sqrt(long * a[1] / rows) * 0.8)
+			var tint: Color = col.call((j + 0.5) / rows, (i + 0.5) / cols)
+			smooth([q[0], q[1], q[2]], [nn[0], nn[1], nn[2]], tint, CLOTH, [sw[0], sw[1], sw[2]])
+			smooth([q[0], q[2], q[3]], [nn[0], nn[2], nn[3]], tint, CLOTH, [sw[0], sw[2], sw[3]])
 
 ## Another clay's faces moved by at.
 func add(o: Clay, at: Transform3D) -> void:

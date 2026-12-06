@@ -1,5 +1,5 @@
 shader_type spatial;
-// The dressing's props (T2319): stone, matte stuff (wood, clay, wax, bone, cloth), iron and flame by UV.x, their colour the vertex's (sRGB, alpha: the sky's share at its foot);
+// The dressing's props (T2319): stone, matte stuff (wood, clay, wax, bone), cloth, iron and flame by UV.x, their colour the vertex's (sRGB, alpha: the sky's share at its foot);
 // lit as the stone is (its fill, soft key and pool). A 4D thing: it swells and thins about its foot as the slice passes its w, and is not drawn past its own far.
 // INSTANCE_CUSTOM: its w, its reach along w, its far (whole m) + its own number (the fraction), radians a second it turns adrift (0: it stands).
 render_mode cull_disabled;
@@ -17,6 +17,8 @@ uniform vec3 soft : source_color = vec3(0.0);
 uniform float soft_light = 0.0;
 uniform vec4 pool = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float pool_under = 1.0;
+uniform float face_under = 1.0;
+uniform vec3 rim : source_color = vec3(0.0);
 // m a hung thing's foot swings; m a thing adrift wanders
 uniform float swing = 0.035;
 uniform float wander = 0.1;
@@ -78,6 +80,14 @@ void fragment() {
 		float grey = dot(rock, vec3(0.2126, 0.7152, 0.0722)) * 2.0;
 		ALBEDO = tint * col * mix(vec3(grey), rock * 2.0, 0.15);
 		ROUGHNESS = 0.9;
+	} else if (UV.x > 1.1 && UV.x < 1.5) {
+		// cloth: its warp and weft where they are wider than a pixel, worn thin in patches, water run down it
+		float fine = 1.0 - smoothstep(0.3, 1.2, fwidth(at.x + at.z) * 700.0);
+		float weave = 1.0 + fine * 0.22 * sin(at.x * 2200.0) * sin(at.z * 1700.0);
+		float worn = grain(at * vec3(7.0, 7.0, 5.0));
+		float run = grain(at * vec3(55.0, 55.0, 2.5));
+		ALBEDO = col * weave * (0.62 + 0.5 * worn + 0.22 * run) * mix(1.0, 0.55, smoothstep(0.62, 0.8, worn * 0.6 + run * 0.4));
+		ROUGHNESS = 0.96;
 	} else if (UV.x < 1.5) {
 		float g = grain(at * vec3(60.0, 60.0, 14.0)) * 0.6 + grain(at * 9.0) * 0.4;
 		ALBEDO = col * (0.72 + 0.56 * g);
@@ -95,9 +105,11 @@ void fragment() {
 	vec3 nw = mat3(INV_VIEW_MATRIX) * NORMAL;
 	vec3 off = (wp - pool.xyz) / pool.w;
 	float pooled = mix(pool_under, 1.0, exp(-dot(off, off)));
-	AO = COLOR.a * pooled * mix(fill_under, 1.0, 0.5 + 0.5 * dot(nw, fill_from));
+	AO = COLOR.a * pooled * mix(fill_under, 1.0, 0.5 + 0.5 * dot(nw, fill_from)) * mix(1.0, face_under, max(-nw.y, 0.0));
 	AO_LIGHT_AFFECT = 0.5 * (1.0 - COLOR.a);
 	EMISSION = soft * soft_light * pooled * max(dot(nw, soft_from), 0.0) * mix(1.0, COLOR.a, 0.6) * ALBEDO * (1.0 - METALLIC);
+	// thin cloth is all edge: it takes a little of it
+	EMISSION += rim * COLOR.a * (UV.x > 1.1 && UV.x < 1.5 ? 0.2 : 1.0) * pow(1.0 - max(dot(NORMAL, normalize(-VERTEX)), 0.0), 4.0);
 	if (UV.x > 2.5) EMISSION = col * FLAME;
 }
 

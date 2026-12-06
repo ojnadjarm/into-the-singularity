@@ -129,6 +129,8 @@ class Wheel:
 	var at: Vector3
 	var axle: Vector3
 	var radius := 0.45
+	## The floor under it (pack z): its chain's staple.
+	var floor := 0.0
 	var body: Turned
 	var rest := 0
 	var shapes: Array = []
@@ -309,56 +311,14 @@ static func draw(wh: Wheel) -> Array[Node3D]:
 		tet.dress(m)
 		wh.body.views.append(tet)
 		out.append(tet)
-	wh.node = _wheel()
+	wh.node = Fittings.node(Fittings.wheel())
 	wh.node.position = wh.at
 	out.append(wh.node)
+	# its mount stays: a level axle's chain hangs to the floor
+	if absf(wh.axle.normalized().z) < 0.9:
+		var frame := wh._frame()
+		var mount := Fittings.node(Fittings.mount((frame * Fittings.UPRIGHT).inverse() * Vector3(0, 0, -1), wh.at.z - wh.floor), false)
+		mount.transform = Transform3D(frame, wh.at)
+		out.append(mount)
 	wh.spin(wh.body.angle)
 	return out
-
-## A ship's wheel about its local y: an iron rim and hub, eight wooden spokes ending in handles past the rim.
-static func _wheel() -> Node3D:
-	var n := Node3D.new()
-	var iron := _mat("iron")
-	var wood := _mat("wood")
-	var rim := TorusMesh.new()
-	rim.inner_radius = 0.38
-	rim.outer_radius = 0.45
-	rim.rings = 48
-	n.add_child(_part(rim, iron, Transform3D.IDENTITY))
-	var hub := CylinderMesh.new()
-	hub.top_radius = 0.08
-	hub.bottom_radius = 0.08
-	hub.height = 0.14
-	n.add_child(_part(hub, iron, Transform3D.IDENTITY))
-	var axle := CylinderMesh.new()
-	axle.top_radius = 0.035
-	axle.bottom_radius = 0.035
-	axle.height = 0.5
-	n.add_child(_part(axle, iron, Transform3D(Basis.IDENTITY, Vector3(0, 0.25, 0))))
-	for k in 8:
-		var b := Basis(Vector3.UP, k * PI / 4.0)
-		var spoke := BoxMesh.new()
-		spoke.size = Vector3(0.035, 0.035, 0.36)
-		n.add_child(_part(spoke, wood, Transform3D(b, b * Vector3(0, 0, 0.24))))
-		var grip := CylinderMesh.new()
-		grip.top_radius = 0.022
-		grip.bottom_radius = 0.03
-		grip.height = 0.16
-		n.add_child(_part(grip, wood, Transform3D(b * Basis(Vector3.RIGHT, PI / 2.0), b * Vector3(0, 0, 0.53))))
-	return n
-
-static func _part(m: Mesh, mat: Material, t: Transform3D) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = m
-	mi.material_override = mat
-	mi.transform = t
-	return mi
-
-## A plain material of the look's (Look4.MATERIALS).
-static func _mat(name_: String) -> StandardMaterial3D:
-	var m: Dictionary = Look4.MATERIALS[name_]
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Look4.shown(m.color)
-	mat.roughness = m.get("rough", 0.8)
-	mat.metallic = m.get("metal", 0.0)
-	return mat

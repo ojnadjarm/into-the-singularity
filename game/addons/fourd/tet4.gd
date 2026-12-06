@@ -4,6 +4,7 @@ extends MultiMeshInstance3D
 
 const SHADER := preload("res://addons/fourd/tet_cut.gdshader")
 const LIT := preload("res://addons/fourd/tet_lit.gdshader")
+const RENDER := preload("res://addons/fourd/tet_render.gdshader")
 const GROUP := &"tet4"
 
 ## The slice every Tet4 is cut by.
@@ -76,6 +77,10 @@ func dress(material: String) -> void:
 	var m: Dictionary = Look4.MATERIALS.get(material, Look4.MATERIALS.stone)
 	layers = 1 | Look4.LAYER.get(material, 0)
 	var mat := material_override as ShaderMaterial
+	if Look4.rendered and Look4.RENDER_MATERIALS.has(material):
+		_render(mat, material)
+		_cut()
+		return
 	mat.shader = LIT
 	mat.set_shader_parameter("albedo", Look4.shown(m.color))
 	mat.set_shader_parameter("rough", m.get("rough", 0.8))
@@ -89,6 +94,28 @@ func dress(material: String) -> void:
 		mat.set_shader_parameter("scale_" + s, l[1])
 		mat.set_shader_parameter("band_" + s, Vector3(l[2], l[3], l[4]))
 	_cut()
+
+## The rendered look's stone on it, lit as the room's (Look4.dress).
+func _render(mat: ShaderMaterial, material: String) -> void:
+	var r: Dictionary = Look4.RENDER_MATERIALS[material]
+	var mood := Look4.mood
+	mat.shader = RENDER
+	mat.set_shader_parameter("albedo", Look4.shown(r.color * mood.stone if material in ["stone", "step"] and mood else r.color))
+	mat.set_shader_parameter("grain_k", r.grain)
+	for k in ["rough", "tile", "relief", "damp"]:
+		mat.set_shader_parameter(k, r[k])
+	mat.set_shader_parameter("metal", r.get("metal", 0.0))
+	mat.set_shader_parameter("hue", r.get("hue", Look4.HUE))
+	mat.set_shader_parameter("fill_from", Pack4.TO_GODOT * Look4.FILL_FROM.normalized())
+	mat.set_shader_parameter("fill_under", Look4.FILL_UNDER)
+	mat.set_shader_parameter("soft_from", Pack4.TO_GODOT * ((mood.soft_from if mood else Look4.SOFT_FROM) as Vector3).normalized())
+	mat.set_shader_parameter("soft", Look4.shown(mood.soft if mood else Look4.SOFT))
+	mat.set_shader_parameter("soft_light", Look4.soft * (mood.soft_k if mood else 1.0))
+	for k in Look4.LIT_STORY:
+		if Look4.story.has(k):
+			mat.set_shader_parameter(k, Look4.story[k])
+	for k in Look4.STONE_MAPS:
+		mat.set_shader_parameter(k, Look4.STONE_MAPS[k])
 
 ## The material's slice and a box that holds any cut (a cut point lies within the 4D bounds' sphere).
 func _cut() -> void:

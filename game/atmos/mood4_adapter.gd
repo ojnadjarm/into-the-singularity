@@ -7,7 +7,7 @@ const PAST := 1.5
 const FEATHER := 1.5
 const ALL_W := 1e6
 ## A shut room's fill by an open one's: the sky's violet gone from its damp stone, its light given back neutral.
-const SHUT_FILL := 1.9
+const SHUT_FILL := 1.45
 
 static func zones(room: Room4, env: Environment) -> Array[Zone4]:
 	var out: Array[Zone4] = []

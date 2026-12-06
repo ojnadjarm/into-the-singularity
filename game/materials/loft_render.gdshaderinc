@@ -58,6 +58,9 @@ uniform float frost = 0.0;
 uniform vec2 storey = vec2(0.0, 4.0);
 uniform vec4 pool = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float pool_under = 1.0;
+// The dark (T2362): the share of the fill a face looking down keeps (the sky is over it); the sky's light along the stone's edge against the dark.
+uniform float face_under = 1.0;
+uniform vec3 rim : source_color = vec3(0.0);
 uniform bool baked = false;
 uniform vec3 lamp = vec3(0.0);
 
@@ -227,7 +230,7 @@ void fragment() {
 	// the fill pools about the room's light
 	vec3 off = (wp - pool.xyz) / pool.w;
 	float pooled = mix(pool_under, 1.0, exp(-dot(off, off)));
-	AO = ao * pooled * mix(fill_under, 1.0, 0.5 + 0.5 * dot(nw, fill_from));
+	AO = ao * pooled * mix(fill_under, 1.0, 0.5 + 0.5 * dot(nw, fill_from)) * mix(1.0, face_under, max(-nw.y, 0.0));
 	// a lamp's or the key's own light takes the stone's occlusion only, not the fill's side
 	AO_LIGHT_AFFECT = 0.6 * (1.0 - ao) / max(1.0 - AO, 1e-4);
 	EMISSION = albedo * emission;
@@ -238,6 +241,7 @@ void fragment() {
 		EMISSION = SEAM_LIGHT * (end > 0.0 ? ANA : KATA);
 	} else {
 		EMISSION += soft * soft_light * pooled * max(dot(nw, soft_from), 0.0) * mix(1.0, ao, 0.6) * ALBEDO * (1.0 - metal);
+		EMISSION += rim * ao * pow(1.0 - max(dot(n, normalize(-VERTEX)), 0.0), 4.0);
 		if (baked) {
 			float e = max(dot(n, lamps.xyz), 0.0);
 			EMISSION += e * lamp * ALBEDO * (1.0 - metal);

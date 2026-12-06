@@ -29,7 +29,7 @@ const HUE := 0.15
 ## The rendered look's flames (a lantern's gold, not the paint's orange); its light on the room with no fire: the sky's
 ## share of it and a cold colour's (the void from every side, never the stone's own tan or the sky's violet).
 const RENDER_WARM := Color(1.0, 0.68, 0.36)
-const SKY_LIGHT := 1.0
+const SKY_LIGHT := 0.6
 const SKY_SHARE := 0.2
 const FILL := Color(0.42, 0.5, 0.7)
 ## The key (T2254): the great hole's light, warm, from where it hangs in the sky, on every room that opens onto it.
@@ -40,13 +40,19 @@ const KEY_LIGHT := 4.0
 ## come round the stone, in the stone's shader) from the other side, SOFT_KEYED of it where the key falls too, DIM of
 ## it in a dark room (soft: the room's now, set by enter).
 const FILL_FROM := Vector3(-0.45, -0.3, 0.84)
-const FILL_UNDER := 0.35
+const FILL_UNDER := 0.24
 const SOFT := Color(1.0, 0.82, 0.62)
-const SOFT_LIGHT := 2.0
+const SOFT_LIGHT := 1.4
 const SOFT_KEYED := 0.6
 const SOFT_FROM := Vector3(0.55, 0.6, 0.58)
+## T2362: the sky's light along a thing's edge (iron, a prop, stone against the dark): its silhouette reads where nothing else lights it.
+const RIM := Color(0.016, 0.02, 0.03)
+## The share of a room's fill its rim is.
+const RIM_K := 0.09
+## The story's keys every material takes, not the stone alone: how the room's light lies.
+const LIT_STORY := ["pool", "pool_under", "face_under", "rim"]
 ## His lamp's watts in the rendered look by the painted one's: there the sky fills what his lamp alone lit.
-const HAND := 4.0
+const HAND := 3.4
 ## A dark room's share of the sky's light (a room he comes into with his lamp hooded: its dark is its mechanic).
 const DIM := 0.4
 ## The rendered look's grade (as GRADE): the darks kept neutral, the light's own colour carried.
@@ -123,7 +129,7 @@ static func dress(body: Loft4, material: String) -> void:
 		mat.set_shader_parameter("albedo", shown(r.color * mood.stone if stony and mood else r.color))
 		mat.set_shader_parameter("emission", 0.0)
 		for k in story:
-			mat.set_shader_parameter(k, story[k] if stony or k in ["pool", "pool_under"] else null)
+			mat.set_shader_parameter(k, story[k] if stony or k in LIT_STORY else null)
 		for k in ["rough", "tile", "relief", "grain", "damp"]:
 			mat.set_shader_parameter(k, r[k])
 		mat.set_shader_parameter("cracks", r.get("cracks", 0.0))
@@ -206,6 +212,8 @@ static func relamp(l: OmniLight3D) -> void:
 	l.shadow_normal_bias = 3.0 if rendered else 1.0
 	# rendered, his cage's bars fall soft: hard, they stripe every wall
 	l.shadow_blur = 2.0 if rendered else 1.0
+	# rendered, his light holds near him: the room past it keeps its dark
+	l.omni_attenuation = 2.7 if rendered else 2.0
 	if l.get_child_count() > 0:
 		(l.get_child(0) as Light4).energy = Light4.energy_of(l.get_meta("watts") * (HAND if rendered else 1.0))
 

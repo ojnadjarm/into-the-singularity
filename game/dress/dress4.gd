@@ -366,10 +366,8 @@ static func _cut(cuts: Cuts4, mood: Dictionary, r: Array, props: Array) -> void:
 					rng.randf_range(0.03, 0.14) * (1.0 if rng.randf() > 0.5 else -1.0))
 				n.drift += 1
 
-func _init(p: Dictionary = {}) -> void:
-	name = "Dress4"
-	if not Look4.rendered or p.is_empty():
-		return
+## The props' material in the room now played: lit as its stone is.
+static func stuff() -> ShaderMaterial:
 	var stone := ShaderMaterial.new()
 	stone.shader = PROP
 	var mood := Look4.mood
@@ -382,9 +380,16 @@ func _init(p: Dictionary = {}) -> void:
 	stone.set_shader_parameter("soft_from", Pack4.TO_GODOT * ((mood.soft_from if mood else Look4.SOFT_FROM) as Vector3).normalized())
 	stone.set_shader_parameter("soft", Look4.shown(mood.soft if mood else Look4.SOFT))
 	stone.set_shader_parameter("soft_light", Look4.soft * (mood.soft_k if mood else 1.0))
-	for k in ["pool", "pool_under"]:
+	for k in Look4.LIT_STORY:
 		if Look4.story.has(k):
 			stone.set_shader_parameter(k, Look4.story[k])
+	return stone
+
+func _init(p: Dictionary = {}) -> void:
+	name = "Dress4"
+	if not Look4.rendered or p.is_empty():
+		return
+	var stone := stuff()
 	var ink := ShaderMaterial.new()
 	ink.shader = MARK
 	ink.set_shader_parameter("to_pack", Pack4.TO_GODOT.inverse())

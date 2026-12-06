@@ -623,27 +623,19 @@ static func banner(seed_: int, k: int) -> Clay:
 	c.bar(Vector3(-wide / 2.0 - 0.07, 0.05, top), Vector3(wide / 2.0 + 0.07, 0.05, top), 0.018, 0.018, IRON, Clay.IRON)
 	for s in [-1.0, 1.0]:
 		c.bar(Vector3(s * (wide / 2.0 + 0.04), 0.0, top), Vector3(s * (wide / 2.0 + 0.04), 0.06, top), 0.014, 0.014, IRON, Clay.IRON)
-	# the cloth in strips torn to their own lengths; a band and a lozenge row its only device
-	var strips := 6
+	# the cloth in strips torn to their own lengths, pleated from the rod; a band and a lozenge row its only device, the hem darkest
+	var strips := 5
 	for i in strips:
 		var x0 := -wide / 2.0 + wide * i / strips
-		var x1 := x0 + wide / strips * (0.97 if i % 2 else 1.0)
-		var long := c.r(0.55, 1.15) * (0.55 if c.r(0, 1) > 0.8 else 1.0)
-		var rows := 5
-		for j in rows:
-			var z0 := top - long * j / rows
-			var z1 := top - long * (j + 1) / rows
-			var y0 := 0.05 + 0.012 * sin(j * 1.3 + i)
-			var y1 := 0.05 + 0.012 * sin((j + 1) * 1.3 + i)
-			var d0 := top - z0
+		var x1 := x0 + wide / strips * 1.06
+		var long := c.r(0.6, 1.15) * (0.55 if c.r(0, 1) > 0.8 else 1.0)
+		var shade := c.r(0.85, 1.1)
+		c.cloth(x0, x1, top, long, 0.05 + 0.004 * (i % 2), func(t: float, _u: float) -> Color:
+			var d0 := t * long
 			var paint := pale if (d0 > 0.14 and d0 < 0.2) or (d0 > 0.34 and d0 < 0.44 and (i + k) % 2 == 0) else col
-			var end := x0 + (x1 - x0) * c.r(0.2, 0.8) if j == rows - 1 else x1
-			var nn := Vector3(0, 1, 0)
-			var q := [Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3(end, y1, z1), Vector3(x0, y1, z1)]
-			var sw := [float(j) / rows, float(j) / rows, float(j + 1) / rows, float(j + 1) / rows]
-			var tint := c.tone(paint, 0.1)
-			c.smooth([q[0], q[1], q[2]], [nn, nn, nn], tint, Clay.MATTE, [sw[0], sw[1], sw[2]])
-			c.smooth([q[0], q[2], q[3]], [nn, nn, nn], tint, Clay.MATTE, [sw[0], sw[2], sw[3]])
+			return paint * shade * (1.0 - 0.45 * t * t), 0.014, 0.75, 3, 8)
+		# its loop over the rod
+		c.quad(Vector3(x0, 0.062, top + 0.012), Vector3(x1, 0.062, top + 0.012), Vector3(x1, 0.05, top - 0.03), Vector3(x0, 0.05, top - 0.03), Vector3(0, 1, 0.4), col * shade * 0.8, Clay.CLOTH)
 	return c
 
 static func shackle(seed_: int, k: int) -> Clay:
@@ -960,7 +952,7 @@ static func drape(seed_: int, k: int) -> Clay:
 	var long: float = [3.0, 2.2, 3.8, 1.6, 2.6][k]
 	var col: Color = CLOTH[k]
 	var pale: Color = CLOTH[3]
-	var strips := 9
+	var strips := 7
 	# over the top
 	c.quad(Vector3(-wide / 2.0, -0.5, 0.035), Vector3(wide / 2.0, -0.5, 0.035), Vector3(wide / 2.0, 0.035, 0.03), Vector3(-wide / 2.0, 0.035, 0.03), Vector3.BACK, c.tone(col * 0.55, 0.1))
 	for i in 3:
@@ -968,23 +960,13 @@ static func drape(seed_: int, k: int) -> Clay:
 		c.rock(Vector3(c.r(-wide, wide) * 0.4, c.r(-0.4, -0.1), s * 0.35), Vector3(s * 1.4, s, s * 0.8), c.tone(STONE))
 	for i in strips:
 		var x0 := -wide / 2.0 + wide * i / strips
-		var x1 := x0 + wide / strips * (0.96 if i % 2 else 1.0)
+		var x1 := x0 + wide / strips * 1.08
 		var own := long * c.r(0.55, 1.0) * (0.5 if c.r(0, 1) > 0.85 else 1.0)
-		var rows := 7
-		for j in rows:
-			var z0 := -own * j / rows
-			var z1 := -own * (j + 1) / rows
-			var y0 := 0.05 + 0.03 * sin(j * 1.1 + i * 0.9) * minf(1.0, j * 0.5)
-			var y1 := 0.05 + 0.03 * sin((j + 1) * 1.1 + i * 0.9)
-			var band := (-z0 > 0.3 and -z0 < 0.45) or (-z0 > long * 0.45 and -z0 < long * 0.45 + 0.3 and (i + k) % 2 == 0)
-			var end := x0 + (x1 - x0) * c.r(0.2, 0.8) if j == rows - 1 else x1
-			var na := Vector3(-0.55 if i % 2 else 0.55, 1, 0.2 * sin(j * 1.1 + i)).normalized()
-			var nb := Vector3(0.55 if i % 2 else -0.55, 1, 0.2 * sin(j * 1.1 + i)).normalized()
-			var q := [Vector3(x0, y0, z0), Vector3(x1, y0 + 0.03, z0), Vector3(end, y1 + 0.03, z1), Vector3(x0, y1, z1)]
-			var sw := [sqrt(-z0) * 0.8, sqrt(-z0) * 0.8, sqrt(-z1) * 0.8, sqrt(-z1) * 0.8]
-			var tint := c.tone(pale * 0.3 if band else col * (0.2 if k == 3 else 0.34), 0.2) * (1.0 - 0.35 * j / rows)
-			c.smooth([q[0], q[1], q[2]], [na, nb, nb], tint, Clay.MATTE, [sw[0], sw[1], sw[2]])
-			c.smooth([q[0], q[2], q[3]], [na, nb, na], tint, Clay.MATTE, [sw[0], sw[2], sw[3]])
+		var shade := c.r(0.8, 1.15)
+		c.cloth(x0, x1, 0.0, own, 0.06, func(t: float, _u: float) -> Color:
+			var d0 := t * own
+			var band := (d0 > 0.3 and d0 < 0.45) or (d0 > long * 0.45 and d0 < long * 0.45 + 0.3 and (i + k) % 2 == 0)
+			return (pale * 0.36 if band else col * (0.26 if k == 3 else 0.42)) * shade * (1.0 - 0.4 * t), 0.045, 1.0, 3, 10)
 	return c
 
 ## Roots come over a wall's top and down its face in a curtain, their ends loose in the air; moss where they hold.
@@ -1117,22 +1099,10 @@ static func shred(seed_: int, k: int) -> Clay:
 	c.bar(Vector3(-0.7, 0, -0.04), Vector3(0.7, 0, -0.04), 0.06, 0.06, c.tone(WOOD), Clay.MATTE, 0.1)
 	for i in 6:
 		var x0 := -0.66 + 0.22 * i
-		var x1 := x0 + c.r(0.12, 0.21)
+		var x1 := x0 + c.r(0.14, 0.23)
 		var own := long * c.r(0.35, 1.0)
-		var rows := 6
-		for j in rows:
-			var z0 := -0.05 - own * j / rows
-			var z1 := -0.05 - own * (j + 1) / rows
-			var y0 := 0.05 * sin(j * 1.2 + i * 1.7)
-			var y1 := 0.05 * sin((j + 1) * 1.2 + i * 1.7)
-			var end := x0 + (x1 - x0) * c.r(0.1, 0.6) if j == rows - 1 else x1
-			var na := Vector3(-0.6 if i % 2 else 0.6, 1, 0).normalized()
-			var nb := Vector3(0.6 if i % 2 else -0.6, 1, 0).normalized()
-			var q := [Vector3(x0, y0, z0), Vector3(x1, y0 + 0.04, z0), Vector3(end, y1 + 0.04, z1), Vector3(x0 + 0.02 * j, y1, z1)]
-			var sw := [sqrt(-z0), sqrt(-z0), sqrt(-z1), sqrt(-z1)]
-			var tint := c.tone(col * 0.4, 0.2) * (1.0 - 0.4 * j / rows)
-			c.smooth([q[0], q[1], q[2]], [na, nb, nb], tint, Clay.MATTE, [sw[0], sw[1], sw[2]])
-			c.smooth([q[0], q[2], q[3]], [na, nb, na], tint, Clay.MATTE, [sw[0], sw[2], sw[3]])
+		var shade := c.r(0.8, 1.15)
+		c.cloth(x0, x1, -0.05, own, 0.0, func(t: float, _u: float) -> Color: return col * 0.45 * shade * (1.0 - 0.45 * t), 0.05, 1.0, 3, 9)
 	return c
 
 ## A piece of the roof still adrift where it broke, about its own middle, 1 m across: a block, a stone, a voussoir, a beam's end, two stones in their mortar, a slate.

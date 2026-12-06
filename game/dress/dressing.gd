@@ -35,7 +35,7 @@ const ROOMS := {
 	# the draught: what a cold wind leaves against a wall
 	"slide": {"sets": {"fall": 1.2, "rest": 0.5, "arms": 0.4}, "kinds": {"dust": 1.6, "rags": 0.7, "banner": 0.8, "bones": 0.3, "planks": 0.4}, "air": 50},
 	# the inverted stair: bone-pale
-	"hung": {"sets": {"captive": 0.6, "vigil": 0.6}, "kinds": {"bones": 0.9, "dust": 1.3, "blocks": 1.0, "candles": 0.5}},
+	"hung": {"density": 1.4, "walls": 1.4, "sets": {"captive": 0.6, "vigil": 0.6}, "kinds": {"bones": 0.9, "dust": 1.3, "blocks": 1.0, "candles": 0.5}},
 	# the leaning: rust and stores
 	"side": {"sets": {"stores": 1.0, "works": 0.6}, "kinds": {"chains": 0.7, "barrel": 0.7, "crate": 0.5, "hook": 0.6, "shackle": 0.4}, "marks": {"damp": 1.3}},
 	# the gaol
@@ -67,7 +67,7 @@ const ROOMS := {
 	"overturn": {"sets": {"stores": 1.6, "works": 1.0, "rest": 0.3, "captive": 0.0},
 		"kinds": {"sacks": 1.2, "barrel": 0.9, "crate": 0.9, "straw": 1.0, "ladder": 0.5, "planks": 0.7, "bucket": 0.5, "banner": 0.0}, "marks": {"scuff": 1.3}},
 	# the overgrown
-	"thicket": {"sets": {"growth": 2.0, "fall": 1.0, "vigil": 0.0, "study": 0.0, "stores": 0.1, "arms": 0.0},
+	"thicket": {"density": 1.4, "walls": 1.5, "sets": {"growth": 2.0, "fall": 1.0, "vigil": 0.0, "study": 0.0, "stores": 0.1, "arms": 0.0},
 		"kinds": {"roots": 1.6, "moss": 1.6, "creeper": 1.5, "rubble": 1.2, "banner": 0.0, "books": 0.0, "candles": 0.1}, "marks": {"lichen": 1.4, "damp": 1.2, "soot": 0.0}},
 	# the forge gap
 	"unfold": {"sets": {"works": 1.2, "arms": 1.0, "stores": 0.6, "growth": 0.0},
