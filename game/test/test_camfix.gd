@@ -200,3 +200,55 @@ func test_the_follow_camera_keeps_him_framed_not_looking_steeply_down() -> void:
 				if pitch > PITCH or share < SHARE:
 					bad.append("%s-%d pitch %.1f share %.3f" % [key, k + 151, pitch, share])
 	assert_eq(bad, [], "frames looking steeply down or showing him small")
+
+## T2370: the share of each half of the frame (left, right) whose sight meets stone nearer than his chest less 0.3 m (8 x 9 rays a half).
+func _walled(cam: Camera3D) -> Vector2:
+	var chest: Vector3 = main.bearer.him.global_position + main.bearer.him.global_basis.y * 1.2
+	var deep := -(cam.global_transform.affine_inverse() * chest).z - 0.3
+	var half := tan(deg_to_rad(cam.fov) * 0.5)
+	var wide := half * cam.get_viewport().get_visible_rect().size.aspect()
+	var out := Vector2.ZERO
+	for side in 2:
+		var hit := 0
+		for gx in 8:
+			for gy in 9:
+				var x := (gx + 0.5) / 8.0 * wide * (1.0 if side == 1 else -1.0)
+				var d := cam.global_basis * Vector3(x, (gy / 8.0 * 2.0 - 1.0) * half, -1.0)
+				if deep > 0.0 and _blocked(cam.global_position, cam.global_position + d * deep):
+					hit += 1
+		out[side] = hit / 72.0
+	return out
+
+## T2370: degrees between the follow camera's look and his facing, both level.
+func _behind(cam: Camera3D) -> float:
+	var up: Vector3 = main.bearer.him.global_basis.y
+	var look := -cam.global_basis.z
+	var face: Vector3 = main.bearer.him.global_basis.z
+	return rad_to_deg((look - up * look.dot(up)).angle_to(face - up * face.dot(up)))
+
+## T2370: m from the follow camera to his lantern's flame.
+func _lantern(cam: Camera3D) -> float:
+	return cam.global_position.distance_to(main.bearer.him.global_transform * (BearerView.FLAME * Bearer.SIZE))
+
+## T2370: at the doorway exits (blink-700, slide-920, slide-960) no wall nearer than him fills a half of the frame; at the blink room's start
+## and wait (blink-160, blink-400) he is seen from behind, not the front, his lantern clear of the lens; T2366's other frames stay so.
+func test_the_follow_camera_sees_him_from_behind_past_no_near_wall_and_clear_of_his_lantern() -> void:
+	const FILL := 0.7
+	const TURNED := 75.0
+	const LANTERN := 1.2
+	var bad := []
+	for key in ["hall", "blink", "slide", "bowl"]:
+		var at: Array = {"hall": [570], "blink": [160, 400, 456, 700], "slide": [660, 920, 960], "bowl": [900]}[key]
+		var ticks := _segment(key)
+		for k in at.max() - 150:
+			_tick(ticks[k])
+			if k + 151 in at:
+				var cam: Camera3D = main.bearer.camera
+				var fill := _walled(cam)
+				var turned := _behind(cam)
+				var lantern := _lantern(cam)
+				var line := "%s-%d walled %.2f %.2f turned %.0f lantern %.2f" % [key, k + 151, fill.x, fill.y, turned, lantern]
+				gut.p(line)
+				if maxf(fill.x, fill.y) > FILL or turned > TURNED or lantern < LANTERN:
+					bad.append(line)
+	assert_eq(bad, [], "frames with a near wall over half the frame, him seen from the front or his lantern at the lens")

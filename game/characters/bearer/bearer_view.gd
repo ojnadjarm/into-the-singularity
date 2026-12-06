@@ -27,8 +27,11 @@ const STEP := 0.1
 const BOOMS: Array[Vector4] = [Vector4(1, 1, 0, 0), Vector4(0, 1, 0, 0), Vector4(1, 0, 0, 0), Vector4(1, 1, 0, 0.5), Vector4(1, 1, 0, -0.5),
 	Vector4(1, 1, 0.25, 0), Vector4(0, 1, 0.25, 0), Vector4(1, 0, 0, 1.1), Vector4(-1, 0, 0, -1.1), Vector4(-1, 0, 0, 1.1),
 	Vector4(1, 0, 0, -1.1), Vector4(1, 1, 0.45, 0), Vector4(1, 0, 0, 1.6), Vector4(-1, 0, 0, -1.6), Vector4(-1, 0, 0, 1.6),
-	Vector4(1, 0, 0, -1.6), Vector4(0, 0, -DOWN, 0), Vector4(-1, 0, 0, 2.4), Vector4(1, 0, 0, -2.4)]
-const COSTS: Array[float] = [0.0, 0.05, 0.15, 0.4, 0.4, 0.6, 0.65, 0.9, 0.9, 0.9, 0.9, 1.2, 1.3, 1.3, 1.3, 1.3, 1.4, 1.6, 1.6]
+	Vector4(1, 0, 0, -1.6), Vector4(0, 0, -DOWN, 0), Vector4(-1, 0, 0, 2.4), Vector4(1, 0, 0, -2.4), Vector4(0, 0, 0, 0),
+	Vector4(-1, 1, 0.25, -1.1), Vector4(1, 1, 0.25, 1.1)]
+## T2370: a boom swung past his side (1.6 rad and more) costs a metre more: he is seen from the side or the front only when nothing behind
+## shows him; last, straight behind his head at his eye's height (through a door the shoulder's would graze).
+const COSTS: Array[float] = [0.0, 0.05, 0.15, 0.4, 0.4, 0.6, 0.65, 1.2, 1.2, 1.2, 1.2, 1.2, 2.3, 2.3, 2.3, 2.3, 1.4, 2.6, 2.6, 0.3, 1.25, 1.25]
 ## Below this m of reach a spot is taken only when no other stands; m a spot loses for each of his head, hips and knees hidden from it or
 ## out of its frame; m the spot held wins by.
 const SHORTEST := 1.25
@@ -36,6 +39,12 @@ const HIDDEN := 0.3
 const HOLD := 0.3
 ## A spot behind him scoring this many m keeps the camera looking where the eye looks: it swings up or round him only short of it.
 const FAIR := 1.0
+## T2370: the share of a half of its view stone short of him may fill freely, m a half filled whole loses (a wall beside a door it looks
+## through); m from his lantern's flame it keeps, m a spot nearer loses.
+const WALLED := 0.5
+const WALL := 4.0
+const LANTERN := 1.2
+const GLARE := 1.0
 ## The most it looks down past his level (radians), the eye's own look aside.
 const STEEP := 0.6
 ## Frames the spot is held while it stays clear, between two looks for his sight from it; how fast the camera eases to a new one (1/s).
@@ -71,6 +80,7 @@ var _pick := BOOMS[0]
 var _pick_reach := BACK
 var _lift := 1.0
 var _pick_lift := 1.0
+var _base_wall := 0.0
 var _tick := 0
 var _heading := Vector3.ZERO
 ## T2361: the room's dressing as the camera sees it ([global transform, box] and its middles, m about them, w and reach), the plan it came from, the drawn
@@ -219,6 +229,14 @@ func _process(delta: float) -> void:
 	var at := _lifted(eye, up, side, _boom, _lift) + boom.z * _reach
 	# swung up it looks down on him with the boom; level, it keeps the eye's look
 	camera.global_transform = Transform3D(Basis(up, _boom.w) * ahead * Basis(Vector3.RIGHT, -maxf(0.0, _boom.z)), at)
+	# T2370: walled in more since its first look after a pick (he walked on through a door), or much walled then and two LINEs on, a fresh
+	# pick next frame
+	if _tick % LINE == 2:
+		var wall := _wall(_walled(at, camera.global_basis, chest))
+		if _tick == 2:
+			_base_wall = wall
+		elif wall > _base_wall + WALL * 0.05 or (_base_wall > WALL * 0.4 and _tick > 2 * LINE):
+			_tick = PROBE
 	him.visible = at.distance_to(eye) > NEAR
 	_thinning(eye, at_w, delta)
 	# the hand lamp's light on his lantern: still while he stands
@@ -233,7 +251,6 @@ func _probe(eye: Vector3, ahead: Basis, up: Vector3, side: Vector3, chest: Vecto
 	var steep := STEEP - DOWN - maxf(0.0, asin(clampf((ahead * Basis(Vector3.RIGHT, DOWN)).z.dot(up), -1.0, 1.0)))
 	var best := -INF
 	var held := _pick
-	var tread := him.global_position
 	for k in BOOMS.size():
 		var bm := BOOMS[k]
 		var cost := COSTS[k] - (HOLD if bm == held else 0.0)
@@ -247,23 +264,85 @@ func _probe(eye: Vector3, ahead: Basis, up: Vector3, side: Vector3, chest: Vecto
 		var free := _free(p, p + boom.z * BACK, at_w) * BACK
 		if free - cost <= best:
 			continue
+		var view := Basis(up, bm.w) * ahead * Basis(Vector3.RIGHT, -maxf(0.0, bm.z))
 		var r := _stand(p, boom, free, chest, at_w)
-		var c := p + boom.z * r
-		# scored by its m from his eye: a boom swung round him may come back by it
-		var d := minf(c.distance_to(eye), BACK)
-		var score := d - cost - (2.0 if d < SHORTEST else 0.0) - (10.0 if r == 0.0 or d < NEAR else 0.0)
-		if score <= best:
-			continue
-		var across := him.global_basis.x * 0.25
-		var look := (Basis(up, bm.w) * ahead * Basis(Vector3.RIGHT, -maxf(0.0, bm.z))).inverse()
-		for to in [tread + up * 1.7, tread + up * 0.4, tread + up * 0.9 + across, tread + up * 0.9 - across]:
-			if score > best and (not _framed(look * (to - c)) or _free(c, to, at_w, 2.0 * STEP) < 1.0):
-				score -= HIDDEN
+		var walled := [0.0, 0.0]
+		var score := _rate(p + boom.z * r, eye, view, chest, at_w, cost + (10.0 if r == 0.0 else 0.0), best, bm.w != 0.0, walled)
+		# T2370: walled in (past a door it sees him through) or, swung round him, hidden in part (over a low wall), tried nearer where it
+		# hides no more of him
+		var hidden: float = walled[1]
+		var near := r - 4.0 * STEP if walled[0] > 0.0 else 0.0
+		while near >= NEAR:
+			var d := (p + boom.z * near).distance_to(eye)
+			if minf(d, 2.0 * BACK - d) - cost > maxf(best, score) and _clear(p, boom, near, chest, at_w, false):
+				var nearer := _rate(p + boom.z * near, eye, view, chest, at_w, cost, maxf(best, score), bm.w != 0.0, walled)
+				if nearer > score and walled[1] <= hidden:
+					score = nearer
+					r = near
+			near -= 4.0 * STEP
 		if score > best:
 			best = score
 			_pick = bm
 			_pick_lift = lift
 			_pick_reach = r
+
+## A spot c looking along view scored: its m from his eye less cost, a short reach, his lantern at the lens, each of his head, hips and knees
+## hidden or out of frame (fine: his chest and shins too, each half as much) and the stone short of him filling a half of its view; -INF once
+## it cannot beat best. walled: m lost to that stone (fine: and to what hides him), m lost to what hides him.
+func _rate(c: Vector3, eye: Vector3, view: Basis, chest: Vector3, at_w: float, cost: float, best: float, fine: bool, walled: Array) -> float:
+	walled[0] = 0.0
+	walled[1] = 0.0
+	# scored by its m from his eye: a boom swung round him may come back by it
+	var d := c.distance_to(eye)
+	# T2370: past BACK it loses what it is over (a boom swung round him stands off his eye by its pivot too)
+	d = minf(d, 2.0 * BACK - d)
+	var score := d - cost - (2.0 if d < SHORTEST else 0.0) - (10.0 if d < NEAR else 0.0)
+	if c.distance_to(him.global_transform * (FLAME * Bearer.SIZE)) < LANTERN:
+		score -= GLARE
+	if score <= best:
+		return -INF
+	var up := him.global_basis.y
+	var tread := him.global_position
+	var across := him.global_basis.x * 0.25
+	var look := view.inverse()
+	var parts := [tread + up * 1.7, tread + up * 0.4, tread + up * 0.9 + across, tread + up * 0.9 - across]
+	if fine:
+		parts.append_array([tread + up * 1.3 + across, tread + up * 1.3 - across, tread + up * 0.4 + across, tread + up * 0.4 - across])
+	var hidden := 0.0
+	for to in parts:
+		if score - hidden > best and (not _framed(look * (to - c)) or _free(c, to, at_w, 2.0 * STEP) < 1.0):
+			hidden += HIDDEN * 4.0 / parts.size()
+	if score - hidden <= best:
+		return -INF
+	var wall := _wall(_walled(c, view, chest))
+	walled[0] = wall + (hidden if fine else 0.0)
+	walled[1] = hidden
+	return score - hidden - wall
+
+## m a view loses to the stone short of him filling its halves.
+func _wall(fill: Vector2) -> float:
+	return WALL * (maxf(0.0, fill.x - WALLED) + maxf(0.0, fill.y - WALLED))
+
+## The share of each half of the view from c looking along look (left, right) whose sight meets stone short of his chest's depth (6 rays
+## a half, 30 cm steps); a half known to be no more than WALLED filled is left at that.
+func _walled(c: Vector3, look: Basis, chest: Vector3) -> Vector2:
+	var deep := -(look.inverse() * (chest - c)).z - 0.3
+	var half := tan(deg_to_rad(camera.fov) * 0.5)
+	var wide := half * get_viewport().get_visible_rect().size.aspect()
+	var out := Vector2.ZERO
+	if deep <= 0.0:
+		return out
+	for s in 2:
+		var open := 0
+		for k in 6:
+			var d := look * Vector3((k % 3 * 2 + 1) / 6.0 * wide * (2 * s - 1), (-0.4 if k < 3 else 0.4) * half, -1.0)
+			if _free(c, c + d * deep, Loft4.w, 3.0 * STEP) < 1.0:
+				out[s] += 1.0 / 6.0
+			else:
+				open += 1
+				if open >= 3:
+					break
+	return out
 
 ## A point in the camera's own frame within its view.
 func _framed(q: Vector3) -> bool:
