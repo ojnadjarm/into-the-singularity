@@ -5,14 +5,14 @@ extends RefCounted
 ## Clay's z as a node's y.
 const UPRIGHT := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
 
-## A clay as a node, its z along the node's y; lit as the room's props.
-static func node(c: Clay, shadow := true) -> MultiMeshInstance3D:
+## A clay as a node, its z along the node's y, size times its own; lit as the room's props.
+static func node(c: Clay, shadow := true, size := 1.0) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = c.mesh(false)
 	mm.instance_count = 1
-	mm.set_instance_transform(0, Transform3D(UPRIGHT, Vector3.ZERO))
+	mm.set_instance_transform(0, Transform3D(UPRIGHT.scaled(Vector3.ONE * size), Vector3.ZERO))
 	# on every w, never past its far
 	mm.set_instance_custom_data(0, Color(0.0, 1e9, 900.5, 0.0))
 	var n := MultiMeshInstance3D.new()
@@ -24,7 +24,7 @@ static func node(c: Clay, shadow := true) -> MultiMeshInstance3D:
 		# its shadow from a plain twin: the props' shader moves with time, and a light would draw its shadow again every frame
 		var twin := MeshInstance3D.new()
 		twin.mesh = mm.mesh
-		twin.basis = UPRIGHT
+		twin.basis = UPRIGHT.scaled(Vector3.ONE * size)
 		twin.material_override = StandardMaterial3D.new()
 		twin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		n.add_child(twin)
@@ -42,8 +42,8 @@ static func _rivet(c: Clay, at: Vector3, out: Vector3, r := 0.008) -> void:
 ## eight turned spokes run through it into worn grips, a banded nave on an iron axle, behind it a ratchet and a drum wound with chain.
 static func wheel(seed_ := 7) -> Clay:
 	var c := Clay.new(seed_)
-	var oak := Props4.WOOD * 0.9
-	var worn := Props4.OLD_WOOD * 1.05
+	var oak := Props4.WOOD * 1.1
+	var worn := Props4.OLD_WOOD * 1.35
 	for k in 8:
 		var turn := PI / 8.0 + k * PI / 4.0
 		# a felloe, its arrises chamfered

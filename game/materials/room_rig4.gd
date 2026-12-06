@@ -32,6 +32,10 @@ const FLAME_BOUNCE := 0.08
 const RENDER_BEAM := 1.5
 const RENDER_GLOW := 3.0
 const SOFT := 1.5
+## T2371: a wheel's flame: m over its rim, m in toward its wall, its watts.
+const WHEEL_OVER := 0.3
+const WHEEL_IN := 0.2
+const WHEEL_WATTS := 30.0
 ## T2254: the key's light in the room's haze, and m of haze past the room's stone each way (none in the void beyond:
 ## its lit haze would veil the sky).
 const KEY_AIR := 0.22
@@ -68,6 +72,12 @@ func _init(room: Room4 = null) -> void:
 			# the hall's haze is the whole Well's: the key lit in it would veil the sky
 			_key.light_volumetric_fog_energy = (SHAFT_AIR if room.shafts else KEY_AIR) if room.has_method("lofts") else 0.0
 			add_child(_key)
+		# a wheel is found by its own flame, on the wall over it
+		for wh in space.wheels:
+			var at: Vector3 = wh.at + Vector3(0, 0, wh.radius * Wheel4.SIZE + WHEEL_OVER) + wh.axle.normalized() * WHEEL_IN
+			var wall: Vector3 = at + wh.axle.normalized() * 0.4
+			if absf(wh.axle.normalized().z) < 0.9 and space.solid(Vector4(wall.x, wall.y, wall.z, 0.0)):
+				ls.append(Room4.Lit.new("flame", at, 0.0, WHEEL_WATTS, 100.0))
 	for i in ls.size():
 		add_child(hang(ls[i], i, space))
 

@@ -20,7 +20,7 @@ const BAR := [Vector4(-2.2, -6.9, 0.55, -0.4), Vector4(-0.8, -6.9 + 0.16, 0.8, 0
 const BANDS := [-1.95, -1.5, -1.05]
 const BAND := Vector3(0.035, 0.012, 0.012)
 ## The oak's tone over the wood's colour.
-const OAK := 1.3
+const OAK := 0.75
 const FLOOR := -0.00038
 ## The cage lantern under the vault's boss, behind and over his start.
 const LANTERN := Vector3(-1.5, -4.75, 3.25)

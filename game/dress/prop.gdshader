@@ -24,6 +24,10 @@ uniform float swing = 0.035;
 uniform float wander = 0.1;
 // a candle flame's own light
 const float FLAME = 5.0;
+// cloth's share of the rim's light: all over it, and on a fold turned to where it comes from (view)
+const float CLOTH_NAP = 0.06;
+const float CLOTH_FOLD = 0.75;
+const vec3 CLOTH_FROM = vec3(-0.64, 0.42, 0.64);
 
 varying vec3 at;
 varying vec3 face;
@@ -108,8 +112,15 @@ void fragment() {
 	AO = COLOR.a * pooled * mix(fill_under, 1.0, 0.5 + 0.5 * dot(nw, fill_from)) * mix(1.0, face_under, max(-nw.y, 0.0));
 	AO_LIGHT_AFFECT = 0.5 * (1.0 - COLOR.a);
 	EMISSION = soft * soft_light * pooled * max(dot(nw, soft_from), 0.0) * mix(1.0, COLOR.a, 0.6) * ALBEDO * (1.0 - METALLIC);
-	// thin cloth is all edge: it takes a little of it
-	EMISSION += rim * COLOR.a * (UV.x > 1.1 && UV.x < 1.5 ? 0.2 : 1.0) * pow(1.0 - max(dot(NORMAL, normalize(-VERTEX)), 0.0), 4.0);
+	float graze = 1.0 - abs(dot(NORMAL, normalize(-VERTEX)));
+	if (UV.x > 1.1 && UV.x < 1.5) {
+		// cloth: the sky's light in its nap from over his shoulder, so each fold shows its side whichever way it hangs, a little in its dye's hue
+		vec3 dye = mix(vec3(1.0), col / max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-4), 0.2);
+		float side = max(dot(NORMAL, CLOTH_FROM), 0.0);
+		EMISSION += rim * COLOR.a * dye * (CLOTH_NAP + CLOTH_FOLD * side * side * side * side) * (ALBEDO / max(col, vec3(1e-4))).g;
+	} else {
+		EMISSION += rim * COLOR.a * pow(graze, 4.0);
+	}
 	if (UV.x > 2.5) EMISSION = col * FLAME;
 }
 

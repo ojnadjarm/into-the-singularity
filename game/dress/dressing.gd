@@ -17,6 +17,8 @@ const SETS := {
 }
 const BASE := {
 	"density": 1.0, "walls": 1.0, "floor": 1.0, "mark_k": 1.0, "air": 36,
+	# crowd: the share of their own width things at a wall keep apart (under 1: grown over each other)
+	"crowd": 1.0,
 	# the cut (T2327): cut: its share of Dress4.MOST; the chance an edge facing him takes a thing (spill), a crown off an edge (crest), a face a hanging (drape),
 	# an underside one (hang), an edge a trail adrift over it (adrift)
 	"cut": 1.0, "spill": 1.0, "crest": 0.45, "drape": 0.85, "hang": 0.85, "adrift": 0.6,
@@ -35,7 +37,8 @@ const ROOMS := {
 	# the draught: what a cold wind leaves against a wall
 	"slide": {"sets": {"fall": 1.2, "rest": 0.5, "arms": 0.4}, "kinds": {"dust": 1.6, "rags": 0.7, "banner": 0.8, "bones": 0.3, "planks": 0.4}, "air": 50},
 	# the inverted stair: bone-pale
-	"hung": {"density": 1.4, "walls": 1.4, "sets": {"captive": 0.6, "vigil": 0.6}, "kinds": {"bones": 0.9, "dust": 1.3, "blocks": 1.0, "candles": 0.5}},
+	"hung": {"density": 1.9, "walls": 1.4, "cut": 1.6, "hang": 1.0, "drape": 1.0, "crest": 0.7, "sets": {"captive": 0.6, "vigil": 0.6},
+		"kinds": {"bones": 0.9, "dust": 1.3, "blocks": 1.0, "candles": 0.5, "chain": 1.6, "tendril": 0.9, "shred": 0.8, "drape": 0.9, "vigil": 0.8}},
 	# the leaning: rust and stores
 	"side": {"sets": {"stores": 1.0, "works": 0.6}, "kinds": {"chains": 0.7, "barrel": 0.7, "crate": 0.5, "hook": 0.6, "shackle": 0.4}, "marks": {"damp": 1.3}},
 	# the gaol
@@ -67,8 +70,10 @@ const ROOMS := {
 	"overturn": {"sets": {"stores": 1.6, "works": 1.0, "rest": 0.3, "captive": 0.0},
 		"kinds": {"sacks": 1.2, "barrel": 0.9, "crate": 0.9, "straw": 1.0, "ladder": 0.5, "planks": 0.7, "bucket": 0.5, "banner": 0.0}, "marks": {"scuff": 1.3}},
 	# the overgrown
-	"thicket": {"density": 1.4, "walls": 1.5, "sets": {"growth": 2.0, "fall": 1.0, "vigil": 0.0, "study": 0.0, "stores": 0.1, "arms": 0.0},
-		"kinds": {"roots": 1.6, "moss": 1.6, "creeper": 1.5, "rubble": 1.2, "banner": 0.0, "books": 0.0, "candles": 0.1}, "marks": {"lichen": 1.4, "damp": 1.2, "soot": 0.0}},
+	"thicket": {"density": 2.2, "walls": 2.6, "crowd": 0.4, "cut": 1.6, "hang": 1.0, "drape": 1.0, "crest": 0.8, "sets": {"growth": 2.0, "fall": 1.0, "vigil": 0.0, "study": 0.0, "stores": 0.1, "arms": 0.0},
+		"kinds": {"roots": 2.6, "moss": 2.6, "creeper": 4.0, "rubble": 1.2, "banner": 0.0, "books": 0.0, "candles": 0.1, "sconce": 0.05, "hook": 0.0, "shackle": 0.0, "shelf": 0.0,
+			"fall": 2.4, "tendril": 2.4, "crest": 1.2, "drape": 0.15, "shred": 0.15, "vigil": 0.0, "rafter": 0.2},
+		"marks": {"lichen": 1.4, "damp": 1.2, "soot": 0.0}},
 	# the forge gap
 	"unfold": {"sets": {"works": 1.2, "arms": 1.0, "stores": 0.6, "growth": 0.0},
 		"kinds": {"chains": 0.9, "hook": 1.0, "bucket": 0.6, "barrel": 0.5, "spears": 0.6, "blocks": 1.0, "crate": 0.4, "banner": 0.2}, "marks": {"soot": 1.6}},

@@ -19,7 +19,7 @@ const CLOTH := [Color(0.085, 0.03, 0.026), Color(0.028, 0.04, 0.066), Color(0.11
 const SACK := Color(0.12, 0.1, 0.074)
 const IRON := Color(0.05, 0.045, 0.042)
 const RUST := Color(0.085, 0.045, 0.027)
-const ROOT := Color(0.075, 0.055, 0.04)
+const ROOT := Color(0.05, 0.036, 0.027)
 const MOSS := Color(0.036, 0.054, 0.024)
 const SOOT := Color(0.015, 0.014, 0.013)
 ## Broken stone's grit on a cut: the stone's own, a little darker.
@@ -939,10 +939,14 @@ static func vigil(seed_: int, k: int) -> Clay:
 		var x := c.r(-wide, wide) * 0.3
 		var y := c.r(-0.6, -0.12)
 		_pillar(c, x, y, 0.02, c.r(0.08, 0.5) * (1.0 if i % 3 else 0.5), c.r(0.03, 0.055), c.r(0, 1) < 0.7)
-	for i in 3:
+	# a lip of wax on the edge, drips off it: each thins down the face and ends in a bead
+	c.tube(PackedVector3Array([Vector3(-wide * 0.42, 0.012, 0.012), Vector3(0.0, 0.02, 0.008), Vector3(wide * 0.42, 0.012, 0.012)]), PackedFloat32Array([0.008, 0.022, 0.008]), 5, c.tone(WAX * 0.6, 0.1))
+	for i in 7:
 		var x := c.r(-wide, wide) * 0.4
-		var long := c.r(0.15, 0.7)
-		c.tube(PackedVector3Array([Vector3(x, -0.08, 0.03), Vector3(x, 0.018, 0.0), Vector3(x + c.r(-0.03, 0.03), 0.02, -long * 0.6), Vector3(x, 0.022, -long)]), PackedFloat32Array([0.035, 0.03, 0.02, 0.028]), 4, c.tone(WAX, 0.1))
+		var long := c.r(0.05, 0.34) * (1.6 if i == 0 else 1.0)
+		var r := c.r(0.006, 0.011)
+		c.tube(PackedVector3Array([Vector3(x, -0.05, 0.028), Vector3(x, 0.014, 0.004), Vector3(x + c.r(-0.012, 0.012), 0.012, -long * 0.55), Vector3(x, 0.012, -long + r * 2.0), Vector3(x, 0.014, -long)]),
+			PackedFloat32Array([r * 1.6, r * 1.3, r * 0.7, r * 0.8, r * 1.5]), 6, c.tone(WAX * 0.7, 0.12))
 	return c
 
 ## Cloth thrown over a wall's top long ago and held there by stones: it hangs down the face in torn strips, a band its only device.

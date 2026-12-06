@@ -33,6 +33,8 @@ uniform float hue = 1.0;
 // How much of the pack's tone (uv2.y) the material keeps, as a power: under 1 the bent rooms' pale bands (T2205,
 // up to 13 to 1 for the painted look) soften to a hint, the stone's own maps carrying the rest.
 uniform float tone = 1.0;
+// Wood: the way its grain runs (place), zero for none.
+uniform vec3 fibre = vec3(0.0);
 // The rig's lamps' light baked at each vertex, as loft_lit.gdshader's.
 // The fill's form (T2272): the way its light comes from (world), and the share of it a face turned away keeps.
 uniform vec3 fill_from = vec3(0.0, 1.0, 0.0);
@@ -138,6 +140,19 @@ void fragment() {
 	vec3 c = albedo * mix(vec3(1.0), rock, grain) * (0.85 + 0.3 * own.z);
 	float r = clamp(rough + grain * (orh.g - 0.8), 0.05, 1.0);
 	float ao = mix(1.0, orh.r, grain);
+	if (fibre != vec3(0.0)) {
+		// the rock's height drawn out along the grain: broad figure, fine lines, a check here and there, darker at an end
+		float along = dot(place, fibre);
+		float across = dot(place - fibre * along, vec3(1.0, 1.31, 1.73));
+		vec2 g = vec2(along * 0.05, across) + own.xy * 3.0;
+		float figure = (texture(stone_orh, g * vec2(1.0, 0.9)).b - 0.36) / 0.42;
+		float lines = (texture(stone_orh, g * vec2(2.3, 9.0)).b - 0.36) / 0.42;
+		float check = smoothstep(0.66, 0.8, (texture(stone_orh, g * vec2(0.6, 4.0) + 0.37).b - 0.36) / 0.42);
+		float butt = abs(dot(normalize(cross(dFdx(place), dFdy(place))), fibre));
+		c *= (0.3 + 0.75 * figure) * (0.6 + 0.6 * lines) * (1.0 - 0.85 * check) * (1.0 - 0.45 * butt);
+		r = mix(r, 1.0, check);
+		ao *= 1.0 - 0.6 * check;
+	}
 	// the rock a size up, by where the stone stands: its damp patches (the stone's hollows first) and its cracks, which
 	// run on from block to block along one height of it, here and there
 	vec2 big = place.xy * 0.13 + place.z * vec2(0.031, 0.047);

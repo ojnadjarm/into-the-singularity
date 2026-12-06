@@ -144,25 +144,25 @@ static func plan(found: Sites4, mood: Dictionary, r: Array, seed_: int, cuts: Cu
 		var need: float = Props4.KINDS[kind].get("wall", 0.0)
 		if scale < 0.5 or m.tall * scale > minf(s.head, Props4.TOP) or need * scale > s.wall + 0.25:
 			return 0.0
-		if not fresh.call(kind, s.at, s.w, near) or not apart.call(low, s.at, m.wide * scale, s.w) or not found.fits(s, m.wide * scale, m.deep * scale, need * scale):
+		if not fresh.call(kind, s.at, s.w, near * mood.crowd) or not apart.call(low, s.at, m.wide * scale * mood.crowd, s.w) or not found.fits(s, m.wide * scale, m.deep * scale, need * scale):
 			return 0.0
 		var b := s.frame()
 		if rng.randf() > 0.5:
 			b.x = -b.x
 		put.call(kind, v, s, b, scale)
-		low.append([s.at, m.wide * scale, s.w])
+		low.append([s.at, m.wide * scale * mood.crowd, s.w])
 		if need > 0.0:
-			high.append([s.at, m.wide * scale, s.w])
+			high.append([s.at, m.wide * scale * mood.crowd, s.w])
 		return m.wide * scale
 	# a kind on a wall's face over its foot
 	var hang := func(kind: String, s: Sites4.Site, near: float) -> bool:
 		var v := rng.randi() % Props4.of(kind).size()
 		var m: Props4.Made = Props4.of(kind)[v]
 		var need: float = Props4.KINDS[kind].wall
-		if need > s.wall + 0.25 or m.deep > s.room + 0.12 or not fresh.call(kind, s.at, s.w, near) or not apart.call(high, s.at, m.wide + 0.3, s.w) or not found.fits(s, m.wide, 0.2, need):
+		if need > s.wall + 0.25 or m.deep > s.room + 0.12 or not fresh.call(kind, s.at, s.w, near * mood.crowd) or not apart.call(high, s.at, (m.wide + 0.3) * mood.crowd, s.w) or not found.fits(s, m.wide, 0.2, need):
 			return false
 		put.call(kind, v, s, s.frame(), 1.0)
-		high.append([s.at, m.wide + 0.3, s.w])
+		high.append([s.at, (m.wide + 0.3) * mood.crowd, s.w])
 		return true
 	var mark := func(name: String, s: Sites4.Site) -> void:
 		var wide := rng.randf_range(0.7, 1.6) * (0.6 if name == "tally" else 1.0)

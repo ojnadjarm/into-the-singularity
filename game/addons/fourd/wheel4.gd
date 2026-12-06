@@ -11,6 +11,8 @@ const REACH := 2.0
 const GRACE := 0.15
 ## Seconds a quarter turn takes.
 const TIME := 0.8
+## The drawn wheel by the built one (Fittings.wheel, 0.45 m to its tyre): a thing he sees from across its room.
+const SIZE := 1.35
 
 ## A body a wheel turns: 4D boxes in its own frame, a flight's steps among them, turned about mid in the plane (axis, w).
 class Turned:
@@ -311,14 +313,15 @@ static func draw(wh: Wheel) -> Array[Node3D]:
 		tet.dress(m)
 		wh.body.views.append(tet)
 		out.append(tet)
-	wh.node = Fittings.node(Fittings.wheel())
-	wh.node.position = wh.at
+	wh.node = Fittings.node(Fittings.wheel(), true, SIZE)
+	# grown from its mount's plate, not into its post
+	wh.node.position = wh.at - wh.axle.normalized() * 0.25 * (SIZE - 1.0)
 	out.append(wh.node)
 	# its mount stays: a level axle's chain hangs to the floor
 	if absf(wh.axle.normalized().z) < 0.9:
 		var frame := wh._frame()
-		var mount := Fittings.node(Fittings.mount((frame * Fittings.UPRIGHT).inverse() * Vector3(0, 0, -1), wh.at.z - wh.floor), false)
-		mount.transform = Transform3D(frame, wh.at)
+		var mount := Fittings.node(Fittings.mount((frame * Fittings.UPRIGHT).inverse() * Vector3(0, 0, -1), (wh.at.z - wh.floor) / SIZE), false, SIZE)
+		mount.transform = Transform3D(frame, wh.node.position)
 		out.append(mount)
 	wh.spin(wh.body.angle)
 	return out

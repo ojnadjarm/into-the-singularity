@@ -16,8 +16,8 @@ const RENDER_MATERIALS := {
 	"stone": {"color": Color(0.172, 0.173, 0.18), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
 	"step": {"color": Color(0.208, 0.209, 0.217), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
 	"iron": {"color": Color(0.05, 0.045, 0.042), "rough": 0.5, "metal": 0.85, "tile": 0.35, "relief": 0.5, "grain": 0.7, "damp": 0.0},
-	"root": {"color": Color(0.075, 0.055, 0.04), "rough": 0.8, "tile": 0.5, "relief": 0.8, "grain": 0.8, "damp": 0.3, "hue": 1.0},
-	"wood": {"color": Color(0.09, 0.055, 0.032), "rough": 0.7, "tile": 0.5, "relief": 0.6, "grain": 0.7, "damp": 0.0, "hue": 1.0},
+	"root": {"color": Color(0.026, 0.019, 0.014), "rough": 0.85, "tile": 0.5, "relief": 0.8, "grain": 0.8, "damp": 0.3, "hue": 0.6},
+	"wood": {"color": Color(0.09, 0.055, 0.032), "rough": 0.75, "tile": 0.5, "relief": 0.3, "grain": 0.35, "damp": 0.0, "hue": 1.0, "fibre": true},
 	"bone": {"color": Color(0.42, 0.4, 0.35), "rough": 0.55, "tile": 0.4, "relief": 0.3, "grain": 0.4, "damp": 0.0, "hue": 1.0},
 	"cloak": {"color": Color(0.022, 0.024, 0.032), "rough": 0.75, "tile": 0.3, "relief": 0.25, "grain": 0.3, "damp": 0.0},
 }
@@ -136,6 +136,9 @@ static func dress(body: Loft4, material: String) -> void:
 		mat.set_shader_parameter("metal", r.get("metal", 0.0))
 		mat.set_shader_parameter("hue", r.get("hue", HUE))
 		mat.set_shader_parameter("tone", r.get("tone", 1.0))
+		# wood's grain runs along its length
+		var box := body.mesh.get_aabb().size
+		mat.set_shader_parameter("fibre", Vector3.ZERO if not r.get("fibre", false) else (Vector3.RIGHT if box.x >= box.y and box.x >= box.z else (Vector3.UP if box.y >= box.z else Vector3.BACK)))
 		mat.set_shader_parameter("fill_from", Pack4.TO_GODOT * FILL_FROM.normalized())
 		mat.set_shader_parameter("fill_under", FILL_UNDER)
 		mat.set_shader_parameter("soft_from", Pack4.TO_GODOT * (mood.soft_from if mood else SOFT_FROM).normalized())
