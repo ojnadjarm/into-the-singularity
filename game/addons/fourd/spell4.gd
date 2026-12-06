@@ -5,7 +5,7 @@ extends Mechanic4
 ## point as it leaves; its light carries REACH along w and finds the dust beside the cut (Lamp4.found); where it lands
 ## it flashes and leaves a mark that burns MARK s. Its cost: he holds MAX lights; a cast takes one, and it comes back to
 ## him when its mark has burned out (or it flew out far); with none left a cast is dry. A wick (Wick) a light lands by
-## catches: its fire shows from the slices beside as a flame of its side's colour in a turning ring, and once it is up
+## catches: its fire shows from the slices beside as a flame of its side's colour in a rim of embers, and once it is up
 ## its door steps aside along w, its outline left where it stood.
 
 ## Its radius in 4D, m a second, how far it flies.
