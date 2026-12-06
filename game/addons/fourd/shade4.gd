@@ -12,7 +12,7 @@ const LAYER := 1 << 19
 const IN := 1e-4
 
 static var _one: Shade4
-## [body Loft4, its twin, the reach it is shown within].
+## [body Loft4, its twin, the reach it is shown within, the shift last given it].
 var _twins: Array = []
 var _dirty := true
 
@@ -75,7 +75,10 @@ func _process(_delta: float) -> void:
 		if t[1].visible != on:
 			t[1].visible = on
 		if on:
-			t[1].set_instance_shader_parameter("shift", twin_shift(body.span, Loft4.w, shift))
+			var to := twin_shift(body.span, Loft4.w, shift)
+			if to != t[3]:
+				t[3] = to
+				t[1].set_instance_shader_parameter("shift", to)
 
 ## Twins for the narrow lofts in a thick light's beam, each shown within the largest reach of those lights.
 func _build() -> void:
@@ -98,7 +101,7 @@ func _build() -> void:
 				reach = maxf(reach, l.reach)
 		if reach == 0.0:
 			continue
-		var t: Array = had.get(b, [b, null, 0.0])
+		var t: Array = had.get(b, [b, null, 0.0, NAN])
 		if t[1] == null:
 			var twin := MeshInstance3D.new()
 			twin.name = b.name + "_twin"

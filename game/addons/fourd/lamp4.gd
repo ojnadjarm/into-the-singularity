@@ -19,6 +19,8 @@ var on := true
 static var found: Array = []
 var _dust: Array[MeshInstance3D] = []
 var _spans: Array[Vector2] = []
+## What each dust's material was last given.
+var _given: Array = []
 
 ## How much of a body's dust the light at w finds: 1 in its span, none past reach beside it.
 static func dust(span: Vector2, w: float, reach_: float) -> float:
@@ -115,6 +117,7 @@ func dust_of(lo: Pack4.Loft, body: Loft4) -> MeshInstance3D:
 	m.visible = false
 	_dust.append(m)
 	_spans.append(lo.span)
+	_given.append([])
 	return m
 
 ## The body's mesh with a vertex for every triangle's corner: CUSTOM1 its corner (one-hot) and the triangle's marks,
@@ -175,7 +178,10 @@ func _process(delta: float) -> void:
 			at.append(f[0])
 			by.append(f[3] * s)
 		_dust[i].visible = most > 0.0
-		if most > 0.0:
+		# its material given only what changed: at rest nothing is
+		var now := [lit * g / most, most, light.global_position, at, by] if most > 0.0 else []
+		if most > 0.0 and now != _given[i]:
+			_given[i] = now
 			var mat: ShaderMaterial = _dust[i].material_override
 			mat.set_shader_parameter("light", lit * g / most)
 			mat.set_shader_parameter("amount", most)

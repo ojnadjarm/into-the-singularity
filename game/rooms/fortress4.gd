@@ -23,8 +23,11 @@ static var _book := {}
 ## {design: [near lofts, far lofts]}, a loft as {mesh, material, span, ends}.
 static var _designs := {}
 
-## A design's loft drawn at a placing: its own material, so its shader follows its own shift.
+## A design's loft drawn at a placing, its shift its own (an instance parameter).
 class Piece extends Loft4:
+	## Its design's materials in this fortress, plain and seam, shared by its every placing so they draw as one.
+	var looks: Array[ShaderMaterial] = []
+
 	func fit() -> void:
 		var s: Variant = get_instance_shader_parameter("shift")
 		_shift = s if s != null else 0.0
@@ -32,12 +35,8 @@ class Piece extends Loft4:
 		# past its span it is not there: no seam's glow a field away
 		var at := Loft4.w - _shift
 		visible = Twist4.bent or (at > ends.x and at < ends.y)
-		var mat := get_surface_override_material(0) as ShaderMaterial
-		if mat == null:
-			return
-		var p: Shader = Loft4._plain.get(mat.shader, mat.shader)
-		if Loft4._seam.has(p):
-			mat.shader = p if plain else Loft4._seam[p]
+		if looks.size() == 2:
+			set_surface_override_material(0, looks[0 if plain else 1])
 
 ## The placings of a room's id ("chamber", "hall" or a hub room's).
 static func placings(id: String) -> Array:
@@ -62,6 +61,9 @@ static func _read() -> void:
 		_designs[design][lod].append({"mesh": body.mesh, "material": lo.material, "span": body.span, "ends": body.ends})
 		body.free()
 
+## A design's loft's materials in this fortress (its room's look): {design loft: [plain, seam]}.
+var _looks := {}
+
 func _init(id := "") -> void:
 	name = "Fortress4"
 	if not on:
@@ -81,17 +83,24 @@ func _piece(d: Dictionary, t: Transform3D, w: float, far: float) -> Piece:
 	n.mesh = d.mesh
 	n.span = d.span
 	n.ends = d.ends
-	Look4.dress(n, d.material)
+	if not _looks.has(d):
+		Look4.dress(n, d.material)
+		var mat: ShaderMaterial = d.mesh.surface_get_material(0).duplicate()
+		# out in the void no room's fog, pool or key: the sky's light on it, so its masses read against the dark (in either look)
+		mat.shader = SHADER
+		mat.set_shader_parameter("soft_light", SOFT if Look4.rendered else SOFT * 0.3)  # painted: no stone map, so dimmer
+		mat.set_shader_parameter("soft", SOFT_COLOR)
+		mat.set_shader_parameter("soft_from", SOFT_FROM.normalized())
+		mat.set_shader_parameter("fill_under", FILL_UNDER)
+		mat.set_shader_parameter("pool_under", 1.0)
+		var seam: ShaderMaterial = mat.duplicate()
+		seam.shader = SHADER_SEAM
+		_looks[d] = [mat, seam]
+	else:
+		n.layers = 1 | Look4.LAYER.get(d.material, 0)
 	n.remove_meta("look")
-	var mat: ShaderMaterial = d.mesh.surface_get_material(0).duplicate()
-	# out in the void no room's fog, pool or key: the sky's light on it, so its masses read against the dark (in either look)
-	mat.shader = SHADER
-	mat.set_shader_parameter("soft_light", SOFT if Look4.rendered else SOFT * 0.3)  # painted: no stone map, so dimmer
-	mat.set_shader_parameter("soft", SOFT_COLOR)
-	mat.set_shader_parameter("soft_from", SOFT_FROM.normalized())
-	mat.set_shader_parameter("fill_under", FILL_UNDER)
-	mat.set_shader_parameter("pool_under", 1.0)
-	n.set_surface_override_material(0, mat)
+	n.looks.assign(_looks[d])
+	n.set_surface_override_material(0, _looks[d][0])
 	n.transform = t
 	n.set_instance_shader_parameter("shift", w)
 	n.visibility_range_end = far

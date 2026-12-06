@@ -12,6 +12,8 @@ const HEAD := 1.6
 ## Grid cell (m) the shapes are found by.
 const CELL := 2.0
 const NONE := Vector2(INF, -INF)
+## What an empty cell holds (read only).
+const _EMPTY := []
 ## A shadow's segment leaves out this much at each end (the light's fitting, the face it falls on); pieces a shape
 ## other than a box is asked along it.
 const SHADE_END := 0.001
@@ -474,7 +476,7 @@ static func _put(grid: Dictionary, sh: Object, box: AABB) -> void:
 func _at(grid: Dictionary, p: Vector3) -> Array:
 	if not _built:
 		_build()
-	return grid.get(_cell(p), [])
+	return grid.get(_cell(p), _EMPTY)
 
 ## The shapes in the column of cells through p along an axis up, each once (kept).
 func _column(p: Vector3, up: Vector3) -> Array:

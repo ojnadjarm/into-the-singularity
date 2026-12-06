@@ -26,6 +26,8 @@ static var marks := true
 
 ## The w every loft is cut at.
 static var w := 0.0
+## The w last given the GPU and walked.
+static var _given := NAN
 ## Its loft's span along w.
 var span := Vector2(-INF, INF)
 ## The ws its cut walks from first to last, and whether the cut is one shape between them (one key, no taper).
@@ -46,13 +48,21 @@ const EDGE_W := 1e-4
 ## It is drawn by the plain shader; the shift it was fitted at.
 var plain := false
 var _shift := 0.0
+## w past its ends over which a seam holds its end shape (seam.gdshaderinc's SEAM_REACH): beyond, its cut is empty.
+const REACH := 0.29
+## Its cut at the slice is empty (level, past its ends and a seam's reach): its instance is not drawn, its children are.
+var gone := false
 
 ## Every loft is cut at w from now on.
 static func slice_at(w_: float) -> void:
+	# a loft's fit changes with the slice, its shift (Body4) or a bend (refit), each fitting it itself
+	if w_ == _given and w_ == w:
+		return
+	_given = w_
 	w = w_
 	RenderingServer.global_shader_parameter_set("slice_w", w_)
 	for l in changing:
-		if l.holds(w_) != l.plain:
+		if l.holds(w_) != l.plain or l.past(w_) != l.gone:
 			l.fit()
 
 ## seam is plain's twin with the seam's discard.
@@ -69,11 +79,18 @@ static func refit() -> void:
 func holds(at: float) -> bool:
 	return not Twist4.bent and at - _shift > ends.x + EDGE_W and at - _shift < ends.y - EDGE_W
 
-## Its shader the plain one while the slice holds it, else the twin with the seam's discard.
+## The slice at w is level and past its ends by more than a seam's reach.
+func past(at: float) -> bool:
+	return not Twist4.bent and (at - _shift < ends.x - REACH - EDGE_W or at - _shift > ends.y + REACH + EDGE_W)
+
+## Its shader the plain one while the slice holds it, else the twin with the seam's discard; not drawn while gone.
 func fit() -> void:
 	var s: Variant = get_instance_shader_parameter("shift")
 	_shift = s if s != null else 0.0
 	plain = holds(w)
+	if past(w) != gone:
+		gone = not gone
+		RenderingServer.instance_set_visible(get_instance(), is_visible_in_tree() and not gone)
 	var mat := mesh.surface_get_material(0) as ShaderMaterial if mesh else null
 	if mat == null:
 		return
@@ -88,6 +105,11 @@ func _enter_tree() -> void:
 		changing.append(self)
 	_drawn[self] = true
 	fit()
+
+func _notification(what: int) -> void:
+	# Godot shows the instance again as the tree's visibility changes
+	if gone and (what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_WORLD):
+		RenderingServer.instance_set_visible(get_instance(), false)
 
 func _exit_tree() -> void:
 	changing.erase(self)
