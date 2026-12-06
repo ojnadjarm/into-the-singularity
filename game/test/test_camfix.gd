@@ -149,3 +149,54 @@ func test_on_the_way_out_of_the_slide_blink_and_bowl_rooms_the_follow_camera_sta
 			if not view.him.visible:
 				bad["at his eye"] = bad.get("at his eye", 0) + 1
 		assert_eq(bad, {}, "%s: ticks of %d" % [key, ticks.size() - from])
+
+## T2366: his share of the frame (none when he is not drawn): his box (0.7 x 1.8 x 0.6 m about his tread) as the camera frames it, times
+## the share of 15 points on him (3 across, 5 up) it sees in frame past stone.
+func _share(cam: Camera3D) -> float:
+	var him: Node3D = main.bearer.him
+	if not him.visible:
+		return 0.0
+	var size := cam.get_viewport().get_visible_rect().size
+	var lo := Vector2.INF
+	var hi := -Vector2.INF
+	for c in 8:
+		var p: Vector3 = him.global_transform * Vector3(0.35 if c & 1 else -0.35, 1.8 if c & 2 else 0.0, 0.3 if c & 4 else -0.3)
+		if cam.is_position_behind(p):
+			return 0.0
+		var s := cam.unproject_position(p) / size
+		lo = lo.min(s)
+		hi = hi.max(s)
+	lo = lo.clamp(Vector2.ZERO, Vector2.ONE)
+	hi = hi.clamp(Vector2.ZERO, Vector2.ONE)
+	var seen := 0
+	for i in 3:
+		for j in 5:
+			var p: Vector3 = him.global_transform * Vector3(-0.25 + 0.25 * i, 0.15 + 0.38 * j, 0.0)
+			if not _blocked(cam.global_position, p) and Rect2(Vector2.ZERO, size).has_point(cam.unproject_position(p)):
+				seen += 1
+	return maxf(0.0, hi.x - lo.x) * maxf(0.0, hi.y - lo.y) * seen / 15.0
+
+## The follow camera's pitch below his level, in degrees.
+func _pitch(cam: Camera3D) -> float:
+	return rad_to_deg(asin(clampf(cam.global_basis.z.dot(main.bearer.him.global_basis.y), -1.0, 1.0)))
+
+## T2366: at the blink room's start and wait, the slide's turn and exit and the blink's walk out (the steepest looks) it frames him as on the
+## hall stair and the blink's exit (20 and 37 degrees down, 0.051 and 0.039 of the frame): seen whole enough, never looking steeply down over
+## a wall; the other frames stay so (demo stills' ticks, the segment's card of 150 off).
+func test_the_follow_camera_keeps_him_framed_not_looking_steeply_down() -> void:
+	const PITCH := 40.0
+	const SHARE := 0.035
+	var bad := []
+	for key in ["hall", "blink", "slide", "bowl"]:
+		var at: Array = {"hall": [570], "blink": [160, 400, 456, 700], "slide": [660, 920, 960], "bowl": [900]}[key]
+		var ticks := _segment(key)
+		for k in at.max() - 150:
+			_tick(ticks[k])
+			if k + 151 in at:
+				var cam: Camera3D = main.bearer.camera
+				var pitch := _pitch(cam)
+				var share := _share(cam)
+				gut.p("%s-%d pitch %.1f share %.3f" % [key, k + 151, pitch, share])
+				if pitch > PITCH or share < SHARE:
+					bad.append("%s-%d pitch %.1f share %.3f" % [key, k + 151, pitch, share])
+	assert_eq(bad, [], "frames looking steeply down or showing him small")

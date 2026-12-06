@@ -2,7 +2,7 @@ class_name BearerView
 extends Node3D
 ## The bearer in play (T2315): he hovers where the player's walker stands and moves as it moves, his events from its own (slide, blink, fall);
 ## two views: the eye (the player's camera, he is not drawn) and follow (a camera over his shoulder looking where the eye looks, pulled in
-## before the stone of the slice drawn, swung up over him when the way back is short, the dressing in its way thinned off along w);
+## before the stone of the slice drawn, or the spot near it that frames him best, the dressing in its way thinned off along w);
 ## V or the pad's right stick toggles. His lantern carries the hand lamp's light; the first-person lantern hides.
 
 const BEARER := preload("res://characters/bearer/bearer.tscn")
@@ -21,21 +21,37 @@ const REGROW := 2.5
 ## T2361: m of the camera's own girth kept clear of stone; m it steps testing.
 const GIRTH := 0.25
 const STEP := 0.1
-## The booms tried in turn while the way back is shorter than ENOUGH m: (share of SIDE, share of HIGH, radians swung up over him); over
-## his shoulder, over his head, swung up, and last level from his eye (through a door, still looking as the eye does); how fast it moves
-## while short and settles after (1/s).
-const BOOMS: Array[Vector3] = [Vector3(1, 1, 0), Vector3(0, 1, 0), Vector3(1, 1, 0.3), Vector3(0, 1, 0.3), Vector3(1, 1, 0.6),
-	Vector3(0, 1, 0.6), Vector3(1, 1, 0.9), Vector3(0, 1, 0.9), Vector3(0, 1, 1.2), Vector3(0, 0, -DOWN)]
-const ENOUGH := 1.2
-const RISE := 8.0
-const SETTLE := 1.5
+## T2366: the booms it may stand on: (share of SIDE, share of HIGH, radians swung up over him, radians swung round him), each with what
+## it costs in m of reach: over his shoulder, over his head, at his eye's height, a little round him, a little up, level from his eye
+## (through a door), last from before him (his back to stone). A spot scores its reach less its cost: a short pull-in beats a swing.
+const BOOMS: Array[Vector4] = [Vector4(1, 1, 0, 0), Vector4(0, 1, 0, 0), Vector4(1, 0, 0, 0), Vector4(1, 1, 0, 0.5), Vector4(1, 1, 0, -0.5),
+	Vector4(1, 1, 0.25, 0), Vector4(0, 1, 0.25, 0), Vector4(1, 0, 0, 1.1), Vector4(-1, 0, 0, -1.1), Vector4(-1, 0, 0, 1.1),
+	Vector4(1, 0, 0, -1.1), Vector4(1, 1, 0.45, 0), Vector4(1, 0, 0, 1.6), Vector4(-1, 0, 0, -1.6), Vector4(-1, 0, 0, 1.6),
+	Vector4(1, 0, 0, -1.6), Vector4(0, 0, -DOWN, 0), Vector4(-1, 0, 0, 2.4), Vector4(1, 0, 0, -2.4)]
+const COSTS: Array[float] = [0.0, 0.05, 0.15, 0.4, 0.4, 0.6, 0.65, 0.9, 0.9, 0.9, 0.9, 1.2, 1.3, 1.3, 1.3, 1.3, 1.4, 1.6, 1.6]
+## Below this m of reach a spot is taken only when no other stands; m a spot loses for each of his head, hips and knees hidden from it or
+## out of its frame; m the spot held wins by.
+const SHORTEST := 1.25
+const HIDDEN := 0.3
+const HOLD := 0.3
+## A spot behind him scoring this many m keeps the camera looking where the eye looks: it swings up or round him only short of it.
+const FAIR := 1.0
+## The most it looks down past his level (radians), the eye's own look aside.
+const STEEP := 0.6
+## Frames the spot is held while it stays clear, between two looks for his sight from it; how fast the camera eases to a new one (1/s).
+const PROBE := 30
+const LINE := 4
+const EASE := 6.0
 ## m short of his eye the dressing is let be, m over his tread it must stand to be in the way (litter on the floor is not); seconds a piece
 ## takes to thin off along w and come back.
 const SHORT := 0.4
 const LOW := 0.3
 ## Frames between two looks for the dressing in the way.
-const SCAN := 3
+const SCAN := 4
 const FADE := 0.2
+## T2366: looks between two finds of the pieces near him, m about his eye they are found in.
+const NEARBY := 4
+const AROUND := 4.5
 ## The light's place on him (his model's metres): his lantern's flame, plumb from the hook, held still.
 const FLAME := Vector3(0.215, 1.8, 0.52)
 
@@ -52,17 +68,30 @@ var _lantern: Node3D
 var _reach := BACK
 var _boom := BOOMS[0]
 var _pick := BOOMS[0]
+var _pick_reach := BACK
+var _lift := 1.0
+var _pick_lift := 1.0
 var _tick := 0
 var _heading := Vector3.ZERO
-## T2361: the room's dressing as the camera sees it ([global transform, box, w, reach, m about its middle, its middle]), the plan it came from, the drawn
+## T2361: the room's dressing as the camera sees it ([global transform, box] and its middles, m about them, w and reach), the plan it came from, the drawn
 ## Dress4 and each piece's [multimesh, instance] in it; how far each thinned piece is off (0..1) by its index.
 var thinned := {}
 var _props: Array = []
+var _mids: PackedVector3Array = []
+var _radii: PackedFloat32Array = []
+var _ws: PackedFloat32Array = []
+var _reaches: PackedFloat32Array = []
 var _plan: Dictionary = {}
 var _dress: Node
 var _slots := {}
 var _near := {}
 var _scan := 0
+## T2366: the pieces near him the scan looks at, found again every NEARBY looks in the AROUND m cells their bounding spheres meet; the
+## w their thinning was last drawn at.
+var _nearby: PackedInt32Array = []
+var _nearby_age := 0
+var _cells := {}
+var _drawn_w := INF
 var _to_pack := Pack4.TO_GODOT.inverse()
 
 ## He plays the player's walker; light: the hand lamp's (carried on his lantern when he is seen), lantern: the first-person one.
@@ -168,53 +197,28 @@ func _process(delta: float) -> void:
 	var up := him.global_basis.y
 	var side := -him.global_basis.x * signf(FLAME.x)
 	var chest := him.global_position + him.global_basis.y * 1.2
-	# over his shoulder (or over his head) as far as the stone lets it; the way straight back first, then up over him, until it is long
-	# enough (or the longest)
-	var pick := _boom
-	var best := -1.0
-	var at_pick := Vector3.ZERO
-	# the boom picked last holds while it is long enough; all are tried every SCAN frames and when it falls short
-	_tick = (_tick + 1) % SCAN
-	var tries: Array[Vector3] = BOOMS
-	if _tick != 0 and delta != 0.0:
-		tries = [_pick]
-	while true:
-		for bm in tries:
-			var boom := ahead * Basis(Vector3.RIGHT, -bm.z)
-			var p := _pivot(eye, up, side, bm, at_w)
-			var room := _free(p, p + boom.z * BACK, at_w) * BACK
-			if room >= ENOUGH:
-				room = _stand(p, boom, room, chest, at_w)
-			if room > best + STEP or room >= ENOUGH:
-				best = room
-				pick = bm
-				at_pick = p
-			if room >= ENOUGH:
-				break
-		if best >= ENOUGH or tries.size() > 1:
-			break
-		tries = BOOMS
-		best = -1.0
-	_pick = pick
-	_boom = pick if delta == 0.0 else _boom.lerp(pick, 1.0 - exp(-(RISE if _reach < ENOUGH else SETTLE) * delta))
-	var pivot := at_pick
-	var boom := ahead * Basis(Vector3.RIGHT, -pick.z)
-	var reach := best
-	if not _boom.is_equal_approx(pick):
-		var p := _pivot(eye, up, side, _boom, at_w)
-		var b := ahead * Basis(Vector3.RIGHT, -_boom.z)
-		var r := _stand(p, b, _free(p, p + b.z * BACK, at_w) * BACK, chest, at_w)
-		# on its way to the boom picked, unless it is short there: then there at once
-		if r >= best - STEP:
-			pivot = p
-			boom = b
-			reach = r
-		else:
-			_boom = pick
-	_reach = minf(reach, _reach + REGROW * delta)
-	var at := pivot + boom.z * _reach
+	# the spot held eases toward the one picked while it stays clear; a fresh pick every PROBE frames or as soon as it is not
+	_tick += 1
+	var blend := 1.0 - exp(-EASE * delta)
+	var bm := _boom.lerp(_pick, blend)
+	var lift := lerpf(_lift, _pick_lift, blend)
+	var reach := minf(_pick_reach, _reach + REGROW * delta)
+	# between picks his sight from it is looked at in fine steps every LINE frames
+	if delta == 0.0 or _tick >= PROBE or not _clear(_lifted(eye, up, side, bm, lift), _boom_basis(ahead, up, bm), reach, chest, at_w, _tick % LINE == 0):
+		_tick = 0
+		_probe(eye, ahead, up, side, chest, at_w)
+		if delta == 0.0 or not _clear(_lifted(eye, up, side, bm, lift), _boom_basis(ahead, up, bm), minf(reach, _pick_reach), chest, at_w):
+			bm = _pick
+			lift = _pick_lift
+			reach = _pick_reach
+		reach = minf(reach, _pick_reach)
+	_boom = bm
+	_lift = lift
+	_reach = reach
+	var boom := _boom_basis(ahead, up, _boom)
+	var at := _lifted(eye, up, side, _boom, _lift) + boom.z * _reach
 	# swung up it looks down on him with the boom; level, it keeps the eye's look
-	camera.global_transform = Transform3D(ahead * Basis(Vector3.RIGHT, -maxf(0.0, _boom.z)), at)
+	camera.global_transform = Transform3D(Basis(up, _boom.w) * ahead * Basis(Vector3.RIGHT, -maxf(0.0, _boom.z)), at)
 	him.visible = at.distance_to(eye) > NEAR
 	_thinning(eye, at_w, delta)
 	# the hand lamp's light on his lantern: still while he stands
@@ -222,30 +226,80 @@ func _process(delta: float) -> void:
 	if him.lit != _lit():
 		him.lit = not him.lit
 
-## m along boom from p, at most reach, where the camera stands: its girth across the boom free of stone and his chest seen from there.
+## The boom that scores best now (its reach less its cost and what of him it hides, the one held winning by HOLD) to _pick and _pick_reach;
+## booms are tried cheapest first until none left could win.
+func _probe(eye: Vector3, ahead: Basis, up: Vector3, side: Vector3, chest: Vector3, at_w: float) -> void:
+	# swung up no further than STEEP below his level, the eye's look counted
+	var steep := STEEP - DOWN - maxf(0.0, asin(clampf((ahead * Basis(Vector3.RIGHT, DOWN)).z.dot(up), -1.0, 1.0)))
+	var best := -INF
+	var held := _pick
+	var tread := him.global_position
+	for k in BOOMS.size():
+		var bm := BOOMS[k]
+		var cost := COSTS[k] - (HOLD if bm == held else 0.0)
+		if BACK - cost <= best or ((bm.w != 0.0 or bm.z != 0.0) and best >= FAIR):
+			continue
+		if bm.z > maxf(0.0, steep):
+			continue
+		var lift := _free(eye, _lifted(eye, up, side, bm, 1.0), at_w)
+		var p := _lifted(eye, up, side, bm, lift)
+		var boom := _boom_basis(ahead, up, bm)
+		var free := _free(p, p + boom.z * BACK, at_w) * BACK
+		if free - cost <= best:
+			continue
+		var r := _stand(p, boom, free, chest, at_w)
+		var c := p + boom.z * r
+		# scored by its m from his eye: a boom swung round him may come back by it
+		var d := minf(c.distance_to(eye), BACK)
+		var score := d - cost - (2.0 if d < SHORTEST else 0.0) - (10.0 if r == 0.0 or d < NEAR else 0.0)
+		if score <= best:
+			continue
+		var across := him.global_basis.x * 0.25
+		var look := (Basis(up, bm.w) * ahead * Basis(Vector3.RIGHT, -maxf(0.0, bm.z))).inverse()
+		for to in [tread + up * 1.7, tread + up * 0.4, tread + up * 0.9 + across, tread + up * 0.9 - across]:
+			if score > best and (not _framed(look * (to - c)) or _free(c, to, at_w, 2.0 * STEP) < 1.0):
+				score -= HIDDEN
+		if score > best:
+			best = score
+			_pick = bm
+			_pick_lift = lift
+			_pick_reach = r
+
+## A point in the camera's own frame within its view.
+func _framed(q: Vector3) -> bool:
+	var half := tan(deg_to_rad(camera.fov) * 0.5)
+	return q.z < 0.0 and absf(q.y) < -q.z * half and absf(q.x) < -q.z * half * get_viewport().get_visible_rect().size.aspect()
+
+## The boom's basis: the eye's look swung up by bm.z and round him by bm.w.
+func _boom_basis(ahead: Basis, up: Vector3, bm: Vector4) -> Basis:
+	return Basis(up, bm.w) * ahead * Basis(Vector3.RIGHT, -bm.z)
+
+## The camera reach along boom from p clear: its girth free of stone and his chest seen (sight: in fine steps).
+func _clear(p: Vector3, boom: Basis, reach: float, chest: Vector3, at_w: float, sight := true) -> bool:
+	var c := p + boom.z * reach
+	for o in [boom.x, -boom.x, boom.y, -boom.y, boom.z, -boom.z]:
+		if _solid(c + o * GIRTH, at_w):
+			return false
+	return _free(c, chest, at_w, STEP if sight else 3.0 * STEP) >= 1.0
+
+## m along boom from p, at most reach and no nearer than NEAR, where the camera stands clear; 0 if nowhere.
 func _stand(p: Vector3, boom: Basis, reach: float, chest: Vector3, at_w: float) -> float:
-	var around := PackedVector3Array([boom.x * GIRTH, -boom.x * GIRTH, boom.y * GIRTH, -boom.y * GIRTH])
-	while reach > 0.0:
-		var c := p + boom.z * reach
-		var ok := _free(c, chest, at_w) >= 1.0
-		for o in around:
-			ok = ok and not _solid(c + o, at_w)
-		if ok:
+	while reach >= NEAR:
+		if _clear(p, boom, reach, chest, at_w, false) and _clear(p, boom, reach, chest, at_w):
 			return reach
-		reach -= STEP
+		reach -= 2.0 * STEP
 	return 0.0
 
-## Over his eye by boom's share of HIGH and to the side by its share of SIDE, short of stone.
-func _pivot(eye: Vector3, up: Vector3, side: Vector3, boom: Vector3, at_w: float) -> Vector3:
-	var p := eye + up * HIGH * boom.y + side * SIDE * boom.x
-	return eye.lerp(p, _free(eye, p, at_w))
+## Over his eye by boom's share of HIGH and to the side by its share of SIDE, by lift of the way (as far as stone lets it).
+func _lifted(eye: Vector3, up: Vector3, side: Vector3, boom: Vector4, lift: float) -> Vector3:
+	return eye + (up * HIGH * boom.y + side * SIDE * boom.x) * lift
 
-## The fraction of a to b free of stone at w (CLEAR short of it).
-func _free(a: Vector3, b: Vector3, w: float) -> float:
+## The fraction of a to b free of stone at w (CLEAR short of it), looked at every step m.
+func _free(a: Vector3, b: Vector3, w: float, step := STEP) -> float:
 	var span := a.distance_to(b)
 	if span < 1e-4:
 		return 1.0
-	var steps := ceili(span / STEP)
+	var steps := ceili(span / step)
 	for k in range(1, steps + 1):
 		if _solid(a.lerp(b, float(k) / steps), w):
 			return maxf(0.0, span * float(k - 1) / steps - CLEAR) / span
@@ -259,19 +313,26 @@ func _solid(at: Vector3, w: float) -> bool:
 ## The dressing between the camera and his eye (in its view, nearer than his eye less SHORT, standing LOW over his tread) thins off along w,
 ## the rest comes back.
 func _thinning(eye: Vector3, at_w: float, delta: float) -> void:
-	_read_dressing()
-	if _props.is_empty():
-		return
 	_scan = (_scan + 1) % SCAN
 	if _scan == 0 or delta == 0.0:
-		_look_for(eye, at_w)
+		_read_dressing()
+		if not _props.is_empty():
+			_look_for(eye, at_w)
+	if _props.is_empty():
+		return
 	var step := 1.0 if delta == 0.0 else delta / FADE
+	var moved := at_w != _drawn_w
 	for k in _near:
+		moved = moved or thinned.get(k, 0.0) < 1.0
 		thinned[k] = minf(1.0, thinned.get(k, 0.0) + step)
 	for k in thinned.keys():
 		if not _near.has(k):
+			moved = true
 			thinned[k] = maxf(0.0, thinned[k] - step - 1e-6)
-	_thin(at_w)
+	# drawn again only when a piece or the slice moved
+	if moved:
+		_drawn_w = at_w
+		_thin(at_w)
 
 ## The dressing in the camera's way now.
 func _look_for(eye: Vector3, at_w: float) -> void:
@@ -284,11 +345,31 @@ func _look_for(eye: Vector3, at_w: float) -> void:
 	# m to the view's far corners at that depth
 	var reach := deep * sqrt(1.0 + wide * wide + half * half)
 	_near.clear()
-	for k in _props.size():
+	_nearby_age -= 1
+	if _nearby_age <= 0:
+		_nearby_age = NEARBY
+		_nearby.clear()
+		var seen := {}
+		var at := Vector3i((eye / AROUND).floor())
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for z in range(-1, 2):
+					for k in _cells.get(at + Vector3i(x, y, z), PackedInt32Array()):
+						if not seen.has(k) and _mids[k].distance_to(eye) < AROUND + _radii[k]:
+							seen[k] = true
+							_nearby.append(k)
+	for k in _nearby:
+		var rad := _radii[k]
+		var mid := _mids[k]
+		if absf(at_w - _ws[k]) >= _reaches[k] or up.dot(mid - tread) + rad <= LOW:
+			continue
+		# its bounding sphere past the view's reach, behind the camera, past his eye or off the view's sides
+		var m := cam * mid
+		if m.length() > reach + rad or m.z > rad or -m.z - rad > deep or absf(m.x) > wide * maxf(0.0, rad - m.z) + rad \
+				or absf(m.y) > half * maxf(0.0, rad - m.z) + rad:
+			continue
 		var pr: Array = _props[k]
 		var t: Transform3D = pr[0]
-		if absf(at_w - pr[2]) >= pr[3] or (cam * (pr[5] as Vector3)).length() > reach + pr[4]:
-			continue
 		var lo := Vector3.INF
 		var hi := -Vector3.INF
 		var top := -INF
@@ -314,13 +395,35 @@ func _read_dressing() -> void:
 		thinned.clear()
 		_near.clear()
 		_slots.clear()
+		_nearby.clear()
+		_nearby_age = 0
+		_cells.clear()
 		_dress = null
 		var stage: Node3D = get_parent().get("_stage")
 		var to := stage.global_transform if stage else Transform3D(Pack4.TO_GODOT)
-		for i in plan.props:
+		_mids.resize(plan.props.size())
+		_radii.resize(plan.props.size())
+		_ws.resize(plan.props.size())
+		_reaches.resize(plan.props.size())
+		for k in plan.props.size():
+			var i: Dictionary = plan.props[k]
 			var box: AABB = Props4.of(i.kind)[i.variant].mesh.get_aabb()
 			var t: Transform3D = to * (i.at as Transform3D)
-			_props.append([t, box, i.w, i.reach, (t.basis * box.size).length() * 0.5, t * box.get_center()])
+			_props.append([t, box])
+			_mids[k] = t * box.get_center()
+			_radii[k] = (t.basis * box.size).length() * 0.5
+			_ws[k] = i.w
+			_reaches[k] = i.reach
+			# in each cell its bounding sphere meets
+			var lo := Vector3i(((_mids[k] - Vector3.ONE * _radii[k]) / AROUND).floor())
+			var hi := Vector3i(((_mids[k] + Vector3.ONE * _radii[k]) / AROUND).floor())
+			for x in range(lo.x, hi.x + 1):
+				for y in range(lo.y, hi.y + 1):
+					for z in range(lo.z, hi.z + 1):
+						var c := Vector3i(x, y, z)
+						if not _cells.has(c):
+							_cells[c] = PackedInt32Array()
+						_cells[c].append(k)
 	var stage: Node = get_parent().get("_stage")
 	var dress := stage.get_node_or_null("Dress4") if stage else null
 	if dress != _dress:
