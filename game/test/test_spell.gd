@@ -5,6 +5,8 @@ extends GutTest
 
 const E := 1e-6
 
+var _ticks := 0
+
 func after_each() -> void:
 	Lamp4.found = []
 	Loft4.slice_at(0.0)
@@ -315,3 +317,40 @@ func test_the_wick_room_is_solved_only_by_a_leaned_cast() -> void:
 	assert_false(r.wick.lit, "a lean of %s passed the screen" % (12 * Spell4.LEAN * Walker4.DT))
 	w = r.play([[{"cast": true}, 2], [{"cast": true, "slide": 1.0}, 30], [{}, 200]])
 	assert_true(r.wick.lit)
+
+## T2368: the wick's fire shows from his w once it has caught, by the light that reaches there; cold, and from a slice
+## its light does not reach, it does not.
+func test_a_lit_wick_s_fire_shows_from_his_w() -> void:
+	var r := Hub.find("spell")
+	r.walker()
+	var fire: Spell4.Fire = r.inlays()[0]
+	add_child_autofree(fire)
+	fire._process(Spell4.GO)
+	assert_false(fire.visible, "a cold wick shows")
+	assert_eq(fire.shows(0.0), 0.0)
+	r.wick.lit = true
+	for i in 12:
+		fire._process(Spell4.GO / 10.0)
+	assert_true(fire.visible and fire.ghost.is_visible_in_tree(), "the lit wick's fire is drawn")
+	assert_gt(fire.shows(0.0), 0.5, "from his w, %s along w from it" % r.WICK.w)
+	assert_almost_eq(fire.shows(r.WICK.w), 1.0, E, "whole at its own w")
+	assert_eq(fire.shows(r.WICK.w - r.FIRE[1]), 0.0, "none where its light does not reach")
+	r.wick.lit = false
+
+## T2368: the door's opening is its own event: it waits until the wick's fire is up, then takes DOOR s; "wick", "door",
+## "open" in that order, each once.
+func test_the_door_steps_aside_after_the_fire_is_up_as_its_own_event() -> void:
+	var r := Hub.find("spell")
+	var at := {}
+	var w := r.play(r.path.slice(0, 4) + [[{}, 300]], func(v: Walker4) -> void:
+		for e in ["wick", "door", "open"]:
+			if not at.has(e) and e in v.events:
+				at[e] = _ticks
+		if r.wick.lit and r.wick.t < Spell4.GO:
+			assert_eq(r.door.shift, 0.0, "the door moved %s s after the wick caught" % r.wick.t)
+		_ticks += 1)
+	for e in ["wick", "door", "open"]:
+		assert_eq(w.events.count(e), 1, e)
+	assert_almost_eq((at.door - at.wick) * Walker4.DT, Spell4.GO, 2.5 * Walker4.DT, "the fire rises first")
+	assert_almost_eq((at.open - at.door) * Walker4.DT, Spell4.DOOR, 2.5 * Walker4.DT, "then the door takes its time")
+	assert_almost_eq(r.door.shift, r.wick.open, E)

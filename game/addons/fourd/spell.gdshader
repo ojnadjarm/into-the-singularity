@@ -1,8 +1,9 @@
 shader_type spatial;
 // The light spell's light in the air and on stone (Spell4's multimesh): INSTANCE_CUSTOM.x the kind (0 a glow, 1 a
 // spark, 2 a mote, 4 a ball's corona, 5 its whole outline: cards facing the eye; 3 a mark and 7 a landing's ring, lying
-// on their stone; 6 a tail along its line), y its seed, z its light, w its age's share (a glow's: its heart's share;
-// a tail's: its head's width, its end's in COLOR.a).
+// on their stone; 6 a tail along its line; 8 the outline of a door gone beside his slice, on its plane), y its seed,
+// z its light, w its age's share (a glow's: its heart's share; a tail's: its head's width, its end's in COLOR.a; a
+// door's: its way's share).
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
 
 varying flat vec4 own;
@@ -41,10 +42,19 @@ void fragment() {
 	float r = length(p);
 	float a = 0.0;
 	vec3 c = col;
-	if (own.x < 0.5) {
-		// a glow: a tight heart in a wide soft fall, six faint rays turning
+	if (own.x > 7.5) {
+		// a door's outline: its frame in dashes that run round it, its two bands, a veil that thins as it goes
+		vec2 q = abs(p);
+		float edge = max(q.x, q.y);
+		float round_it = (q.x > q.y ? p.y * sign(p.x) : -p.x * sign(p.y)) * 9.0;
+		float dash = 0.55 + 0.45 * cos(round_it * 6.2832 - TIME * 3.0);
+		float band = exp(-pow((q.y - 0.565) * 22.0, 2.0)) * step(q.x, 0.93);
+		a = exp(-pow((edge - 0.93) * 60.0, 2.0)) * dash + 0.25 * exp(-pow((edge - 0.93) * 9.0, 2.0));
+		a += (0.3 * band + 0.03 + 0.1 * own.w * (1.0 - own.w)) * step(edge, 0.93);
+	} else if (own.x < 0.5) {
+		// a glow: a tight heart in a wide soft fall, six faint rays turning; a flash's fall is its rays alone
 		float rays = 0.5 + 0.5 * cos(6.0 * atan(p.y, p.x) + own.y * 6.2832 + TIME * 0.8);
-		a = own.w * exp(-r * r * 26.0) + 0.3 * exp(-r * 3.4) * (0.85 + 0.15 * rays);
+		a = own.w * exp(-r * r * 26.0) + 0.3 * exp(-r * 3.4) * mix(0.85 + 0.15 * rays, 0.1 + 2.4 * pow(rays, 6.0), own.w);
 		a *= 1.0 - smoothstep(0.75, 1.0, r);
 	} else if (own.x < 1.5) {
 		// a spark: a hard point that cools from white to its colour as it ages

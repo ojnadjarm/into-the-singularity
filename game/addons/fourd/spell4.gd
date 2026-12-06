@@ -5,7 +5,8 @@ extends Mechanic4
 ## point as it leaves; its light carries REACH along w and finds the dust beside the cut (Lamp4.found); where it lands
 ## it flashes and leaves a mark that burns MARK s. Its cost: he holds MAX lights; a cast takes one, and it comes back to
 ## him when its mark has burned out (or it flew out far); with none left a cast is dry. A wick (Wick) a light lands by
-## catches, and its door steps aside along w.
+## catches: its fire shows from the slices beside as a flame of its side's colour in a turning ring, and once it is up
+## its door steps aside along w, its outline left where it stood.
 
 ## Its radius in 4D, m a second, how far it flies.
 const R := 0.35
@@ -27,7 +28,7 @@ const FLASH := 0.09
 ## Seconds the newest mark lights the stone about it.
 const GLOW := 4.0
 ## Watts: flying, the flash, a mark.
-const WATTS := Vector3(40.0, 500.0, 9.0)
+const WATTS := Vector3(40.0, 90.0, 9.0)
 const HOT := Color(0.9, 0.95, 1.0)
 const EMBER := Color(1.0, 0.45, 0.14)
 ## His hand from his eye (right, up, forward), and how far ahead its line meets his view's.
@@ -39,11 +40,15 @@ const STEP := 0.04
 const NEAR := 10.0
 ## Seconds after a landing from which its light is an ember's: no shadow, no dust found, a short range.
 const EMBER_AT := 0.5
-## m in 4D from a wick within which a landing lights it; seconds its door takes.
+## m in 4D from a wick within which a landing lights it; seconds its fire takes to rise, then its door to step aside.
 const CATCH := 1.5
 const GO := 0.8
+const DOOR := 1.4
+## Seconds a door's outline stays after it has gone.
+const LINGER := 1.6
 const CORE := preload("res://addons/fourd/spell_core.gdshader")
 const CARD := preload("res://addons/fourd/spell.gdshader")
+const GHOST := preload("res://addons/fourd/wick.gdshader")
 
 ## A spell on its line, or landed: where, its face's normal, the seconds since.
 class Ball:
@@ -70,17 +75,27 @@ class Wick:
 	## The door's shift when open: off his w.
 	var open := 1.2
 	var lit := false
+	## Seconds since it caught, and since its door was open; its door has started.
+	var t := 0.0
+	var gone := 0.0
+	var going := false
 
 	func _init(at_: Vector4, door_: Body4 = null) -> void:
 		at = at_
 		door = door_
 
 ## A wick's fire as lit: a light at its place and w, thick enough along w to carry to the slices beside; it rises as
-## the wick catches.
+## the wick catches. From a slice its light reaches it shows through stone that stands on that slice alone (ghost).
 class Fire extends OmniLight3D:
+	## The ghost's half size (m), and how far over the wick its middle stands.
+	const SIZE := 1.3
+	const OVER := 0.3
+
 	var wick: Wick
+	var ghost := MeshInstance3D.new()
 	var _light: Light4
 	var _full: float
+	var _reach: float
 
 	func _init(wick_: Wick, watts: float, reach: float) -> void:
 		wick = wick_
@@ -92,6 +107,21 @@ class Fire extends OmniLight3D:
 		_full = Light4.energy_of(watts) * (Look4.HAND if Look4.rendered else 1.0)
 		_light = Light4.new(wick.at.w, 0.0, reach)
 		add_child(_light)
+		_reach = reach
+		var quad := QuadMesh.new()
+		quad.size = Vector2.ONE * 2.0 * SIZE
+		var mat := ShaderMaterial.new()
+		mat.shader = GHOST
+		ghost.mesh = quad
+		ghost.material_override = mat
+		ghost.position = Vector3(0, 0, OVER)
+		ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ghost.extra_cull_margin = SIZE
+		add_child(ghost)
+
+	## How strong its ghost shows from the slice at w: its fire's share by the light that reaches there.
+	func shows(w: float) -> float:
+		return _light.energy / _full * Light4.gain(wick.at.w - w, _reach)
 
 	func _process(delta: float) -> void:
 		var to := _full if wick.lit else 0.0
@@ -99,6 +129,11 @@ class Fire extends OmniLight3D:
 			_light.energy = move_toward(_light.energy, to, _full * delta / GO)
 			_light.show_at(Loft4.w)
 		visible = _light.energy > 0.0
+		if visible:
+			var mat: ShaderMaterial = ghost.material_override
+			mat.set_shader_parameter("side", Slide4.ANA if wick.at.w > Loft4.w else Slide4.KATA)
+			mat.set_shader_parameter("lit", shows(Loft4.w))
+			mat.set_shader_parameter("t", wick.t)
 
 var balls: Array[Ball] = []
 ## Seconds the cast has been held, and its lean (rad, ana over 0).
@@ -106,6 +141,8 @@ var held := 0.0
 var lean := 0.0
 ## Where the last one landed.
 var hit := Vector4.ZERO
+## What a wick did this tick, for his view to answer: [Shock4 beat, where].
+var beats: Array = []
 var _view: View
 
 func _init() -> void:
@@ -216,22 +253,40 @@ func step(w: Walker4, _i: Intent) -> void:
 	if _view:
 		_view.draw(self, w)
 
-## A wick catches from a light landed within CATCH of it in 4D; its door then moves toward open, never onto him.
+## A wick catches from a light landed within CATCH of it in 4D; once its fire is up its door moves toward open, never
+## onto him.
 func _wicks(w: Walker4) -> void:
+	beats.clear()
 	for wk: Wick in w.space.wicks:
 		if not wk.lit:
 			for b in balls:
-				if b.landed and b.t < MARK and b.at.distance_to(wk.at) < CATCH:
+				if not wk.lit and b.landed and b.t < MARK and b.at.distance_to(wk.at) < CATCH:
 					wk.lit = true
+					wk.t = 0.0
+					wk.gone = 0.0
+					wk.going = false
 					w.events.append("wick")
-		if wk.door == null or not wk.lit or wk.door.shift == wk.open:
+					beats.append(["wake", wk.at])
+			continue
+		wk.t += Walker4.DT
+		if wk.door == null or wk.t < GO:
+			continue
+		if wk.door.shift == wk.open:
+			wk.gone += Walker4.DT
 			continue
 		var was := wk.door.shift
-		wk.door.shift = move_toward(was, wk.open, absf(wk.open) / GO * Walker4.DT)
-		if w.space.is_free(w.feet, w.up):
-			Light4.stir += 1
-		else:
+		wk.door.shift = move_toward(was, wk.open, absf(wk.open) / DOOR * Walker4.DT)
+		if not w.space.is_free(w.feet, w.up):
 			wk.door.shift = was
+			continue
+		Light4.stir += 1
+		if not wk.going:
+			wk.going = true
+			w.events.append("door")
+			var mid: Vector3 = wk.door.parts[0].aabb().get_center()
+			beats.append(["impact_far", Vector4(mid.x, mid.y, mid.z, w.feet.w + signf(wk.open))])
+		if wk.door.shift == wk.open:
+			w.events.append("open")
 
 ## A tick of a spell's flight: it lands on the first rock of its line, and goes out FAR along it.
 func _fly(w: Walker4, b: Ball) -> void:
@@ -295,6 +350,9 @@ class View extends Node3D:
 	const RANGE := Vector2(9.0, 5.0)
 	## Seconds a landing's ring runs out over its stone.
 	const RING := 0.45
+	## Sparks a tick a door sheds as it leaves, and the share of its way on which it does.
+	const SHED_DOOR := 2
+	const LEAVES := 0.6
 
 	var cores: Array[MeshInstance3D] = []
 	var mats: Array[ShaderMaterial] = []
@@ -370,10 +428,17 @@ class View extends Node3D:
 
 	func draw(sp: Spell4, w: Walker4) -> void:
 		_pips.show_of(sp)
-		if sp.balls.is_empty() and motes.is_empty() and sp.held == 0.0 and _n == 0 and not lights[MAX].visible:
+		var p4 := get_parent() as Player4
+		for b in sp.beats:
+			if p4:
+				p4.shock.fire(b[0], Pack4.TO_GODOT * Vector3(b[1].x, b[1].y, b[1].z), signf(b[1].w - w.feet.w))
+		var doors: Array = w.space.wicks.filter(func(k: Wick) -> bool: return k.going and k.gone < LINGER)
+		if sp.balls.is_empty() and motes.is_empty() and sp.held == 0.0 and _n == 0 and not lights[MAX].visible and doors.is_empty():
 			return
 		_n = 0
 		var field := w.space.field
+		for k: Wick in doors:
+			_door(k, w)
 		# one shadow among them, the newest's until its flash is over: each one more costs a cube a frame
 		var newest: Ball = sp.balls.back() if not sp.balls.is_empty() else null
 		for i in MAX:
@@ -393,7 +458,7 @@ class View extends Node3D:
 				var u := b.t / MARK
 				var share := Spell4.radius(dw, MARK_R) / MARK_R
 				var c := Spell4.tint(dw, MARK_R)
-				_card(p + b.normal * 0.15, R * (1.6 + 5.0 * f) * share, c, 0.0, 0.5, 2.5 * f + 0.22 * (1.0 - u) * (1.0 - u), f)
+				_card(p + b.normal * 0.15, R * (1.6 + 3.4 * f) * share, c, 0.0, 0.5, 0.8 * f + 0.22 * (1.0 - u) * (1.0 - u), f)
 				# a ring runs out over the stone from where it met it
 				if b.t < RING:
 					var g := b.t / RING
@@ -401,7 +466,7 @@ class View extends Node3D:
 				var side := Slide4.ANA if dw > 0.0 else Slide4.KATA
 				_card(p + b.normal * 0.012, 0.6 * share, EMBER.lerp(side, 1.0 - share), 3.0, float(i) * 0.31 + 0.1, 1.8, u, _facing(b.normal))
 				# an older mark is its embers alone: each light alive costs a frame near 1 ms
-				_light(i, p + b.normal * 0.3, c, b, b == newest and b.t < EMBER_AT, b.t < GLOW and (b == newest or b.t < EMBER_AT))
+				_light(i, p + b.normal * (0.3 + 0.4 * f), c, b, b == newest and b.t < EMBER_AT, b.t < GLOW and (b == newest or b.t < EMBER_AT))
 			else:
 				var r := Spell4.radius(dw)
 				var c := Spell4.tint(dw)
@@ -441,6 +506,43 @@ class View extends Node3D:
 		_hand(sp, w, field)
 		_cards.buffer = _buf
 		_cards.visible_instance_count = _n
+
+	## A door stepping aside: its outline stands where it stood, on his side of it, brighter as its wood leaves his
+	## slice and fading once it is gone; its edge sheds sparks that leave along w the way it went.
+	func _door(k: Wick, w: Walker4) -> void:
+		var box: AABB = k.door.parts[0].aabb()
+		var mid := box.get_center()
+		var n := box.size.min_axis_index()
+		var v := 2 if n != 2 else 1
+		var u := 3 - n - v
+		var bx := Vector3.ZERO
+		var by := Vector3.ZERO
+		var bz := Vector3.ZERO
+		bx[u] = box.size[u] / 2.0
+		by[v] = box.size[v] / 2.0
+		bz[n] = 1.0
+		var b := Basis(bx, by, bz)
+		var side := signf(w.eye()[n] - mid[n])
+		var s := k.door.shift / k.open
+		var fade := 1.0 - k.gone / LINGER
+		var face := mid + b.z * (box.size[n] / 2.0 + 0.012) * side
+		_card(face, 1.0, Slide4.ANA if k.open > 0.0 else Slide4.KATA, 8.0, 0.0, 1.5 * smoothstep(0.0, 0.42, s) * fade * fade, s, b)
+		if s >= LEAVES:
+			return
+		for i in SHED_DOOR:
+			var at := face + b.x * _rng.randf_range(-1.0, 1.0) + b.y * _rng.randf_range(-1.0, 1.0)
+			var e := _rng.randi() % 4
+			at[u if e < 2 else v] = mid[u if e < 2 else v] + (box.size[u if e < 2 else v] / 2.0) * (1.0 if e % 2 else -1.0)
+			var m := Mote.new()
+			m.at = Vector4(at.x, at.y, at.z, w.feet.w)
+			var d := Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()) * 0.35 + b.z * side * 0.6
+			m.v = Vector4(d.x, d.y, d.z, signf(k.open) * _rng.randf_range(0.2, 0.9))
+			m.life = _rng.randf_range(0.4, 1.0)
+			m.size = _rng.randf_range(0.007, 0.018)
+			m.kind = 1.0
+			m.seed = _rng.randf()
+			m.fall = 2.5
+			motes.append(m)
 
 	## A landing's sparks: thrown off its face, each with its own way along w, so some leave the slice.
 	func _burst(b: Ball) -> void:
