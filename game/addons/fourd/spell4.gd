@@ -3,7 +3,9 @@ extends Mechanic4
 ## The light spell (M4): held, a ball of light gathers in his hand and the slide leans its aim along w; let go, it flies
 ## a 4D line (his view, leaned) and stops on the first rock. In his cut it is a sphere of radius sqrt(R² - dw²), a
 ## point as it leaves; its light carries REACH along w and finds the dust beside the cut (Lamp4.found); where it lands
-## it flashes and leaves a mark that burns MARK s. At most MAX alive: one more and the oldest goes out.
+## it flashes and leaves a mark that burns MARK s. Its cost: he holds MAX lights; a cast takes one, and it comes back to
+## him when its mark has burned out (or it flew out far); with none left a cast is dry. A wick (Wick) a light lands by
+## catches, and its door steps aside along w.
 
 ## Its radius in 4D, m a second, how far it flies.
 const R := 0.35
@@ -37,6 +39,9 @@ const STEP := 0.04
 const NEAR := 10.0
 ## Seconds after a landing from which its light is an ember's: no shadow, no dust found, a short range.
 const EMBER_AT := 0.5
+## m in 4D from a wick within which a landing lights it; seconds its door takes.
+const CATCH := 1.5
+const GO := 0.8
 const CORE := preload("res://addons/fourd/spell_core.gdshader")
 const CARD := preload("res://addons/fourd/spell.gdshader")
 
@@ -58,6 +63,43 @@ class Ball:
 			return WATTS.x
 		return WATTS.y * exp(-t / FLASH) + WATTS.z * pow(maxf(0.0, 1.0 - t / GLOW), 1.5)
 
+## A wick in a space (Space4.wicks): where it stands in 4D, the door it holds shut until a light lands by it.
+class Wick:
+	var at: Vector4
+	var door: Body4
+	## The door's shift when open: off his w.
+	var open := 1.2
+	var lit := false
+
+	func _init(at_: Vector4, door_: Body4 = null) -> void:
+		at = at_
+		door = door_
+
+## A wick's fire as lit: a light at its place and w, thick enough along w to carry to the slices beside; it rises as
+## the wick catches.
+class Fire extends OmniLight3D:
+	var wick: Wick
+	var _light: Light4
+	var _full: float
+
+	func _init(wick_: Wick, watts: float, reach: float) -> void:
+		wick = wick_
+		position = Vector3(wick.at.x, wick.at.y, wick.at.z)
+		light_color = EMBER.lerp(Color.WHITE, 0.35)
+		omni_range = 14.0
+		# no shadow: from its own w its light comes round a wall that stands on his w alone
+		light_volumetric_fog_energy = Look4.LAMP_AIR
+		_full = Light4.energy_of(watts) * (Look4.HAND if Look4.rendered else 1.0)
+		_light = Light4.new(wick.at.w, 0.0, reach)
+		add_child(_light)
+
+	func _process(delta: float) -> void:
+		var to := _full if wick.lit else 0.0
+		if _light.energy != to:
+			_light.energy = move_toward(_light.energy, to, _full * delta / GO)
+			_light.show_at(Loft4.w)
+		visible = _light.energy > 0.0
+
 var balls: Array[Ball] = []
 ## Seconds the cast has been held, and its lean (rad, ana over 0).
 var held := 0.0
@@ -71,6 +113,11 @@ func _init() -> void:
 	name = "Light spell"
 	does = "Hold the mouse button (or C) and a light gathers; E/Q lean its aim along w. Let go: it flies its line, through the rooms beside yours too, and burns where it lands."
 	verbs = PackedStringArray(["cast", "slide"])
+	room = "res://rooms/spell.gd"
+
+## The lights he holds: MAX but those alive.
+func left() -> int:
+	return MAX - balls.size()
 
 ## A ball of radius r as a slice dw from its middle cuts it.
 static func radius(dw: float, r := R) -> float:
@@ -140,19 +187,18 @@ func before(w: Walker4, i: Intent) -> void:
 		i.slide = 0.0
 		return
 	if held > 0.0:
-		cast(hand(w), line(w))
-		w.events.append("cast")
+		w.events.append("cast" if cast(hand(w), line(w)) else "dry")
 		held = 0.0
 		lean = 0.0
 
-## A spell from a place along a 4D line; the oldest goes out past MAX.
+## A spell from a place along a 4D line, or null with no light left.
 func cast(from: Vector4, dir: Vector4) -> Ball:
+	if left() == 0:
+		return null
 	var b := Ball.new()
 	b.at = from
 	b.dir = dir.normalized()
 	balls.append(b)
-	while balls.size() > MAX:
-		balls.pop_front()
 	return b
 
 func step(w: Walker4, _i: Intent) -> void:
@@ -166,8 +212,26 @@ func step(w: Walker4, _i: Intent) -> void:
 		var c := tint(b.at.w - w.feet.w).srgb_to_linear() * Light4.energy_of(b.watts()) * DUST_LIGHT
 		found.append([Pack4.TO_GODOT * Vector3(b.at.x, b.at.y, b.at.z), b.at.w, DUST, Vector3(c.r, c.g, c.b)])
 	Lamp4.found = found
+	_wicks(w)
 	if _view:
 		_view.draw(self, w)
+
+## A wick catches from a light landed within CATCH of it in 4D; its door then moves toward open, never onto him.
+func _wicks(w: Walker4) -> void:
+	for wk: Wick in w.space.wicks:
+		if not wk.lit:
+			for b in balls:
+				if b.landed and b.t < MARK and b.at.distance_to(wk.at) < CATCH:
+					wk.lit = true
+					w.events.append("wick")
+		if wk.door == null or not wk.lit or wk.door.shift == wk.open:
+			continue
+		var was := wk.door.shift
+		wk.door.shift = move_toward(was, wk.open, absf(wk.open) / GO * Walker4.DT)
+		if w.space.is_free(w.feet, w.up):
+			Light4.stir += 1
+		else:
+			wk.door.shift = was
 
 ## A tick of a spell's flight: it lands on the first rock of its line, and goes out FAR along it.
 func _fly(w: Walker4, b: Ball) -> void:
@@ -218,9 +282,8 @@ class Mote:
 ## light gathering in his hand and the motes along its line.
 class View extends Node3D:
 	const CAP := 360
-	## The tail's cards and m between them; sparks a landing throws; motes along a held aim and m between them.
-	const TAIL := 18
-	const GAP := 0.12
+	## The tail's length (m); sparks a landing throws; motes along a held aim and m between them.
+	const TAIL := 2.4
 	const SPARKS := 30
 	const AIM := 22
 	const AIM_GAP := 0.5
@@ -230,6 +293,8 @@ class View extends Node3D:
 	const SHED := 2.0
 	## Its light's range flying, and an ember's (m).
 	const RANGE := Vector2(9.0, 5.0)
+	## Seconds a landing's ring runs out over its stone.
+	const RING := 0.45
 
 	var cores: Array[MeshInstance3D] = []
 	var mats: Array[ShaderMaterial] = []
@@ -239,6 +304,7 @@ class View extends Node3D:
 	var _buf := PackedFloat32Array()
 	var _n := 0
 	var _rng := RandomNumberGenerator.new()
+	var _pips := Pips.new()
 
 	func _init() -> void:
 		transform = Transform3D(Pack4.TO_GODOT, Vector3.ZERO)
@@ -246,12 +312,14 @@ class View extends Node3D:
 		var ball := SphereMesh.new()
 		ball.radius = 1.0
 		ball.height = 2.0
-		ball.radial_segments = 32
-		ball.rings = 16
+		ball.radial_segments = 64
+		ball.rings = 32
 		# one more than MAX: the light in his hand
 		for i in MAX + 1:
 			var mat := ShaderMaterial.new()
 			mat.shader = CORE
+			mat.set_shader_parameter("ana", Slide4.ANA)
+			mat.set_shader_parameter("kata", Slide4.KATA)
 			var core := MeshInstance3D.new()
 			core.mesh = ball
 			core.material_override = mat
@@ -288,6 +356,10 @@ class View extends Node3D:
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.custom_aabb = AABB(Vector3.ONE * -1e4, Vector3.ONE * 2e4)
 		add_child(n)
+		var hud := CanvasLayer.new()
+		hud.layer = 5
+		hud.add_child(_pips)
+		add_child(hud)
 
 	func _exit_tree() -> void:
 		Lamp4.found = []
@@ -297,6 +369,7 @@ class View extends Node3D:
 		return p.w - (field.call(Vector3(p.x, p.y, p.z)) if field.is_valid() else Loft4.w)
 
 	func draw(sp: Spell4, w: Walker4) -> void:
+		_pips.show_of(sp)
 		if sp.balls.is_empty() and motes.is_empty() and sp.held == 0.0 and _n == 0 and not lights[MAX].visible:
 			return
 		_n = 0
@@ -321,6 +394,10 @@ class View extends Node3D:
 				var share := Spell4.radius(dw, MARK_R) / MARK_R
 				var c := Spell4.tint(dw, MARK_R)
 				_card(p + b.normal * 0.15, R * (1.6 + 5.0 * f) * share, c, 0.0, 0.5, 2.5 * f + 0.22 * (1.0 - u) * (1.0 - u), f)
+				# a ring runs out over the stone from where it met it
+				if b.t < RING:
+					var g := b.t / RING
+					_card(p + b.normal * 0.02, R * (1.0 + 7.0 * sqrt(g)) * share, c, 7.0, float(i) * 0.23, 2.2, g * g, _facing(b.normal))
 				var side := Slide4.ANA if dw > 0.0 else Slide4.KATA
 				_card(p + b.normal * 0.012, 0.6 * share, EMBER.lerp(side, 1.0 - share), 3.0, float(i) * 0.31 + 0.1, 1.8, u, _facing(b.normal))
 				# an older mark is its embers alone: each light alive costs a frame near 1 ms
@@ -333,15 +410,23 @@ class View extends Node3D:
 				cores[i].scale = Vector3.ONE * maxf(r, 1e-3)
 				var lc := c.srgb_to_linear()
 				mats[i].set_shader_parameter("tint", Vector3(lc.r, lc.g, lc.b))
-				_card(p, r * 3.4, c, 0.0, float(i) * 0.37, 2.0, 0.0)
-				for k in range(1, TAIL):
-					var s := k * GAP
-					if s > b.flown:
-						break
-					var q := b.at - b.dir * s
-					var dq := _dw(q, field)
-					var u := float(k) / TAIL
-					_card(Vector3(q.x, q.y, q.z), Spell4.radius(dq) * (1.0 - u) * 1.2, Spell4.tint(dq), 0.0, 0.0, 0.9 * (1.0 - u), 1.0)
+				mats[i].set_shader_parameter("dw", clampf(dw / R, -1.0, 1.0))
+				_card(p, r * 3.0, c, 4.0, float(i) * 0.37, 1.5, 0.0)
+				# the whole ball about its cut: the more of it lies beside his slice, the more its outline shows, and
+				# flies on there until its light no longer reaches
+				var off := absf(dw)
+				var beside := smoothstep(0.0, R, off) * (1.0 - smoothstep(R, REACH, off))
+				_card(p, R / 0.9, Slide4.ANA if dw > 0.0 else Slide4.KATA, 5.0, float(i) * 0.19, 1.3 * beside, 0.0)
+				# its tail, each end as wide as the slice cuts a ball there
+				var long := minf(TAIL, b.flown)
+				var q := b.at - b.dir * long
+				var rq := Spell4.radius(_dw(q, field))
+				var wide := maxf(r, rq)
+				if long > 0.05 and wide > 0.0:
+					var mid := (b.at + q) / 2.0
+					var half := Vector3(b.dir.x, b.dir.y, b.dir.z) * long / 2.0
+					_card(Vector3(mid.x, mid.y, mid.z), 1.0, Spell4.tint(_dw(mid, field)), 6.0, float(i) * 0.41, 1.1, r / wide,
+						Basis(half, Vector3(wide, 0, 0), Vector3(0, 0, 1)), rq / wide)
 				# none by his eye, where a mote is a disc
 				if b.flown > SHED:
 					var m := Mote.new()
@@ -393,7 +478,7 @@ class View extends Node3D:
 	## cuts a ball there, so a leaned line thins to nothing where it leaves his slice.
 	func _hand(sp: Spell4, w: Walker4, field: Callable) -> void:
 		var orb := cores[MAX]
-		orb.visible = sp.held > 0.0
+		orb.visible = sp.held > 0.0 and sp.left() > 0
 		lights[MAX].visible = orb.visible
 		if not orb.visible:
 			return
@@ -407,6 +492,12 @@ class View extends Node3D:
 		var lc := c.srgb_to_linear()
 		mats[MAX].set_shader_parameter("tint", Vector3(lc.r, lc.g, lc.b))
 		_card(p, 0.16 * g, c, 0.0, 0.2, 0.6 * g, 0.0)
+		# the lights he still holds turn about the one gathering
+		var b := w.basis()
+		for k in sp.left() - 1:
+			var a := sp.held * 3.0 + TAU * k / maxi(sp.left() - 1, 1)
+			var o := (b[0] * cos(a) + b[1] * sin(a)) * 0.05
+			_card(p + Vector3(o.x, o.y, o.z), 0.006, HOT, 1.0, 0.0, 2.0 * g, 0.3)
 		var l := lights[MAX]
 		l.position = p
 		l.light_color = c
@@ -440,9 +531,10 @@ class View extends Node3D:
 		var x := n.cross(Vector3(0, 0, 1) if absf(n.z) < 0.9 else Vector3(1, 0, 0)).normalized()
 		return Basis(x, n.cross(x), n)
 
-	## One card: a place, its half size, its colour, kind, seed, light and age's share (spell.gdshader).
-	func _card(at: Vector3, size: float, c: Color, kind: float, seed_: float, light: float, age: float, b := Basis.IDENTITY) -> void:
-		if _n >= CAP or size <= 0.0:
+	## One card: a place, its half size, its colour, kind, seed, light and age's share (spell.gdshader); a tail's basis is
+	## its half length along its line and its half width, end its end's share of that width.
+	func _card(at: Vector3, size: float, c: Color, kind: float, seed_: float, light: float, age: float, b := Basis.IDENTITY, end := 1.0) -> void:
+		if _n >= CAP or size <= 0.0 or light <= 0.0:
 			return
 		var o := _n * 20
 		_n += 1
@@ -455,8 +547,57 @@ class View extends Node3D:
 		_buf[o + 12] = lc.r
 		_buf[o + 13] = lc.g
 		_buf[o + 14] = lc.b
-		_buf[o + 15] = 1.0
+		_buf[o + 15] = end
 		_buf[o + 16] = kind
 		_buf[o + 17] = seed_
 		_buf[o + 18] = light
 		_buf[o + 19] = age
+
+## The lights he holds, low on the screen: a pip each, pale while held; one out in the world is hollow and fills as its
+## mark burns down; they shake when a cast is dry and fade when all are back.
+class Pips extends Control:
+	const GAP := 26.0
+	const SIZE := 7.0
+	## Seconds they stay after all are back.
+	const STAY := 2.0
+
+	var fill := PackedFloat32Array()
+	var dry := 0.0
+	var _full := INF
+
+	func _init() -> void:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fill.resize(MAX)
+		fill.fill(1.0)
+
+	## Each pip's share back in his hand: those he holds, then the lights out in the world, the oldest first.
+	func show_of(sp: Spell4) -> void:
+		var was := fill.duplicate()
+		for i in MAX:
+			var k := i - sp.left()
+			fill[i] = 1.0 if k < 0 else (sp.balls[k].t / MARK if sp.balls[k].landed else 0.0)
+		var none := sp.held > 0.0 and sp.left() == 0
+		dry = dry + Walker4.DT if none else 0.0
+		_full = _full + Walker4.DT if sp.left() == MAX and sp.held == 0.0 else 0.0
+		if fill != was or none or _full < STAY + 1.0:
+			queue_redraw()
+
+	func _draw() -> void:
+		var a := clampf(STAY + 1.0 - _full, 0.0, 1.0)
+		if a == 0.0:
+			return
+		var mid := Vector2(size.x / 2.0, size.y - 54.0)
+		for i in MAX:
+			var c := mid + Vector2((i - (MAX - 1) / 2.0) * GAP + (sin(dry * 50.0 + i) * 2.5 if dry > 0.0 else 0.0), 0.0)
+			var pts := PackedVector2Array([c + Vector2(0, -SIZE), c + Vector2(SIZE, 0), c + Vector2(0, SIZE), c + Vector2(-SIZE, 0)])
+			draw_colored_polygon(pts, Color(0.02, 0.03, 0.04, 0.6 * a))
+			if fill[i] >= 1.0:
+				draw_colored_polygon(pts, Color(HOT, a))
+			else:
+				var f := SIZE * sqrt(fill[i])
+				if f > 0.5:
+					draw_colored_polygon(PackedVector2Array([c + Vector2(0, -f), c + Vector2(f, 0), c + Vector2(0, f), c + Vector2(-f, 0)]),
+						Color(EMBER, 0.8 * a))
+				pts.append(pts[0])
+				draw_polyline(pts, Color(HOT, 0.55 * a) if dry == 0.0 else Color(EMBER, a), 1.5, true)

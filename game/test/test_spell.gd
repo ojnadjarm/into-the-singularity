@@ -162,10 +162,12 @@ func test_a_leaned_cast_passes_a_wall_that_blocks_at_his_w_and_lights_the_mark_b
 	sp.cast(Vector4(0.5, 0, 1.2, 0), Vector4(0, 1, 0, 0))
 	assert_eq(sp.lit(s, Vector4(4.99, 3.0, 1.2, 3.0)), 0.0, "a mark too far along w for any of them")
 
-func test_at_most_four_alive_one_more_and_the_oldest_goes_out() -> void:
+## T2363, the cost: he holds MAX lights; a cast takes one; with none left a cast is dry; a light is his again when its mark has burned out.
+func test_he_holds_four_lights_a_cast_takes_one_and_it_comes_back_when_its_mark_burns_out() -> void:
 	var s := _walled()
 	var w := Walker4.new(s, Vector4.ZERO, Vector3(0, 0, 1))
 	var sp := Spell4.new()
+	assert_eq(sp.left(), Spell4.MAX)
 	var first: Spell4.Ball
 	for n in 7:
 		_run(sp, w, {"cast": true}, 1)
@@ -173,8 +175,12 @@ func test_at_most_four_alive_one_more_and_the_oldest_goes_out() -> void:
 		if n == 0:
 			first = sp.balls[0]
 		assert_lte(sp.balls.size(), Spell4.MAX)
+		assert_eq(sp.left(), maxi(Spell4.MAX - n - 1, 0), "cast %d" % n)
 	assert_eq(sp.balls.size(), Spell4.MAX)
-	assert_does_not_have(sp.balls, first)
+	assert_has(sp.balls, first, "the oldest burns on: a fifth cast does not put it out")
+	assert_eq(w.events.count("cast"), Spell4.MAX)
+	assert_eq(w.events.count("dry"), 7 - Spell4.MAX, "with none left a cast is dry")
+	assert_null(sp.cast(Vector4.ZERO, Vector4(1, 0, 0, 0)))
 	assert_gt(Lamp4.found.size(), 0, "in flight and in its flash it finds the dust beside the cut")
 	_run(sp, w, {}, ceili(Spell4.EMBER_AT * Walker4.HZ) + 60)
 	assert_eq(Lamp4.found.size(), 0, "an ember finds none")
@@ -182,6 +188,10 @@ func test_at_most_four_alive_one_more_and_the_oldest_goes_out() -> void:
 	_run(sp, w, {}, ceili((Spell4.MARK + 1.0) * Walker4.HZ))
 	assert_eq(sp.balls.size(), 0, "their marks burn out")
 	assert_eq(Lamp4.found.size(), 0)
+	assert_eq(sp.left(), Spell4.MAX, "every light is his again")
+	_run(sp, w, {"cast": true}, 1)
+	_run(sp, w, {}, 2)
+	assert_eq(sp.balls.size(), 1, "and flies")
 
 func test_the_cast_key_through_the_input_map_and_the_player() -> void:
 	var p := Player4.new(_walled(), Vector4.ZERO)
@@ -258,3 +268,50 @@ func test_in_the_hall_a_cast_stops_on_the_first_stone_drawn_on_its_line() -> voi
 		assert_lt(ball.flown, first + 0.05, "line %s: through drawn stone" % d)
 		landed += 1
 	assert_gt(landed, 60, "lines with stone drawn on them")
+
+## T2363, the wick's room: in the hub, its card names the cast; its bot's path ends out, never in rock.
+func test_the_wick_room_loads_from_the_hub_and_its_path_ends_out() -> void:
+	var r := Hub.find("spell")
+	assert_not_null(r)
+	assert_has(Hub.rooms().map(func(x: Room4) -> String: return x.id), "spell")
+	assert_eq(Mechanic4.find("spell").room, "res://rooms/spell.gd")
+	var keys := Hub.keys(r)
+	assert_has(keys.map(func(k: Array) -> String: return k[1]), Hub.VERBS["cast"][1], "its card names the cast")
+	assert_has(keys.map(func(k: Array) -> String: return k[1]), "slide", "and the keys that lean it")
+	var s := r.space()
+	var w := r.play(r.path, func(v: Walker4) -> void: assert_true(s.is_free(v.feet, v.up), "in rock at %s" % v.feet))
+	assert_true(r.wick.lit, "the leaned cast lit the wick")
+	assert_almost_eq(r.door.shift, r.wick.open, E, "its door stepped aside")
+	assert_true(r.out(w), "not out, at %s" % w.feet)
+	assert_has(w.events, "wick")
+	assert_gt(r.mech().balls[0].at.w, r.SCREEN.y, "it landed beside the screen's w")
+
+## Only a leaned cast: the same path cast plain stops on the screen; walking, sliding and plain casts from every w he
+## can reach light nothing; no path part but the lean differs.
+func test_the_wick_room_is_solved_only_by_a_leaned_cast() -> void:
+	var r := Hub.find("spell")
+	var plain := r.path.map(func(p: Array) -> Array: return [p[0].merged({"slide": 0.0}, true), p[1]])
+	var w := r.play(plain)
+	var sp: Spell4 = r.mech()
+	assert_false(r.wick.lit, "a plain cast lit the wick")
+	assert_false(r.out(w), "out without the lean")
+	assert_almost_eq(sp.balls[0].at.x, r.STONE[9][0].x, 1e-2, "the plain cast stops on the screen")
+	assert_eq(sp.balls[0].at.w, 0.0)
+	# no cast at all
+	var walked := r.path.map(func(p: Array) -> Array: return [p[0].merged({"cast": false}, true), p[1]])
+	assert_false(r.out(r.play(walked)), "out without a cast")
+	# as far as he can slide either way, then every plain cast a look gives
+	var room := r.space().slide_room(r.start, r.up)
+	assert_lt(maxf(room.x, room.y), r.SCREEN.y, "he cannot slide past the screen's w")
+	for side in [-1.0, 1.0]:
+		for yaw in [-0.5, 0.0, 0.5]:
+			for pitch in [-0.3, 0.0, 0.4, 0.9]:
+				w = r.play([[{"slide": side}, 40], [{"yaw": yaw, "pitch": pitch}, 1], [{"cast": true}, 12], [{}, 400]])
+				assert_almost_eq(absf(w.feet.w), 0.3, 1e-3, "slid to his floor's end")
+				assert_false(r.wick.lit, "a plain cast from w %s, yaw %s pitch %s lit the wick" % [w.feet.w, yaw, pitch])
+				assert_eq(r.door.shift, 0.0)
+	# the lean alone opens it: too little meets the screen
+	w = r.play([[{"cast": true}, 2], [{"cast": true, "slide": 1.0}, 12], [{}, 200]])
+	assert_false(r.wick.lit, "a lean of %s passed the screen" % (12 * Spell4.LEAN * Walker4.DT))
+	w = r.play([[{"cast": true}, 2], [{"cast": true, "slide": 1.0}, 30], [{}, 200]])
+	assert_true(r.wick.lit)

@@ -1,13 +1,20 @@
 shader_type spatial;
-// The light spell's ball as his slice cuts it (Spell4): a white heart past white, its limb in the colour of the side
-// it lies on, veins of light turning over it.
+// The light spell's ball as his slice cuts it (Spell4): a ball of light in 4D, lit all through. The cut shows the
+// part of it his slice holds: through its middle a heart past white inside turning filaments; off its middle (dw)
+// only its outer shells, thinner and in the colour of the side it lies on; a crisp limb.
 render_mode unshaded, fog_disabled, shadows_disabled;
 
 uniform vec3 tint = vec3(1.0, 0.8, 0.5);
-// Over 1 it burns past white.
-uniform float heat = 2.0;
+// The cut's w off the ball's middle, a share of its radius (-1..1).
+uniform float dw = 0.0;
+// The colours of w's two ways: a filament takes the one of the side it has turned to.
+uniform vec3 ana : source_color = vec3(0.9, 0.64, 0.3);
+uniform vec3 kata : source_color = vec3(0.3, 0.55, 0.95);
+
+const int STEPS = 6;
 
 varying vec3 own;
+varying vec3 eye;
 
 float hash(vec3 p) {
 	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -25,15 +32,35 @@ float noise(vec3 p) {
 
 void vertex() {
 	own = VERTEX;
+	eye = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 }
 
 void fragment() {
+	vec3 d = normalize(own - eye);
+	// the chord of the cut the eye's line runs, in the ball's own radius
+	float cut = sqrt(max(0.0, 1.0 - dw * dw));
+	float chord = max(0.0, -2.0 * dot(own, d));
+	float c = cos(TIME * 0.7);
+	float s = sin(TIME * 0.7);
+	vec3 light = vec3(0.0);
+	for (int i = 0; i < STEPS; i++) {
+		vec3 q = (own + d * chord * (float(i) + 0.5) / float(STEPS)) * cut;
+		// its place in the 4D ball: how deep it lies, whichever way
+		float deep = sqrt(dot(q, q) + dw * dw);
+		// the filaments turn in the plane of x and w, so a cut off the middle shows other ones
+		float turned = q.x * s + dw * c;
+		vec3 p = vec3(q.x * c - dw * s, q.y, q.z) * 3.4 + vec3(0.0, TIME * 0.5, turned * 3.4);
+		vec3 hue = mix(tint, mix(kata, ana, smoothstep(-0.45, 0.45, turned)), 0.6);
+		float n = noise(p);
+		float vein = pow(1.0 - abs(2.0 * n - 1.0), 6.0);
+		float heart = exp(-deep * deep * 44.0);
+		float mid = exp(-pow((deep - 0.5) * 4.5, 2.0));
+		float skin = exp(-pow((deep - 0.9) * 9.0, 2.0));
+		light += vec3(1.0, 0.97, 0.92) * heart * 14.0 + hue * vein * (mid * 3.6 + skin * 2.0) + hue * hue * skin * 0.3;
+	}
+	light *= chord * cut / float(STEPS);
 	float face = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	float vein = noise(own * 3.5 + vec3(0.0, TIME * 1.7, TIME * 0.9)) * noise(own * 7.0 - vec3(TIME * 2.3, 0.0, TIME));
-	vein = smoothstep(0.1, 0.4, vein);
-	// light all through: filaments over a bright body, a heart past white, its limb deep in its colour
-	float heart = smoothstep(0.35, 1.0, face);
-	vec3 deep = pow(tint, vec3(3.0)) * 1.3;
-	vec3 c = mix(tint * (0.8 + 1.3 * vein), deep, pow(1.0 - face, 1.5)) + vec3(1.0, 0.98, 0.95) * heat * heart * heart;
-	ALBEDO = c * (0.9 + 0.1 * sin(TIME * 31.0));
+	// the limb: a thin bright line where the cut ends
+	float limb = pow(1.0 - face, 4.0) * 1.6 + smoothstep(0.32, 0.0, face) * 0.9;
+	ALBEDO = (pow(tint, vec3(3.0)) * 0.05 + light + tint * limb) * (0.94 + 0.06 * sin(TIME * 31.0));
 }

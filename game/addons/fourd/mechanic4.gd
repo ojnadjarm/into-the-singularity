@@ -5,7 +5,7 @@ extends RefCounted
 ## The registry, in order.
 const LIST := ["res://addons/fourd/slide4.gd", "res://addons/fourd/up4.gd", "res://addons/fourd/hold4.gd",
 	"res://addons/fourd/sow4.gd", "res://addons/fourd/wheel4.gd", "res://addons/fourd/blink4.gd", "res://addons/fourd/twist4.gd", "res://addons/fourd/growth4.gd", "res://addons/fourd/seal4.gd",
-	"res://addons/fourd/moth4.gd"]
+	"res://addons/fourd/moth4.gd", "res://addons/fourd/spell4.gd"]
 
 var id := ""
 var name := ""

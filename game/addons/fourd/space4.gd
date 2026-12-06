@@ -190,6 +190,8 @@ var beds: Array = []
 var swarms: Array = []
 ## Wheels that turn a body through w (Wheel4.Wheel, M11).
 var wheels: Array = []
+## Wicks a landed light lights (Spell4.Wick, M4).
+var wicks: Array = []
 ## The slice's w over a point while he walks a bent slice (Twist4), else none: his body is then asked place by place at
 ## the w there, with no thickness along w.
 var field := Callable()

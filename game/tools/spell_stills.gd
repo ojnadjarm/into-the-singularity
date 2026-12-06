@@ -40,8 +40,9 @@ func _ready() -> void:
 			if not p.shock.hold():
 				p.step()
 			if t in shots:
-				print("SPELL t %d w %.2f lean %.2f balls %s" % [t, p.walker.feet.w, sp.lean, sp.balls.map(func(b: Spell4.Ball) -> String:
-					return "%s%s" % ["landed " if b.landed else "", b.at])])
+				print("SPELL t %d w %.2f lean %.2f balls %s wicks %s" % [t, p.walker.feet.w, sp.lean, sp.balls.map(func(b: Spell4.Ball) -> String:
+					return "%s%s" % ["landed " if b.landed else "", b.at]), p.walker.space.wicks.map(func(k: Spell4.Wick) -> String:
+					return "%s door %.2f" % ["lit" if k.lit else "cold", k.door.shift])])
 				await _save("%s/%s-%03d.jpg" % [out, name, t], 3)
 			if loop.size() == 2 and t >= loop[0] and t < loop[0] + loop[1]:
 				DirAccess.make_dir_recursive_absolute("%s/loop-%s" % [out, name])
@@ -60,10 +61,10 @@ func _save(path: String, frames: int) -> void:
 		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(path, 0.93)
 
-## GPU ms (median of 5 turns of 90 frames, by turns): at rest, MAX marks burning, casting every 10 ticks (MAX alive: in
-## flight, flashing, burning) with Shock4 off, and the same with its answer to every landing.
+## GPU ms (median of 5 turns, by turns): at rest, MAX marks burning, MAX cast in a burst (the 60 frames they fly, land
+## and flash in), casting every 10 ticks with Shock4 off, and the same with its answer to every landing.
 func _cost(p: Player4, sp: Spell4) -> void:
-	var ms := {"rest": [], "marks": [], "cast": [], "shock": []}
+	var ms := {"rest": [], "marks": [], "burst": [], "cast": [], "shock": []}
 	var most := 0
 	for turn in 5:
 		for c in ms:
@@ -71,19 +72,19 @@ func _cost(p: Player4, sp: Spell4) -> void:
 			Shock4.on = c == "shock"
 			var s := 0.0
 			for f in 160:
-				if c in ["cast", "shock"] or (c == "marks" and f < 40):
+				if c in ["cast", "shock"] or (c in ["marks", "burst"] and f < 40):
 					Kit.key(KEY_C, f % 10 < 5)
 					Input.flush_buffered_events()
 				if not p.shock.hold():
 					p.step()
 				await RenderingServer.frame_post_draw
-				if f >= 70:
+				if (f >= 10 and f < 70) if c == "burst" else f >= 70:
 					s += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
 					most = maxi(most, sp.balls.size())
 			Kit.key(KEY_C, false)
 			Input.flush_buffered_events()
-			ms[c].append(s / 90.0)
+			ms[c].append(s / (60.0 if c == "burst" else 90.0))
 	for c in ms:
 		ms[c].sort()
-	print("SPELL cost gpu_ms rest %.2f marks +%.2f cast +%.2f cast_and_shock +%.2f alive %d size %s turns %s" % [ms.rest[2], ms.marks[2] - ms.rest[2], ms.cast[2] - ms.rest[2],
+	print("SPELL cost gpu_ms rest %.2f marks +%.2f burst +%.2f cast +%.2f cast_and_shock +%.2f alive %d size %s turns %s" % [ms.rest[2], ms.marks[2] - ms.rest[2], ms.burst[2] - ms.rest[2], ms.cast[2] - ms.rest[2],
 		ms.shock[2] - ms.rest[2], most, get_viewport().size, ms])

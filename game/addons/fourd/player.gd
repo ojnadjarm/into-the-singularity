@@ -27,7 +27,9 @@ func _init(space: Space4, feet: Vector4, up := Vector3(0, 0, 1)) -> void:
 	_hood.hold = _of(Hold4)
 	_of(Moth4).hood = _hood
 	# first: held, it takes the slide before the walker and the others
-	mechanics.insert(0, Spell4.new())
+	var spell := _of(Spell4)
+	mechanics.erase(spell)
+	mechanics.insert(0, spell)
 
 func _ready() -> void:
 	add_child(camera)

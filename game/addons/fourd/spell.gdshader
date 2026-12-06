@@ -1,10 +1,13 @@
 shader_type spatial;
 // The light spell's light in the air and on stone (Spell4's multimesh): INSTANCE_CUSTOM.x the kind (0 a glow, 1 a
-// spark, 2 a mote: cards facing the eye; 3 a mark lying on its stone), y its seed, z its light, w its age's share (a glow's: its heart's share).
+// spark, 2 a mote, 4 a ball's corona, 5 its whole outline: cards facing the eye; 3 a mark and 7 a landing's ring, lying
+// on their stone; 6 a tail along its line), y its seed, z its light, w its age's share (a glow's: its heart's share;
+// a tail's: its head's width, its end's in COLOR.a).
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
 
 varying flat vec4 own;
 varying flat vec3 col;
+varying flat float end;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -20,7 +23,14 @@ float noise(vec2 p) {
 void vertex() {
 	own = INSTANCE_CUSTOM;
 	col = COLOR.rgb;
-	if (own.x < 2.5) {
+	end = COLOR.a;
+	if (own.x > 5.5 && own.x < 6.5) {
+		// a tail: along its line, turned about it to face the eye
+		vec3 o = MODEL_MATRIX[3].xyz;
+		vec3 along = MODEL_MATRIX[0].xyz;
+		vec3 side = normalize(cross(along, INV_VIEW_MATRIX[3].xyz - o)) * length(MODEL_MATRIX[1].xyz);
+		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(along, 0.0), vec4(side, 0.0), vec4(cross(normalize(along), side), 0.0), vec4(o, 1.0));
+	} else if (own.x < 2.5 || (own.x > 3.5 && own.x < 5.5)) {
 		float s = length(MODEL_MATRIX[0].xyz);
 		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0] * s, INV_VIEW_MATRIX[1] * s, INV_VIEW_MATRIX[2] * s, MODEL_MATRIX[3]);
 	}
@@ -45,6 +55,28 @@ void fragment() {
 		// a mote hanging where the ball went by: it twinkles and goes out
 		a = (1.0 - smoothstep(0.2, 1.0, r)) * (0.55 + 0.45 * sin(TIME * (5.0 + 9.0 * own.y) + 40.0 * own.y));
 		a *= 1.0 - smoothstep(0.5, 1.0, own.w);
+	} else if (own.x > 3.5 && own.x < 4.5) {
+		// a ball's corona: nothing over its cut (the card is 3 of its radius), a tight fall off its limb, two fans
+		// of thin rays turning against each other
+		float off = max(r * 3.0 - 1.0, 0.0);
+		float ang = atan(p.y, p.x);
+		float rays = pow(0.5 + 0.5 * cos(7.0 * ang + own.y * 6.2832 + TIME * 0.9), 6.0) + 0.6 * pow(0.5 + 0.5 * cos(11.0 * ang - TIME * 1.3), 10.0);
+		a = step(1.0, r * 3.0) * (0.55 * exp(-off * 5.0) + 0.5 * rays * exp(-off * 2.2) + 0.12 * exp(-off * 1.1));
+		a *= 1.0 - smoothstep(0.8, 1.0, r);
+	} else if (own.x > 4.5 && own.x < 5.5 || own.x > 6.5) {
+		// the whole ball's outline about its cut (what of it lies beside his slice), a landing's ring: a thin line,
+		// dashes turning along it
+		float ang = atan(p.y, p.x);
+		float dash = 0.55 + 0.45 * cos(16.0 * ang + TIME * 1.6 + own.y * 6.2832);
+		a = exp(-pow((r - 0.9) * 34.0, 2.0)) * dash + 0.25 * exp(-pow((r - 0.9) * 7.0, 2.0));
+		a *= 1.0 - own.w;
+	} else if (own.x > 5.5) {
+		// a tail: its head's width at one end, its end's at the other; light runs down it
+		float u = UV.x;
+		float wide = max(mix(end, own.w, u), 1e-3);
+		float y = abs(p.y) / wide;
+		float run = 0.6 + 0.4 * noise(vec2(u * 9.0 + TIME * 7.0, p.y * 4.0 + own.y * 9.0));
+		a = (exp(-y * y * 3.0) * 0.5 + exp(-y * y * 40.0)) * step(y, 1.6) * u * u * run;
 	} else {
 		// a mark: a white heart that cools to embers in the stone's cracks, a ring where the ball met it
 		float ang = atan(p.y, p.x);

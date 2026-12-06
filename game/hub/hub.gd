@@ -12,7 +12,7 @@ const OCHRE := Color(0.9, 0.64, 0.3)
 const INK := Color(0.05, 0.06, 0.08)
 ## Path verbs as [input actions, word]; "use" takes its word from the room's mechanic.
 const VERBS := {"slide": [["slide_ana", "slide_kata"], "slide"], "use": [["use"], ""], "alt": [["stake"], "stake"],
-	"turn": [["bend"], "hold to tip"], "blink": [["blink"], "hold to blink"]}
+	"turn": [["bend"], "hold to tip"], "blink": [["blink"], "hold to blink"], "cast": [["cast"], "hold: E / Q lean it, let go"]}
 ## Pad labels by button and by axis.
 const PAD := {JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y", JOY_BUTTON_LEFT_SHOULDER: "LB",
 	JOY_BUTTON_RIGHT_SHOULDER: "RB"}
