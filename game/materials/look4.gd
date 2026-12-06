@@ -65,7 +65,7 @@ const MATERIALS := {
 	"step": {"color": Color(0.154, 0.158, 0.169), "layers": [WET, PALE], "lip": 1.2},
 	"root": {"color": Color(0.042, 0.03, 0.021), "layers": [[Color(0.13, 0.095, 0.06), Vector3(2.5, 2.5, 0.7), 0.5, 0.7, 0.35],
 		[Color(0.012, 0.009, 0.008), Vector3(1.3, 1.3, 1.3), 0.55, 0.72, 0.4]]},
-	"dark": {"color": Color(0.004, 0.005, 0.007), "rough": 1.0, "paint": 0.0},
+	"dark": {"color": Color(0.004, 0.005, 0.007), "rough": 1.0, "paint": 0.0, "pit": 1.0},
 	"wood": {"color": Color(0.07, 0.04, 0.022), "rough": 0.7},
 	"bone": {"color": Color(0.42, 0.4, 0.35), "rough": 0.55},
 	"iron": {"color": Color(0.03, 0.03, 0.034), "rough": 0.45, "metal": 0.8},
@@ -153,6 +153,7 @@ static func dress(body: Loft4, material: String) -> void:
 	# a root drawn by distance is a few pixels across: no stroke fits on it
 	mat.set_shader_parameter("paint", m.get("paint", 1.0) * paint * (0.0 if body.visibility_range_end > 0.0 else 1.0))
 	mat.set_shader_parameter("lip", m.get("lip", 0.45))
+	mat.set_shader_parameter("pit", m.get("pit", 0.0))
 	var layers: Array = m.get("layers", [])
 	for i in layers.size():
 		var l: Array = layers[i]

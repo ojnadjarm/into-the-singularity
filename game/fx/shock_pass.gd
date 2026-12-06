@@ -7,7 +7,7 @@ const SHADER := preload("res://fx/shock.glsl")
 const COPY := preload("res://atmos/lens_copy.glsl")
 
 ## Up to 3 shells, each [middle or a plane's normal (world), radius or the plane's place along its normal (world),
-## m wide, bend, light, end (+ 4: a plane)]; the lens, the rings' height and phase; the rings' middle (world) and
+## m wide, bend, light, end (+ 4: a plane)]; the lens, the rings' height and phase, the slam; the rings' middle (world) and
 ## [rad a m, round middle (m), m where they start to end, m where they end, light]: they take the third shell's place.
 ## Whole values replaced by Shock4, read on the render thread.
 var shells: Array = []
@@ -33,7 +33,7 @@ func _init() -> void:
 
 ## Anything bends now.
 func busy() -> bool:
-	return not shells.is_empty() or term.x != 0.0 or term.y != 0.0
+	return not shells.is_empty() or term.x != 0.0 or term.y != 0.0 or term.w != 0.0
 
 func _make() -> void:
 	_shader = _rd.shader_create_from_spirv(SHADER.get_spirv())
@@ -60,7 +60,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	var now := shells
 	var t := term
 	var g := rings
-	if not _pipe.is_valid() or (now.is_empty() and t.x == 0.0 and t.y == 0.0):
+	if not _pipe.is_valid() or (now.is_empty() and t.x == 0.0 and t.y == 0.0 and t.w == 0.0):
 		return
 	var buffers := data.get_render_scene_buffers() as RenderSceneBuffersRD
 	var scene := data.get_render_scene_data() as RenderSceneDataRD
@@ -88,7 +88,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 		a.append_array([v.x, v.y, v.z, s[1] - cam.origin.dot(s[0]) if plane else s[1]])
 		b.append_array([s[2], s[3], s[4], s[5]])
 	var pc := a + b
-	pc.append_array([proj.x.x, proj.y.y, proj.z.z, proj.w.z, t.x, t.y, t.z, 0.0])
+	pc.append_array([proj.x.x, proj.y.y, proj.z.z, proj.w.z, t.x, t.y, t.z, t.w])
 	var color := buffers.get_color_layer(0)
 	if size != _size:
 		if _copy.is_valid():

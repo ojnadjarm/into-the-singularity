@@ -17,6 +17,18 @@ uniform vec3 scale_b = vec3(1.0);
 uniform vec3 band_b = vec3(0.0);
 // The rig's lamps' light baked at each vertex (CUSTOM2: their light's vector, their mean energy; film/hall/export.py
 // bake) and their linear colour: one more lamp as light() takes one.
+// T2367: the rock past a room's w (Look4's "dark"): on a bent slice it ends on a clean line where the slice leaves it
+// and is drawn as the depth it stands under the slice, a line each PIT.x of w and a strong one each PIT.y, in the
+// end's colour, gone PIT_DEEP of w down, and its mouth glows PIT_MOUTH m in from the line: a pit charted, not strokes
+// peeled over metres of a shallow bowl. Its faces are
+// drawn PIT_IN m inside its box: clear of the bent rooms' stones, which stand as far off their wall as the box does
+// (film/hall/rooms/bent.py's OUT + PROUD) and showed through it in patches.
+uniform float pit = 0.0;
+const float PIT_IN = 0.03;
+const vec2 PIT = vec2(0.05, 0.25);
+const float PIT_DEEP = 0.9;
+const vec3 PIT_LIGHT = vec3(0.1, 0.5, 0.16);
+const float PIT_MOUTH = 0.22;
 uniform bool baked = false;
 uniform vec3 lamp = vec3(0.0);
 
@@ -45,6 +57,7 @@ void vertex() {
 	VERTEX = twist_kind == 0 ? seam_cut(VERTEX, CUSTOM0.xy, IN_SHADOW_PASS) : loft_bent(VERTEX, CUSTOM0.xy, g);
 	thin = 1.0;
 	if (marked == 2 && CUSTOM3.w > 0.0 && marks > 0.0) VERTEX = rod_wide(VERTEX, CUSTOM3.xyz, MODELVIEW_MATRIX, PROJECTION_MATRIX, VIEWPORT_SIZE, thin);
+	if (pit > 0.0) VERTEX -= sign(VERTEX - box_at - 0.5 * box_size) * PIT_IN;
 	place = VERTEX;
 	gone = g;
 	part = CUSTOM1.x;
@@ -67,7 +80,7 @@ void fragment() {
 	float over = seam_over(place, gone, end);
 	float line = SEAM_PX * length(vec2(dFdx(over), dFdy(over)));
 #ifdef SEAM
-	if (over > SEAM_PEEL) discard;
+	if (over > (pit > 0.0 && twist_kind != 0 ? 0.0 : SEAM_PEEL)) discard;
 #endif
 	// first, so only its one factor lives through the paint
 	float drawn_on = 1.0;
@@ -117,6 +130,18 @@ void fragment() {
 	ROUGHNESS = clamp(rough + GLOSS * lean.z, 0.05, 1.0);
 	METALLIC = metal;
 	EMISSION = albedo * emission + SEAM_EMBER * (1.0 - left) * (1.0 - left) * (end > 0.0 ? ANA : KATA);
+	if (pit > 0.0 && twist_kind != 0 && over <= 0.0) {
+		// lines too near each other for the pixel fade out (no moire far down a steep bowl)
+		float f = -over / PIT.x;
+		float px = fwidth(f);
+		float fine = (1.0 - smoothstep(0.0, 1.5 * px, abs(fract(f + 0.5) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, px));
+		float g = -over / PIT.y;
+		px = fwidth(g);
+		float strong = (1.0 - smoothstep(0.0, 1.5 * px, abs(fract(g + 0.5) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, px));
+		// m in from the line along the face
+		float in_m = -over * mpp / max(length(vec2(dFdx(over), dFdy(over))), 1e-6);
+		EMISSION += pit * (end > 0.0 ? ANA : KATA) * ((PIT_LIGHT.x * fine + PIT_LIGHT.y * strong) * exp(over / PIT_DEEP) + PIT_LIGHT.z * exp(-in_m / PIT_MOUTH));
+	}
 	if (bare) {
 		// the dark ground the brush left bare: a hole there would cost a room 5 ms
 		ALBEDO = vec3(0.0);

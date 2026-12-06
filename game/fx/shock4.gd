@@ -4,8 +4,9 @@ extends Node
 ## does along w, shown: a hit-stop, his camera thrown on springs (FOV, a push, a roll, a nod), and space bent by
 ## ShockPass. One language: his slice moving along w sends shells of bent space from his feet, outward ana, inward
 ## kata (a slide: a train of rings; a blink: one great one behind the cut, a plane of light crossing the room the
-## seam's way; a refusal: one that meets stone and comes back); a slice bent stands in rings, one each share of a unit
-## of w it rises (a bowl's about its middle, a bend's from its stake to the crease at its reach).
+## seam's way; a refusal: one that meets stone and comes back, and his view shut between two slabs of that stone for the
+## stop, T2367); a slice bent stands in rings, one each share of a unit of w it rises (a bowl's about its middle, a
+## bend's from its stake to the crease at its reach). The Fall answers every beat (Fall4.beat).
 
 ## FOURD_SHOCK=off: none of it (a check's before).
 static var on := OS.get_environment("FOURD_SHOCK") != "off"
@@ -14,11 +15,11 @@ static var on := OS.get_environment("FOURD_SHOCK") != "off"
 const WAY := Vector3(0.7, 0.42, 0.58)
 ## A beat: ticks stopped; impulses on his FOV (deg/s), push (m/s back), roll and nod (rad/s); its shell [from, to (m),
 ## s, m wide, bend, light, ease]: from his feet, by the end's sign (kata: run backward); back: it goes and comes back;
-## lens: a kick on his view's bulge (under 0 a pinch).
+## lens: a kick on his view's bulge (under 0 a pinch); slam: how far his view shuts (1: to a slit).
 const BEATS := {
 	"blink": {"stop": 2, "fov": 260.0, "push": 1.6, "shell": [0.6, 15.0, 1.0, 1.1, 0.5, 0.8, 1.6]},
-	"refused": {"stop": 3, "fov": -220.0, "push": -2.4, "roll": 2.2, "lens": -9.0, "back": true, "shell": [0.4, 5.0, 0.5, 0.5, 1.8, 0.35, 0.6]},
-	"walled": {"stop": 1, "fov": -90.0, "push": -1.0, "roll": 1.0, "lens": -4.0, "back": true, "shell": [0.3, 2.4, 0.32, 0.35, 1.2, 0.6, 0.6]},
+	"refused": {"stop": 5, "fov": -340.0, "push": -2.4, "roll": 3.4, "lens": -12.0, "slam": 1.0, "back": true, "shell": [0.4, 7.0, 0.55, 0.7, 2.6, 1.4, 0.6]},
+	"walled": {"stop": 2, "fov": -140.0, "push": -1.0, "roll": 1.6, "lens": -6.0, "slam": 0.5, "back": true, "shell": [0.3, 3.2, 0.36, 0.45, 1.8, 1.0, 0.6]},
 	"stake": {"stop": 2, "fov": 70.0, "nod": -1.4, "shell": [0.0, Twist4.R, 0.6, 0.45, 1.0, 0.55, 2.4]},
 	"pull": {"stop": 1, "fov": -60.0, "nod": 0.9, "shell": [Twist4.R, 0.0, 0.35, 0.45, 0.8, 0.5, 0.6]},
 	"leave": {"stop": 1, "nod": -0.7, "shell": [0.0, 4.0, 0.5, 0.4, 0.6, 0.5, 2.0]},
@@ -49,6 +50,8 @@ const RINGS := Vector3(0.09, 2.0, 0.25)
 const BOWL_FAR := Vector3(9.0, 16.0, 1.0)
 ## The crease at a stake's reach at the steepest bend: m wide, bend, light.
 const CREASE := Vector3(0.5, 1.6, 1.4)
+## The share of a slam his view opens a tick, once the stop is over.
+const OPEN := 0.2
 ## A seal farther than this along w from him wakes unseen.
 const SEAL_W := 1.5
 
@@ -111,6 +114,8 @@ var stop := 0
 var lens := 0.0
 var lean := 0.0
 var train := 0.0
+## How far his view is shut (a refusal), signed by the end he tried.
+var shut := 0.0
 var phase := 0.0
 var _crease: Array = []
 ## The rings now: their middle (world), ShockPass.rings, their height (m, signed by the end), their phase.
@@ -126,7 +131,11 @@ var _fov0 := 75.0
 var _thrown := false
 var _env: WorldEnvironment
 
+func _init() -> void:
+	beat.connect(Fall4.beat)
+
 func _exit_tree() -> void:
+	Fall4.still()
 	if is_instance_valid(_env) and _env.compositor:
 		_env.compositor.compositor_effects = _env.compositor.compositor_effects.filter(func(e: CompositorEffect) -> bool: return e != effect)
 
@@ -167,7 +176,7 @@ func tick(w: Walker4, i: Intent, mechanics: Array) -> void:
 				_cut(feet, signf(_dial))
 				jumped = true
 			"refused":
-				fire(e, feet, 0.0)
+				fire(e, feet, signf(_dial))
 				jumped = true
 			"stake", "pull":
 				fire(e, Pack4.TO_GODOT * Vector3(twist.stake.x, twist.stake.y, twist.stake.z), 0.0)
@@ -185,7 +194,7 @@ func tick(w: Walker4, i: Intent, mechanics: Array) -> void:
 	# a slide (or a dial turned) asked and the slice still: the wall along w, said once
 	var walled := i.slide != 0.0 and dw == 0.0 and not (blink and blink.held) and not (twist and (twist.staked or twist.stay))
 	if walled and not _walled and train != 0.0:
-		fire("walled", feet, 0.0)
+		fire("walled", feet, signf(i.slide))
 	_walled = walled
 	var speed := 0.0 if jumped else clampf(dw / (Walker4.SLIDE * Walker4.DT), -1.0, 1.0)
 	train = lerpf(train, speed, 0.18)
@@ -232,6 +241,8 @@ func fire(kind: String, at: Vector3, end: float) -> void:
 	roll.v += b.get("roll", 0.0) * (-1.0 if end < 0.0 else 1.0)
 	nod.v += b.get("nod", 0.0)
 	kick.v += b.get("lens", 0.0)
+	if b.has("slam"):
+		shut = maxf(absf(shut), b.slam) * (-1.0 if end < 0.0 else 1.0)
 	if b.has("shell"):
 		var s: Array = b.shell
 		var sh := Shell.new()
@@ -288,6 +299,9 @@ func _advance() -> void:
 	var dt := Walker4.DT
 	for s in [fov, push, roll, nod, kick]:
 		s.step(dt)
+	Fall4.step(dt)
+	if stop <= 0 and shut != 0.0:
+		shut = 0.0 if absf(shut) < 0.02 else shut * (1.0 - OPEN)
 	for sh in shells:
 		sh.t += dt
 	shells = shells.filter(func(sh: Shell) -> bool: return sh.t < sh.life)
@@ -298,7 +312,7 @@ func _advance() -> void:
 		rows.append(sh.row())
 	effect.feet = _rings[0] if _rings else _feet
 	effect.rings = _rings[1] if _rings else effect.rings
-	effect.term = Vector4(lens + kick.x, _rings[2] if _rings else 0.0, _rings[3] if _rings else 0.0, 0.0)
+	effect.term = Vector4(lens + kick.x, _rings[2] if _rings else 0.0, _rings[3] if _rings else 0.0, shut)
 	effect.shells = rows.slice(maxi(0, rows.size() - 3))
 	if effect.busy():
 		_attach()
