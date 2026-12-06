@@ -217,3 +217,44 @@ func test_its_light_finds_dust_farther_along_w_than_his_lamp_does() -> void:
 	assert_eq(Lamp4.dust(span, 0.5 - Spell4.DUST, Spell4.DUST), 0.0)
 	assert_eq(Lamp4.dust(span, 0.0, 0.3), 0.0, "his lamp at w 0 does not")
 	assert_gt(Lamp4.dust(span, 0.0, Spell4.DUST), 0.0)
+
+## T2363: the hall draws stone no one walks (walls, ruins) that its colliders leave out; a cast stops on it too.
+func test_in_the_hall_a_cast_stops_on_the_first_stone_drawn_on_its_line() -> void:
+	var r := Hub.find("")
+	var w := r.walker()
+	for t in 70:
+		var i := Intent.new()
+		i.fwd = 1.0
+		w.tick(i)
+	var e := w.eye()
+	var a := Vector3(e.x, e.y, e.z)
+	var cuts := []
+	for lo in Pack4.read("res://pack/chamber.glb").lofts:
+		if lo.drawn and lo.material in ["stone", "step", "iron", "root"]:
+			var v := Loft4.cut(lo, e.w)
+			if not v.is_empty():
+				cuts.append([lo.tris, v])
+	seed(3)
+	var landed := 0
+	for n in 200:
+		var d := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)).normalized()
+		var first := INF
+		for c in cuts:
+			var tris: PackedInt32Array = c[0]
+			var v: PackedVector3Array = c[1]
+			for t in range(0, tris.size(), 3):
+				var h = Geometry3D.ray_intersects_triangle(a, d, v[tris[t]], v[tris[t + 1]], v[tris[t + 2]])
+				if h != null:
+					first = minf(first, a.distance_to(h))
+		if first > 40.0:
+			continue
+		var sp := Spell4.new()
+		var ball := sp.cast(e, Vector4(d.x, d.y, d.z, 0.0))
+		for t in 400:
+			sp.step(w, Intent.new())
+			if ball.landed:
+				break
+		assert_true(ball.landed and ball.t < Spell4.MARK, "line %s flew past the stone drawn %.2f m along it" % [d, first])
+		assert_lt(ball.flown, first + 0.05, "line %s: through drawn stone" % d)
+		landed += 1
+	assert_gt(landed, 60, "lines with stone drawn on them")

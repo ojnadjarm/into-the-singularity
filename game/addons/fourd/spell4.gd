@@ -81,8 +81,12 @@ static func aim(fwd: Vector3, lean_: float) -> Vector4:
 	var f := fwd.normalized() * cos(lean_)
 	return Vector4(f.x, f.y, f.z, sin(lean_))
 
-## How far from `from` along dir the air ends at the first rock, or far.
+## How far from `from` along dir the air ends at the first rock, a collider or stone only drawn, or far.
 static func first_rock(space: Space4, from: Vector4, dir: Vector4, far: float) -> float:
+	var t := _first_solid(space, from, dir, far)
+	return space.drawn.first(from, dir, t) if space.drawn else t
+
+static func _first_solid(space: Space4, from: Vector4, dir: Vector4, far: float) -> float:
 	var t := 0.0
 	while t < far:
 		var u := minf(t + STEP, far)
@@ -99,6 +103,8 @@ static func first_rock(space: Space4, from: Vector4, dir: Vector4, far: float) -
 
 ## The face the air at p lies before: away from the rock beside it, back along dir when there is none.
 static func face(space: Space4, p: Vector4, dir: Vector4) -> Vector3:
+	if space.drawn and space.drawn.at.distance_to(Vector3(p.x, p.y, p.z)) < 0.02:
+		return space.drawn.normal
 	var n := Vector3.ZERO
 	for a in 3:
 		for s in [-1.0, 1.0]:
@@ -127,6 +133,8 @@ func line(w: Walker4) -> Vector4:
 
 func before(w: Walker4, i: Intent) -> void:
 	if i.cast:
+		if held == 0.0 and w.space.drawn:
+			w.space.drawn.warm()
 		held += Walker4.DT
 		lean = clampf(lean + i.slide * LEAN * Walker4.DT, -LEAN_MAX, LEAN_MAX)
 		i.slide = 0.0

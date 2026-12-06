@@ -193,6 +193,8 @@ var wheels: Array = []
 ## The slice's w over a point while he walks a bent slice (Twist4), else none: his body is then asked place by place at
 ## the w there, with no thickness along w.
 var field := Callable()
+## The stone its pack draws with no collider (the hall's walls and ruins), or null: a light lands on it (Spell4).
+var drawn: Drawn4
 var air: Array[Box] = []
 var _grid := {}
 var _air_grid := {}
@@ -210,6 +212,7 @@ static func read(path: String) -> Space4:
 	var s := Space4.new()
 	for b in d["boxes"]:
 		s.add(Box.new(Vector4(b[0], b[1], b[2], b[3]), Vector4(b[4], b[5], b[6], b[7])))
+	s.drawn = Drawn4.of(path.get_basename() + ".glb")
 	return s
 
 ## Spans for n steps: step i on w0 + dw (i + 0.5) +- hw.
