@@ -1,0 +1,151 @@
+extends GutTest
+## T2361: the follow camera never shows him through or inside what is drawn: on the hall's stair the dressing between it and his eye thins
+## off, the blink room opens on him seen from behind, and on the way out of the slide, blink and bowl rooms (the slide's turn too) it stands
+## clear of stone and sees him. Each played as the demo plays it (tools/demo/demo.gd's segments).
+
+const MAIN := preload("res://main.tscn")
+const DEMO := preload("res://tools/demo/demo.gd")
+## m of girth the camera keeps from stone, as its near plane's corners need; m short of his eye the dressing may stand, and m over his
+## tread it stands to be in the way (litter on the floor is not).
+const GIRTH := 0.2
+const SHORT := 0.4
+const LOW := 0.3
+var main: Node
+var _size: Vector2i
+
+func before_each() -> void:
+	# the game's own frame (a headless run is 64 px square): the view's width is what the camera sees
+	_size = get_window().size
+	get_window().size = Vector2i(1280, 720)
+	main = MAIN.instantiate()
+	add_child_autofree(main)
+
+func after_each() -> void:
+	get_window().size = _size
+
+## The demo's segment key played from its room's start in the follow view: its ticks, [intent, look] each.
+func _segment(key: String) -> Array:
+	var s: Array
+	for x in DEMO.SEGMENTS:
+		if x[0] == key:
+			s = x
+	if s[1] != "":
+		main.play(Hub.find(s[1]))
+	main.bearer.follows = true
+	var parts := []
+	for p in s[5]:
+		for q in main.room.path if p is String else [p]:
+			parts.append(q)
+	var d := DEMO.new()
+	var ticks: Array = d._ticks(parts)
+	d.free()
+	return ticks.filter(func(t: Array) -> bool: return not t[0].has("view"))
+
+## One tick of the player and the follow view, as the game steps them.
+func _tick(t: Array) -> void:
+	var p: Player4 = main.player
+	var i := Intent.new()
+	i.fwd = t[0].get("fwd", 0.0)
+	i.slide = t[0].get("slide", 0.0)
+	i.yaw = t[1].x
+	i.pitch = t[1].y
+	for k in ["use", "blink", "turn", "alt", "lamp", "cast"]:
+		i.set(k, t[0].get(k, false))
+	for m in p.mechanics:
+		m.before(p.walker, i)
+	p.walker.tick(i)
+	for m in p.mechanics:
+		m.step(p.walker, i)
+	p._place()
+	main.bearer._physics_process(1.0 / 60.0)
+	main.bearer._process(1.0 / 60.0)
+
+func _eye() -> Vector3:
+	var e: Vector4 = main.player.walker.eye()
+	return Pack4.TO_GODOT * Vector3(e.x, e.y, e.z)
+
+## Stone at a point of the slice drawn.
+func _solid(at: Vector3) -> bool:
+	var p := Pack4.TO_GODOT.inverse() * at
+	return main.player.walker.space.solid(Vector4(p.x, p.y, p.z, Loft4.w))
+
+## Stone on the line a to b (10 cm steps).
+func _blocked(a: Vector3, b: Vector3) -> bool:
+	var n := ceili(a.distance_to(b) / 0.1)
+	for k in range(1, n):
+		if _solid(a.lerp(b, float(k) / n)):
+			return true
+	return false
+
+## Stone within GIRTH of the camera (across its view and along it).
+func _grazes(cam: Camera3D) -> bool:
+	var b := cam.global_basis
+	for o in [Vector3.ZERO, b.x, -b.x, b.y, -b.y, b.z, -b.z]:
+		if _solid(cam.global_position + o * GIRTH):
+			return true
+	return false
+
+func test_on_the_hall_stair_no_dressing_stands_between_the_follow_camera_and_his_eye() -> void:
+	var ticks := _segment("hall")
+	var plan := Dress4.of(main.room)
+	var view: BearerView = main.bearer
+	var seen := {}
+	for k in ticks.size():
+		_tick(ticks[k])
+		if not k in [300, 320, 360, 400, 440, 480]:
+			continue
+		# on the walk down a piece coming into the way is thinning; stood still, it is gone
+		var gone := 1.0 if k >= 360 else 1e-6
+		var cam := view.camera
+		var deep := -(cam.global_transform.affine_inverse() * _eye()).z - SHORT
+		var half := tan(deg_to_rad(cam.fov) * 0.5)
+		var thinned: Dictionary = view.get("thinned") if view.get("thinned") != null else {}
+		for j in plan.props.size():
+			var i: Dictionary = plan.props[j]
+			if absf(Loft4.w - i.w) >= i.reach or thinned.get(j, 0.0) >= gone:
+				continue
+			var at: Transform3D = main._stage.global_transform * (i.at as Transform3D)
+			var box: AABB = Props4.of(i.kind)[i.variant].mesh.get_aabb()
+			var top := -INF
+			for c in 8:
+				top = maxf(top, view.him.global_basis.y.dot(at * box.get_endpoint(c) - view.him.global_position))
+			if top <= LOW:
+				continue
+			var t := at.affine_inverse()
+			for gx in 9:
+				for gy in 6:
+					var dir: Vector3 = cam.global_basis * Vector3((gx / 8.0 * 2.0 - 1.0) * half * cam.get_viewport().get_visible_rect().size.aspect(), (gy / 5.0 * 2.0 - 1.0) * half, -1.0)
+					if box.intersects_segment(t * cam.global_position, t * (cam.global_position + dir * deep)) != null:
+						seen["%s at tick %d" % [i.kind, k]] = true
+	assert_eq(seen.keys(), [], "dressing drawn nearer the follow camera than his eye")
+
+func test_the_blink_room_opens_on_him_in_the_follow_view() -> void:
+	var ticks := _segment("blink")
+	for k in 30:
+		_tick(ticks[k])
+	var view: BearerView = main.bearer
+	assert_true(view.camera.current, "the follow camera")
+	assert_true(view.him.visible, "he is drawn")
+	assert_gt(view.camera.global_position.distance_to(_eye()), 1.5, "behind him, not at his eye")
+	assert_false(_grazes(view.camera), "clear of stone")
+	assert_false(_blocked(view.camera.global_position, view.him.global_position + view.him.global_basis.y * 1.2), "he is seen")
+
+func test_on_the_way_out_of_the_slide_blink_and_bowl_rooms_the_follow_camera_stands_clear_and_sees_him() -> void:
+	for key in ["slide", "blink", "bowl"]:
+		var ticks := _segment(key)
+		var view: BearerView = main.bearer
+		var bad := {}
+		# the room's last moves: the slide's turn and its walk out, the blink's and the bowl's walks out, and the rest after
+		var from := ticks.size() - (440 if key == "slide" else 300)
+		for k in ticks.size():
+			_tick(ticks[k])
+			if k < from:
+				continue
+			var chest: Vector3 = view.him.global_position + view.him.global_basis.y * 1.2
+			if _grazes(view.camera):
+				bad["grazes stone"] = bad.get("grazes stone", 0) + 1
+			if _blocked(view.camera.global_position, chest):
+				bad["stone before him"] = bad.get("stone before him", 0) + 1
+			if not view.him.visible:
+				bad["at his eye"] = bad.get("at his eye", 0) + 1
+		assert_eq(bad, {}, "%s: ticks of %d" % [key, ticks.size() - from])
