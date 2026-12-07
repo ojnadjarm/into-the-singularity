@@ -2,6 +2,8 @@ extends "res://tools/demo/demo.gd"
 ## T2361: the demo's segments (DEMO_ONLY) played as the demo plays them, no title card, a still at each CAMFIX_SHOTS "key:tick" (ticks from the
 ## segment's start, its card's 150 included) to CAMFIX_OUT/<key>-<tick>.png (CAMFIX_VIEW=eye: the eye's); a CAMFIX line per segment: mean frame ms (CPU process, GPU, the follow view's own).
 ## T2366: each still says the follow camera's pitch below his level and the share of the frame his box covers; CAMFIX_TRACE=n: so every n ticks.
+## T2472: a shot "key:from-to" is a still each tick of it; CAMFIX_ROOMS: rooms off the demo (thicket,hung,...) played instead, their own path
+## in the follow view.
 
 var _shots := {}
 var _key := ""
@@ -13,11 +15,45 @@ var _n := 0
 
 func _enter_tree() -> void:
 	for s in OS.get_environment("CAMFIX_SHOTS").split(",", false):
-		_shots[s] = true
+		var span := s.get_slice(":", 1).split("-")
+		for t in range(span[0].to_int(), span[-1].to_int() + 1):
+			_shots["%s:%d" % [s.get_slice(":", 0), t]] = true
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+
+func _ready() -> void:
+	var rooms := OS.get_environment("CAMFIX_ROOMS").split(",", false)
+	if rooms.is_empty():
+		super._ready()
+		return
+	process_physics_priority = -100
+	main = MAIN.instantiate()
+	add_child(main)
+	add_child(_card)
+	for r in rooms:
+		main.play(Hub.find(r))
+		main.bearer.follows = true
+		await _title(r, "")
+		var parts := []
+		for p in [[{}, 30], "path", [{}, 40]]:
+			for q in main.room.path if p is String else [p]:
+				var pitch: float = q[0].get("pitch", 0.0) if q[0] is Dictionary else 0.0
+				if pitch < -STEEP:
+					parts.append([{"view": "eye"}, 1])
+				parts.append(q)
+				if pitch > STEEP:
+					parts.append([{"view": "follow"}, 1])
+		for t in _ticks(parts):
+			if t[0].has("view"):
+				main.bearer.follows = t[0]["view"] == "follow"
+				continue
+			_press(t[0], t[1])
+			await get_tree().physics_frame
+		_press({}, Vector2.ZERO)
+	get_tree().quit()
 
 func _title(title: String, _line: String) -> void:
 	_report()
+	_key = title
 	for s in SEGMENTS:
 		if s[2] == title:
 			_key = s[0]

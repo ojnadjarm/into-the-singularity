@@ -53,6 +53,20 @@ const LIDDED := 3.0
 const SIZE := 0.1
 const LENS := 55.0
 const FOCUS := 2.0
+## T2472: tight, where ENCLOSED of 8 level looks round his chest meet stone within OPEN m (OPENED or fewer to leave it): over his shoulder,
+## from a spot of SPOTS (his look's frame: m to the side away from his lantern, up, back), looking from the way FAR m ahead of his eye toward
+## him by the least of AIMS that frames him, PITCH (radians) down at most; eased in and out at MIX (1/s).
+const ENCLOSED := 5
+const OPENED := 3
+const OPEN := 1.5
+const SPOTS: Array[Vector3] = [Vector3(0.45, 0.3, 1.2), Vector3(-0.45, 0.3, 1.2), Vector3(0.45, 0.35, 0.9), Vector3(-0.45, 0.35, 0.9),
+	Vector3(0.4, 0.7, 0.75), Vector3(-0.4, 0.7, 0.75), Vector3(0.9, 0.8, 0.3), Vector3(-0.9, 0.8, 0.3), Vector3(1.0, 0.6, 0.3),
+	Vector3(-1.0, 0.6, 0.3), Vector3(0.8, 0.9, 0.3), Vector3(-0.8, 0.9, 0.3), Vector3(0.3, 1.1, 0.2), Vector3(-0.3, 1.1, 0.2), Vector3(0.7, 0.8, 0.0),
+	Vector3(-0.7, 0.8, 0.0), Vector3(0.95, 0.5, 0.0), Vector3(-0.95, 0.5, 0.0), Vector3(0.3, 1.1, 0.0), Vector3(-0.3, 1.1, 0.0)]
+const AIMS: Array[float] = [0.15, 0.25, 0.35, 0.45, 0.6]
+const PITCH := 0.67
+const FAR := 4.0
+const MIX := 3.0
 ## The most it looks down past his level (radians), the eye's own look aside.
 const STEEP := 0.6
 ## Frames the spot is held while it stays clear, between two looks for his sight from it; how fast the camera eases to a new one (1/s).
@@ -92,6 +106,13 @@ var _base_wall := 0.0
 var _fov := 75.0
 var _lens_now := Vector3(75.0, 0.0, 0.0)
 var _crowded := false
+var _tight := false
+var _eye_was := Vector3.ZERO
+var _spot := -1
+var _spot_age := 0
+var _mix := 0.0
+var _tight_now := Transform3D()
+var _shown := Transform3D()
 var _frame := 0
 var _tick := 0
 var _heading := Vector3.ZERO
@@ -245,11 +266,38 @@ func _process(delta: float) -> void:
 	var at := _lifted(eye, up, side, _boom, _lift) + boom.z * _reach
 	# swung up it looks down on him with the boom; level, it keeps the eye's look
 	var view := Basis(up, _boom.w) * ahead * Basis(Vector3.RIGHT, -maxf(0.0, _boom.z))
+	var look := Transform3D(ahead, eye)
+	_shown = look.affine_inverse() * Transform3D(view, at)
+	# T2472: in a tight room the view over his shoulder, eased in and out; looked for at once where his eye leaps (a new room, a blink), cut
+	var leapt := delta == 0.0 or _eye_was.distance_to(eye) > 1.0
+	_eye_was = eye
+	if leapt or (_frame + 1) % PROBE == 0:
+		var shut := _enclosure(ahead, up, chest, at_w)
+		_tight = shut >= ENCLOSED or (_tight and shut > OPENED)
+	# held (his chest in stone), the spot as it was while clear of stone, else eased out
+	var want := _tight_now
+	var tight := _tight and _spot >= 0 and not _girth((look * want).origin, (look * want).basis, at_w)
+	if _tight and not held:
+		want = look.affine_inverse() * _over(eye, ahead, up, side, chest, at_w, (_frame + 1) % LINE == 0, leapt or (_frame + 1) % PROBE == 0 or _mix == 0.0)
+		tight = _spot >= 0
+		if tight:
+			_tight_now = want if _mix == 0.0 or leapt else _eased(_tight_now, want, blend)
+	_mix = (1.0 if tight else 0.0) if leapt else move_toward(_mix, 1.0 if tight else 0.0, MIX * delta)
+	if _mix > 0.0:
+		# stone on the way between the two (or at the spot eased to): one cut, to the spot over his shoulder or back
+		var t := look * _eased(_shown, _tight_now, smoothstep(0.0, 1.0, _mix))
+		if _girth(t.origin, t.basis, at_w):
+			_mix = 1.0 if tight else 0.0
+			if tight:
+				_tight_now = want
+			t = look * want if tight else Transform3D(view, at)
+		at = t.origin
+		view = t.basis
 	# T2463: the lens as he stands in the view now, its crowding looked at every LINE frames while he is small in it
 	var share := _box(at, view)
 	_frame += 1
 	if delta == 0.0 or _frame % LINE == 0:
-		_crowded = share < SIZE and _crowd(at, view, chest)
+		_crowded = share < SIZE and _mix < 0.5 and _crowd(at, view, chest)
 	var lens := _lens(at, view, share)
 	_lens_now = lens if delta == 0.0 else _lens_now.lerp(lens, 1.0 - exp(-FOCUS * delta))
 	camera.fov = _lens_now.x
@@ -257,7 +305,7 @@ func _process(delta: float) -> void:
 	# T2370: walled in more since its first look after a pick (he walked on through a door), or much walled then and two LINEs on, a fresh
 	# pick next frame
 	if _tick % LINE == 2 and not held:
-		var wall := _wall(_walled(at, view, chest))
+		var wall := _wall(_walled(look * _shown.origin, look.basis * _shown.basis, chest))
 		if _tick == 2:
 			_base_wall = wall
 		elif wall > _base_wall + WALL * 0.05 or (_base_wall > WALL * 0.4 and _tick > 2 * LINE):
@@ -310,6 +358,65 @@ func _probe(eye: Vector3, ahead: Basis, up: Vector3, side: Vector3, chest: Vecto
 			_pick = bm
 			_pick_lift = lift
 			_pick_reach = r
+
+## T2472: of 8 level looks round his chest (from where his eye looks), how many meet stone within OPEN m.
+func _enclosure(ahead: Basis, up: Vector3, chest: Vector3, at_w: float) -> int:
+	var fwd := (-ahead.z - up * up.dot(-ahead.z)).normalized()
+	var shut := 0
+	for k in 8:
+		if _free(chest, chest + fwd.rotated(up, k * PI / 4.0) * OPEN, at_w, 2.0 * STEP) < 1.0:
+			shut += 1
+	return shut
+
+## T2472: the view over his shoulder in a tight room: the spot held (_spot) while it frames him (fine sight when look), else the nearest that
+## does (the first of SPOTS at a scan two PROBEs on); none, the spot held while seen in coarse steps; -1 and an empty transform when none.
+func _over(eye: Vector3, ahead: Basis, up: Vector3, side: Vector3, chest: Vector3, at_w: float, look: bool, scan: bool) -> Transform3D:
+	var fwd := (-ahead.z - up * up.dot(-ahead.z)).normalized()
+	var right := fwd.cross(up)
+	var s := -1.0 if right.dot(side) < 0.0 else 1.0
+	var far := eye + fwd * FAR - up * 0.4
+	_spot_age += 1
+	var held := _spot >= 0
+	if held and (not scan or _spot_age < 2 * PROBE):
+		var o := SPOTS[_spot]
+		var t := _aimed(eye + right * o.x * s + up * o.y - fwd * o.z, far, up, chest, at_w, not look)
+		if t != Transform3D():
+			return t
+	# lost, the nearest to the spot held
+	var order := range(SPOTS.size())
+	if held and (_spot_age < 2 * PROBE or not scan):
+		var at := SPOTS[_spot]
+		order.sort_custom(func(a: int, b: int) -> bool: return SPOTS[a].distance_to(at) < SPOTS[b].distance_to(at))
+	for k in order:
+		var o := SPOTS[k]
+		var t := _aimed(eye + right * o.x * s + up * o.y - fwd * o.z, far, up, chest, at_w)
+		if t != Transform3D():
+			if k != _spot:
+				_spot_age = 0
+			_spot = k
+			return t
+	# none: the spot held while it sees him in coarse steps
+	if held:
+		var o := SPOTS[_spot]
+		var t := _aimed(eye + right * o.x * s + up * o.y - fwd * o.z, far, up, chest, at_w, true)
+		if t != Transform3D():
+			return t
+	_spot = -1
+	return Transform3D()
+
+## T2472: the camera at c looking from far toward his chest by the least of AIMS that frames his head and chest, LANTERN m off his flame,
+## clear of stone and seeing his chest; empty when none (quick: coarse sight).
+func _aimed(c: Vector3, far: Vector3, up: Vector3, chest: Vector3, at_w: float, quick := false) -> Transform3D:
+	if c.distance_to(him.global_transform * (FLAME * Bearer.SIZE)) < LANTERN or _girth(c, Basis.looking_at(far - c, up), at_w) \
+			or _free(c, chest, at_w, 3.0 * STEP if quick else STEP) < 1.0:
+		return Transform3D()
+	var head := him.global_position + up * 1.7
+	for a in AIMS:
+		var view := Basis.looking_at((far - c).normalized().slerp((chest - c).normalized(), a), up)
+		var look := view.inverse()
+		if view.z.dot(up) <= sin(PITCH) and _framed(look * (head - c), _fov - 4.0) and _framed(look * (chest - c), _fov - 4.0):
+			return Transform3D(view, c)
+	return Transform3D()
 
 ## T2463: stone short of his chest's depth crowds the view from c looking along view (2 of 12 rays meet it; crowded, till none does).
 func _crowd(c: Vector3, view: Basis, chest: Vector3) -> bool:
@@ -437,10 +544,20 @@ func _boom_basis(ahead: Basis, up: Vector3, bm: Vector4) -> Basis:
 ## The camera reach along boom from p clear: its girth free of stone and his chest seen (sight: in fine steps).
 func _clear(p: Vector3, boom: Basis, reach: float, chest: Vector3, at_w: float, sight := true) -> bool:
 	var c := p + boom.z * reach
-	for o in [boom.x, -boom.x, boom.y, -boom.y, boom.z, -boom.z]:
-		if _solid(c + o * GIRTH, at_w):
-			return false
+	if _girth(c, boom, at_w):
+		return false
 	return _free(c, chest, at_w, STEP if sight else 3.0 * STEP) >= 1.0
+
+## T2472: a to b by t in the frame of his eye's look, round his eye (never nearer it than the nearer of the two).
+func _eased(a: Transform3D, b: Transform3D, t: float) -> Transform3D:
+	return Transform3D(a.basis.slerp(b.basis, t), a.origin.slerp(b.origin, t))
+
+## Stone within the camera's girth at c (look: its frame).
+func _girth(c: Vector3, look: Basis, at_w: float) -> bool:
+	for o in [look.x, -look.x, look.y, -look.y, look.z, -look.z]:
+		if _solid(c + o * GIRTH, at_w):
+			return true
+	return false
 
 ## m along boom from p, at most reach and no nearer than NEAR, where the camera stands clear; 0 if nowhere.
 func _stand(p: Vector3, boom: Basis, reach: float, chest: Vector3, at_w: float) -> float:

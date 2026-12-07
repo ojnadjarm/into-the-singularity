@@ -126,7 +126,7 @@ func test_the_blink_room_opens_on_him_in_the_follow_view() -> void:
 	var view: BearerView = main.bearer
 	assert_true(view.camera.current, "the follow camera")
 	assert_true(view.him.visible, "he is drawn")
-	assert_gt(view.camera.global_position.distance_to(_eye()), 1.5, "behind him, not at his eye")
+	assert_gt(view.camera.global_position.distance_to(_eye()), BearerView.NEAR + 0.2, "behind him, not at his eye (T2472: over his shoulder in the well)")
 	assert_false(_grazes(view.camera), "clear of stone")
 	assert_false(_blocked(view.camera.global_position, view.him.global_position + view.him.global_basis.y * 1.2), "he is seen")
 
