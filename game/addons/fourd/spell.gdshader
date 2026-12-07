@@ -1,9 +1,9 @@
 shader_type spatial;
 // The light spell's light in the air and on stone (Spell4's multimesh): INSTANCE_CUSTOM.x the kind (0 a glow, 1 a
-// spark, 2 a mote, 4 a ball's corona, 5 its whole outline: cards facing the eye; 3 a mark and 7 a landing's ring, lying
-// on their stone; 6 a tail along its line; 8 the frame of a door gone beside his slice, on its plane), y its seed,
-// z its light, w its age's share (a glow's: its heart's share; a tail's: its head's width, its end's in COLOR.a; a
-// door's: its way's share).
+// spark, 2 a mote, 4 a ball's corona, 5 its whole outline: cards facing the eye; 3 a mark and 7 a landing's light in
+// its stone's cracks, lying on their stone; 6 a tail along its line; 8 the frame of a door gone beside his slice, on
+// its plane), y its seed, z its light, w its age's share (a glow's: its heart's share; a tail's: its head's width, its
+// end's in COLOR.a; a door's: its way's share).
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
 
 varying flat vec4 own;
@@ -36,6 +36,10 @@ void vertex() {
 	} else if (own.x < 2.5 || (own.x > 3.5 && own.x < 5.5)) {
 		float s = length(MODEL_MATRIX[0].xyz);
 		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0] * s, INV_VIEW_MATRIX[1] * s, INV_VIEW_MATRIX[2] * s, MODEL_MATRIX[3]);
+	} else if (own.x < 7.5) {
+		// a mark, a ring: drawn 6 cm nearer the eye, over their stone's relief
+		float k = 1.0 - 0.06 / length(MODELVIEW_MATRIX[3].xyz);
+		MODELVIEW_MATRIX = mat4(vec4(k, 0.0, 0.0, 0.0), vec4(0.0, k, 0.0, 0.0), vec4(0.0, 0.0, k, 0.0), vec4(0.0, 0.0, 0.0, 1.0)) * MODELVIEW_MATRIX;
 	}
 }
 
@@ -80,11 +84,18 @@ void fragment() {
 		a = step(1.0, r * 3.0) * (0.55 * exp(-off * 5.0) + 0.5 * rays * exp(-off * 2.2) + 0.12 * exp(-off * 1.1));
 		a *= 1.0 - smoothstep(0.8, 1.0, r);
 	} else if (own.x > 4.5 && own.x < 5.5 || own.x > 6.5) {
-		// the whole ball's outline about its cut (what of it lies beside his slice), a landing's ring: a thin line,
+		// the whole ball's outline about its cut (what of it lies beside his slice): a thin line,
 		// dashes turning along it
 		float ang = atan(p.y, p.x);
 		float dash = 0.55 + 0.45 * cos(16.0 * ang + TIME * 1.6 + own.y * 6.2832);
 		a = exp(-pow((r - 0.9) * 34.0, 2.0)) * dash + 0.25 * exp(-pow((r - 0.9) * 7.0, 2.0));
+		// a landing's: no line, its light in the stone's cracks as it runs out, hard and thin, hottest where it met it
+		if (own.x > 6.5) {
+			vec2 way = p / max(r, 1e-3);
+			float vein = pow(1.0 - abs(2.0 * noise(way * 5.0 + own.y * 31.0 + r * 0.5) - 1.0), 24.0);
+			a = 2.5 * vein * pow(max(1.0 - r / 0.9, 0.0), 3.0);
+			a *= 1.0 - own.w;
+		}
 		a *= 1.0 - own.w;
 	} else if (own.x > 5.5) {
 		// a tail: its head's width at one end, its end's at the other; light runs down it
@@ -98,11 +109,12 @@ void fragment() {
 		float ang = atan(p.y, p.x);
 		float crack = noise(vec2(ang * 2.6 + own.y * 17.0, r * 2.2)) * noise(vec2(ang * 5.3 - own.y * 9.0, r * 5.0 + 3.0));
 		crack = smoothstep(0.1, 0.3, crack);
-		float heart = exp(-r * r * 9.0);
+		float heart = exp(-r * r * 40.0);
+		float vein = pow(1.0 - abs(2.0 * noise(vec2(ang * 4.0 + own.y * 31.0, r * 3.0)) - 1.0), 8.0) * exp(-r * 4.0);
 		float ring = exp(-pow((r - 0.62) * 9.0, 2.0));
 		float cool = own.w;
 		float breath = 0.8 + 0.2 * sin(TIME * 2.6 + own.y * 6.2832) * noise(p * 4.0 + TIME * 0.7);
-		a = (heart * (1.6 - 1.2 * cool) + ring * (0.9 - 0.5 * cool) * crack + 0.55 * crack * (1.0 - r)) * breath;
+		a = (heart * (1.6 - 1.2 * cool) + ring * (0.45 - 0.25 * cool) * crack + 0.2 * crack * (1.0 - r) + vein * (1.2 - cool)) * breath;
 		a *= (1.0 - smoothstep(0.8, 1.0, r)) * (1.0 - smoothstep(0.7, 1.0, cool));
 		c = mix(vec3(1.0, 0.93, 0.8), col, clamp(cool * 3.0 + r * 0.8, 0.0, 1.0));
 	}

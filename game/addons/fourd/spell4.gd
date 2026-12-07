@@ -348,7 +348,7 @@ class View extends Node3D:
 	const SHED := 2.0
 	## Its light's range flying, and an ember's (m).
 	const RANGE := Vector2(9.0, 5.0)
-	## Seconds a landing's ring runs out over its stone.
+	## Seconds a landing's light runs out along its stone's cracks.
 	const RING := 0.45
 	## Sparks a tick a door sheds as it leaves, and the share of its way on which it does.
 	const SHED_DOOR := 2
@@ -458,15 +458,15 @@ class View extends Node3D:
 				var u := b.t / MARK
 				var share := Spell4.radius(dw, MARK_R) / MARK_R
 				var c := Spell4.tint(dw, MARK_R)
-				_card(p + b.normal * 0.15, R * (1.6 + 3.4 * f) * share, c, 0.0, 0.5, 0.8 * f + 0.22 * (1.0 - u) * (1.0 - u), f)
-				# a ring runs out over the stone from where it met it
+				_card(p + b.normal * 0.15, R * (1.6 + 3.4 * f) * share, c, 0.0, 0.5, 0.8 * f + 0.1 * (1.0 - u) * (1.0 - u), f)
+				# its light runs out along the stone's cracks from where it met it
 				if b.t < RING:
 					var g := b.t / RING
 					_card(p + b.normal * 0.02, R * (1.0 + 7.0 * sqrt(g)) * share, c, 7.0, float(i) * 0.23, 2.2, g * g, _facing(b.normal))
 				var side := Slide4.ANA if dw > 0.0 else Slide4.KATA
 				_card(p + b.normal * 0.012, 0.6 * share, EMBER.lerp(side, 1.0 - share), 3.0, float(i) * 0.31 + 0.1, 1.8, u, _facing(b.normal))
 				# an older mark is its embers alone: each light alive costs a frame near 1 ms
-				_light(i, p + b.normal * (0.3 + 0.4 * f), c, b, b == newest and b.t < EMBER_AT, b.t < GLOW and (b == newest or b.t < EMBER_AT))
+				_light(i, p + b.normal * (0.45 + 0.25 * f), c, b, b == newest and b.t < EMBER_AT, b.t < GLOW and (b == newest or b.t < EMBER_AT))
 			else:
 				var r := Spell4.radius(dw)
 				var c := Spell4.tint(dw)

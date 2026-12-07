@@ -1,7 +1,7 @@
 shader_type spatial;
 // A wick's fire seen from a slice beside its own (Spell4.Fire): no stone of his slice stands before it, so it is drawn
-// over all: a flame in the colour of the side it burns on, in a ragged rim of embers where the stone between is burnt
-// thin; as it catches a ring runs out from it.
+// over all: a flame in the colour of the side it burns on, inside the cut of its 4D body (a greater flame, its tongues
+// torn, a nearer shell charted in it) where the stone between is burnt thin; as it catches the cut runs out to its rim.
 render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, fog_disabled, shadows_disabled;
 
 uniform vec3 side : source_color = vec3(0.9, 0.64, 0.3);
@@ -38,14 +38,22 @@ void fragment() {
 	float heart = smoothstep(0.35, 1.0, in_it) * pow(1.0 - h, 1.5) * smoothstep(0.0, 0.12, h);
 	vec3 c = side * body * (0.75 + 0.6 * in_it + 0.5 * lick * h) + vec3(1.0, 0.9, 0.7) * heart * 1.3;
 	c += side * 0.3 * exp(-dot(p - vec2(0.0, -0.05), p - vec2(0.0, -0.05)) * 9.0);
-	// beside his slice: the stone between burnt thin about it, a ragged rim of embers that crawl
-	vec2 way = p / max(r, 1e-3);
-	float off = r - 0.5 - 0.14 * noise(way * 2.6 + 7.0);
-	float ember = noise(way * 11.0 + vec2(0.0, TIME * 0.5));
-	c += side * (exp(-pow(off * 42.0, 2.0)) * (0.04 + 1.8 * ember * ember * ember) + 0.16 * exp(min(off, 0.0) * 7.0) * step(off, 0.0));
-	// the catch: a ring runs out
+	// beside his slice: its 4D body as his slice cuts it, a greater flame about the wick whose tongues tear loose as
+	// they rise; the shells of it nearer its own w charted inside, the stone between burnt thin
+	vec2 q = p + vec2(0.0, 0.12);
+	float far = length(q);
+	float up = smoothstep(-0.1, 0.55, q.y / max(far, 1e-3));
+	float tongue = smoothstep(0.2, 0.85, noise(vec2(p.x * 4.5 - sway * 4.0, TIME * 0.9)));
+	float fine = noise(vec2(p.x * 9.0 + TIME * 0.3, p.y * 4.5 - TIME * 2.3));
+	float deep = far - 0.07 * (noise(q / max(far, 1e-3) * 2.6 + 7.0) - 0.5) - up * (0.06 + 0.44 * tongue + 0.2 * (fine - 0.5));
+	float off = deep - 0.36;
+	float ember = noise(vec2(p.x * 9.0, p.y * 9.0 - TIME * 1.4));
+	float hot = ember * ember * ember;
+	float rim = exp(-pow(off * 30.0, 2.0)) * (0.1 + 2.4 * hot) + 0.25 * exp(-pow((off + 0.12) * 50.0, 2.0)) * ember;
+	c += mix(side, vec3(1.0, 0.9, 0.7), hot) * rim + side * 0.34 * exp(min(off, 0.0) * 9.0) * step(off, 0.0) * (0.4 + ember);
+	// the catch: the cut runs out to its rim
 	float u = clamp(t / 0.8, 0.0, 1.0);
-	float out_r = mix(0.05, 0.95, sqrt(u));
-	c += mix(vec3(1.0, 0.92, 0.75), side, u) * exp(-pow((r - out_r) * 16.0, 2.0)) * 3.0 * (1.0 - u) * (1.0 - u);
+	float out_r = mix(0.05, 0.7, sqrt(u));
+	c += mix(vec3(1.0, 0.92, 0.75), side, u) * exp(-pow((deep - out_r) * 16.0, 2.0)) * 3.0 * (1.0 - u) * (1.0 - u);
 	ALBEDO = c * lit * (1.0 - smoothstep(0.92, 1.0, r));
 }
