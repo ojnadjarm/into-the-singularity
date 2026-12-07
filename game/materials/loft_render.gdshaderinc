@@ -55,6 +55,9 @@ uniform float streak = 0.0;
 uniform vec3 moss : source_color = vec3(0.0);
 uniform float moss_k = 0.0;
 uniform float soot = 0.0;
+// Dust lying dust deep on what faces dust_from (world: where the room's fall drops it from).
+uniform float dust = 0.0;
+uniform vec3 dust_from = vec3(0.0, 1.0, 0.0);
 uniform float frost = 0.0;
 // The room's floor and ceiling (world y); where its light pools (world, m about it) and the fill's share far off.
 uniform vec2 storey = vec2(0.0, 4.0);
@@ -177,7 +180,8 @@ void fragment() {
 	}
 	// the room's story, by where the stone stands and the way its face looks
 	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float up = (mat3(INV_VIEW_MATRIX) * n).y;
+	vec3 face_w = mat3(INV_VIEW_MATRIX) * n;
+	float up = face_w.y;
 	float high = clamp((wp.y - storey.x) / max(storey.y - storey.x, 0.1), 0.0, 1.0);
 	// the height map's own spread (0.36 to 0.78) as 0..1: the stone's hollows, its lie, its patches a stride across (a
 	// set mip: no anisotropic taps, 0.3 ms a room on the Iris Xe)
@@ -199,10 +203,23 @@ void fragment() {
 	}
 	float soft_face = 0.0;
 	if (moss_k > 0.0) {
-		float g = smoothstep(0.0, 0.15, 0.6 * mid + 0.3 * hollow + 0.1 * max(up, 0.0) + 0.25 * (1.0 - high) * (1.0 - high) + 0.6 * moss_k - 1.15);
-		c = mix(c, moss * (0.5 + orh.b), g);
+		// moss_k of the stone at most: in patches, first on what faces up and low on the walls
+		float share = min(moss_k * (0.5 + 0.9 * max(up, 0.0) + 0.4 * (1.0 - high) * (1.0 - high)), 0.9);
+		float from = 0.5 + 0.55 * (0.5 - share);
+		float g = smoothstep(from, from + 0.05, 0.4 * lie + 0.25 * mid + 0.35 * hollow);
+		// its cushions: pale tips over a dark bed, the stone's own grain still under it
+		c = mix(c, moss * vec3(0.9, 1.25, 0.8) * (0.5 + 5.0 * orh.b * orh.b) * (0.3 + 1.2 * c / max(albedo, vec3(1e-4))).g, g);
 		r = mix(r, 0.95, g);
 		soft_face = g;
+	}
+	if (dust > 0.0) {
+		// banked in the hollows of a face turned to its fall, thin on the proud stone
+		float turned = max(dot(face_w, dust_from), 0.0);
+		float from = 0.5 + 0.55 * (0.5 - dust * (0.45 + 0.55 * turned));
+		float d = smoothstep(from, from + 0.3, 0.5 * hollow + 0.3 * lie + 0.2 * mid) * (0.55 + 0.45 * turned);
+		c = mix(c, vec3(0.5, 0.47, 0.41), 0.7 * d);
+		r = mix(r, 1.0, d);
+		soft_face = max(soft_face, 0.7 * d);
 	}
 	if (frost > 0.0) {
 		float f = frost * smoothstep(0.5, 0.75, 0.45 * max(up, 0.0) + 0.45 * orh.b + 0.25 * lay);
@@ -218,7 +235,7 @@ void fragment() {
 	if (abs(det) > 0.0) {
 		vec3 tu = normalize((px * qy.y - py * qx.y) / det);
 		vec3 tv = normalize((py * qx.x - px * qy.x) / det);
-		n = normalize(n + relief * (1.0 - 0.6 * soft_face) * (nt.x * tu + nt.y * tv));
+		n = normalize(n + relief * (1.0 - 0.35 * soft_face) * (nt.x * tu + nt.y * tv));
 	}
 	if (marked == 1 && marks > 0.0) {
 		vec3 way;

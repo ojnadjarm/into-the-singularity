@@ -86,7 +86,7 @@ func space() -> Space4:
 		for x in BANDS:
 			var lo := Vector4(SLAB[0].x + x - BAND.x, SLAB[0].y - BAND.y, SLAB[0].z - BAND.z, SLAB[0].w)
 			var hi := Vector4(SLAB[0].x + x + BAND.x, SLAB[1].y + BAND.y, SLAB[1].z + BAND.z, SLAB[1].w)
-			lofts.append(box_loft("seal_slab_band_%d" % lofts.size(), "iron", lo, hi))
+			lofts.append(band_loft("seal_slab_band_%d" % lofts.size(), lo, hi, 0, BAND.y))
 		for c in CHAINS:
 			lofts.append(box_loft("seal_chain_%d" % lofts.size(), "iron", Vector4(c.x - 0.02, c.y - 0.02, SLAB[1].z, SLAB[0].w),
 				Vector4(c.x + 0.02, c.y + 0.02, CEIL, SLAB[1].w)))

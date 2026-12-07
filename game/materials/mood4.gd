@@ -5,7 +5,8 @@ extends RefCounted
 ## key's colour, its depth haze and floor mist, and what drifts in its air (FallDust).
 
 ## stone: the stone's colour by the look's; stain: its patches' colour by the stone's, stain_k of it; grime in its
-## hollows; streak: damp run down its walls; moss (its colour, moss_k), soot (under the ceiling), frost: 0 none.
+## hollows; streak: damp run down its walls; moss (its colour, moss_k), soot (under the ceiling), frost: 0 none;
+## dust: how deep it lies on what faces dust_from (pack: where the room's fall drops it from).
 ## tall: m from his start's floor to the ceiling; pool_r: m about its light the fill holds whole, pool_under: the share
 ## of it far off; under: the share of it a face looking down keeps; rim: the sky's light along the stone's edge by the
 ## look's (T2362: the dark is deep and the structure still reads). fill, fill_k: the sky's light; soft, soft_from, soft_k: the soft key. key: its key's colour (null:
@@ -14,7 +15,7 @@ extends RefCounted
 ## motes: n, tint, gain, flicker (Hz), px (least pixels across): dust on the fall (T2309: one stream, no wind of its own).
 const BASE := {
 	"stone": Color(1.0, 1.0, 1.0), "stain": Color(0.8, 0.72, 0.62), "stain_k": 0.35, "grime": 0.5, "streak": 0.35,
-	"moss": Color(0.06, 0.075, 0.04), "moss_k": 0.0, "soot": 0.3, "frost": 0.0,
+	"moss": Color(0.06, 0.075, 0.04), "moss_k": 0.0, "soot": 0.3, "frost": 0.0, "dust": 0.0, "dust_from": Vector3(0, 0, 1),
 	"tall": 4.0, "pool_r": 6.0, "pool_under": 0.22, "under": 0.4, "rim": 1.0,
 	"fill": Color(0.42, 0.52, 0.66), "fill_k": 1.0, "soft": Color(1.0, 0.82, 0.62), "soft_from": Vector3(0.55, 0.6, 0.58), "soft_k": 1.0,
 	"key": null, "beam": 1.0,
@@ -31,11 +32,11 @@ const ROOMS := {
 		"fog": Color(0.03, 0.036, 0.046), "fog_k": 0.016,
 		"motes": {"n": 740, "tint": Color(0.8, 0.88, 1.0), "gain": 0.45, "px": 1.8}},
 	# the inverted stair: bone-pale, its dust falling up to the flight hung overhead
-	"hung": {"stone": Color(1.06, 1.03, 0.97), "stain": Color(0.84, 0.78, 0.66), "soot": 0.0, "grime": 0.6, "tall": 6.0, "pool_r": 10.0,
+	"hung": {"stone": Color(1.06, 1.03, 0.97), "stain": Color(0.84, 0.78, 0.66), "soot": 0.0, "grime": 0.6, "dust": 0.8, "dust_from": Vector3(0, 0, -1), "tall": 6.0, "pool_r": 10.0,
 		"fog": Color(0.044, 0.042, 0.038), "fog_k": 0.014,
 		"motes": {"n": 740, "tint": Color(1.0, 0.94, 0.8), "gain": 0.5, "px": 2.0}},
 	# the leaning: rust-run walls, its dust falling sideways to the flight that lies on its side
-	"side": {"fill_k": 1.3, "rim": 1.5, "stain": Color(0.74, 0.56, 0.42), "stain_k": 0.5, "streak": 0.7, "tall": 6.0, "pool_r": 10.0, "fog": Color(0.042, 0.036, 0.032), "fog_k": 0.014,
+	"side": {"fill_k": 1.3, "rim": 1.5, "stain": Color(0.74, 0.56, 0.42), "stain_k": 0.5, "streak": 0.7, "dust": 0.6, "dust_from": Vector3(0, 1, 0), "tall": 6.0, "pool_r": 10.0, "fog": Color(0.042, 0.036, 0.032), "fog_k": 0.014,
 		"motes": {"n": 740, "tint": Color(1.0, 0.8, 0.58), "gain": 0.5, "px": 2.0}},
 	# the gaol: rust under its iron, lamp-black on the vault, a brown still air
 	"bar": {"stain": Color(0.72, 0.5, 0.36), "stain_k": 0.6, "grime": 0.55, "streak": 0.6, "soot": 0.55, "tall": 4.5, "pool_r": 5.0,
@@ -70,7 +71,7 @@ const ROOMS := {
 		"pool_r": 5.0, "pool_under": 0.5, "fill": Color(0.52, 0.5, 0.5), "fill_k": 1.4, "fog": Color(0.03, 0.026, 0.021), "fog_k": 0.03,
 		"motes": {"n": 460, "tint": Color(1.0, 0.74, 0.46), "gain": 0.4, "px": 2.2}},
 	# the mill pit: chaff-ochre, its dust falling up as the flight will
-	"overturn": {"stone": Color(1.04, 1.0, 0.93), "stain": Color(0.82, 0.68, 0.46), "stain_k": 0.5, "streak": 0.25, "soot": 0.1, "tall": 4.0, "pool_r": 6.0,
+	"overturn": {"stone": Color(1.04, 1.0, 0.93), "stain": Color(0.82, 0.68, 0.46), "stain_k": 0.5, "streak": 0.25, "soot": 0.1, "dust": 0.6, "dust_from": Vector3(0, 0, -1), "tall": 4.0, "pool_r": 6.0,
 		"key": Color(1.0, 0.9, 0.7), "beam": 1.3, "fog": Color(0.046, 0.04, 0.03), "fog_k": 0.028, "haze": Color(1.0, 0.9, 0.7),
 		"motes": {"n": 800, "tint": Color(1.0, 0.84, 0.55), "gain": 0.5, "px": 2.0}},
 	# the overgrown: moss up from the pit, wet walls, green-grey air, pale spores rising
@@ -112,7 +113,7 @@ static func stone(room: Room4) -> Dictionary:
 	var m := of(room.id)
 	var at := Pack4.TO_GODOT * pool_at(room)
 	return {"stain": Look4.shown(m.stain), "stain_k": m.stain_k, "grime": m.grime, "streak": m.streak, "moss": Look4.shown(m.moss),
-		"moss_k": m.moss_k, "soot": m.soot, "frost": m.frost, "storey": Vector2(room.start.z, room.start.z + m.tall),
+		"moss_k": m.moss_k, "soot": m.soot, "frost": m.frost, "dust": m.dust, "dust_from": Pack4.TO_GODOT * (m.dust_from as Vector3).normalized(), "storey": Vector2(room.start.z, room.start.z + m.tall),
 		"pool": Vector4(at.x, at.y, at.z, m.pool_r), "pool_under": m.pool_under,
 		"face_under": m.under, "rim": Look4.shown(m.fill * (Look4.RIM_K * m.rim))}
 

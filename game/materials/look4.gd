@@ -15,7 +15,7 @@ const STONE_MAPS := {"stone_albedo": preload("res://materials/stone/albedo.jpg")
 const RENDER_MATERIALS := {
 	"stone": {"color": Color(0.172, 0.173, 0.18), "rough": 0.85, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
 	"step": {"color": Color(0.208, 0.209, 0.217), "rough": 0.8, "tile": 1.3, "relief": 1.0, "grain": 1.0, "damp": 0.4, "cracks": 1.0, "tone": TONE},
-	"iron": {"color": Color(0.05, 0.045, 0.042), "rough": 0.5, "metal": 0.85, "tile": 0.35, "relief": 0.5, "grain": 0.7, "damp": 0.0},
+	"iron": {"color": Color(0.085, 0.074, 0.066), "rough": 0.55, "metal": 0.45, "tile": 0.35, "relief": 1.0, "grain": 1.0, "damp": 0.0},
 	"root": {"color": Color(0.026, 0.019, 0.014), "rough": 0.85, "tile": 0.5, "relief": 0.8, "grain": 0.8, "damp": 0.3, "hue": 0.6},
 	"wood": {"color": Color(0.09, 0.055, 0.032), "rough": 0.75, "tile": 0.5, "relief": 0.3, "grain": 0.35, "damp": 0.0, "hue": 1.0, "fibre": true},
 	"bone": {"color": Color(0.42, 0.4, 0.35), "rough": 0.55, "tile": 0.4, "relief": 0.3, "grain": 0.4, "damp": 0.0, "hue": 1.0},

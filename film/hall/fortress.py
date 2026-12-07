@@ -23,6 +23,7 @@ import pack  # noqa: E402
 import ruin  # noqa: E402
 
 PACK = os.path.join(HERE, "..", "..", "game", "pack")
+ROUTES = os.path.join(HERE, "..", "..", "game", "dress", "routes.json")  # his walk through each room (dress/route_tool.gd)
 LOD = {0: {"course": 0.62, "block": 1.35, "proud": 0.07, "inset": 0.0},
        1: {"course": 1.9, "block": 3.4, "proud": 0.0, "inset": 0.07}}
 SPAN = 3.0  # a design's half span along w, about where it is placed
@@ -38,6 +39,11 @@ RULE = {
     "near": 42.0,  # m (by the root of its size) within which a placing's stones and ornament are drawn
     "off": 0.3,  # the share placed off his w: there only once he slides
     "askew": 0.3,  # the share turned onto another up
+    "walk": 5.0,  # m of his walk between two eyes; the most eyes a room's walk gives
+    "eyes": 6,
+    # the ways out his eyes still see bare take a thing each, the widest first: at most n, until this share of them is hung;
+    # the rad about a way that are one gap, m off the eye, their size, the kinds
+    "fill": {"n": 8, "share": 0.5, "wide": 0.3, "reach": (9.0, 24.0), "size": (0.8, 1.3), "kinds": ("shard", "debris", "island", "stairs", "arcade", "bridge")},
 }
 
 
@@ -824,8 +830,61 @@ def place(rid, boxes, eyes, book, rule=RULE):
                         "w": round(w, 3), "near": round(rule["near"] * np.sqrt(size) + r, 1) if near < rule["near"] else 0.0, "_r": r})
             used[name] = used.get(name, 0) + 1
             got += 1
+    fill = rule["fill"]
+    open_ = sum(len(a) for _, _, _, a in ways)
+    for kth in range(fill["n"] * 6):
+        if len(out) >= sum(r["n"] for r in rule["rings"]) + fill["n"]:
+            break
+        # each eye's ways out no placing at his w stands in
+        bare = []
+        for eye, w0, _, any_ in ways:
+            keep = np.ones(len(any_), bool)
+            for p in out:
+                to = np.array(p["at"]) - eye
+                far = np.linalg.norm(to)
+                if abs(p["w"] - w0) < SPAN:
+                    keep &= any_ @ (to / far) < np.cos(np.arctan2(0.6 * p["_r"], far))
+            bare.append(any_[keep])
+        if sum(map(len, bare)) <= (1.0 - fill["share"]) * open_:
+            break
+        # the way with the most bare ways about it
+        k = max(range(len(ways)), key=lambda i: len(bare[i]))
+        near = bare[k] @ bare[k].T > np.cos(fill["wide"])
+        d = bare[k][np.argmax(near.sum(1))]
+        eye, w0 = ways[k][0], ways[k][1]
+        kind = fill["kinds"][kth % len(fill["kinds"])]
+        name = min(names[kind], key=lambda q: (used.get(q, 0), rng.random()))
+        size = rng.uniform(*fill["size"])
+        r = book[name]["r"] * size
+        at = eye + d * (rng.uniform(*fill["reach"]) + r * 0.5)
+        gap = np.linalg.norm(np.maximum(np.maximum(blo - at, at - bhi), 0.0), axis=1).min()
+        room = min((np.linalg.norm(at - np.array(p["at"])) / 0.75 - p["_r"] for p in out), default=np.inf)
+        fit = min(1.0, (gap - rule["clear"]) / (0.6 * r) * 0.98, room / r * 0.98)
+        if fit * size < 0.4 * fill["size"][0]:
+            # no room for a thing on it: the way stays bare, the next widest is tried
+            ways[k] = (eye, w0, ways[k][2], np.array([q for q in ways[k][3] if q @ d < np.cos(fill["wide"])]).reshape(-1, 3))
+            continue
+        size *= fit
+        r = book[name]["r"] * size
+        R = G.rotz(rng.uniform(0, 2 * np.pi)) @ ruin.turned(rng, 0.2)
+        out.append({"design": name, "at": [round(float(x), 3) for x in at], "basis": [[round(float(x), 5) for x in row] for row in R * size],
+                    "w": round(w0 + rng.uniform(-1.0, 1.0), 3), "near": round(rule["near"] * np.sqrt(size) + r, 1), "_r": r})
+        used[name] = used.get(name, 0) + 1
     for p in out:
         del p["_r"]
+    return out
+
+
+def eyes_of(start, heading, route, rule=RULE):
+    """Where he stands and looks: his start, then his walk every rule's walk m (route: x y z w ... each), looking on along it."""
+    out = [(*start, heading)]
+    last = np.asarray(start[:3], float)
+    for i, q in enumerate(route[:-1]):
+        p = np.asarray(q[:3], float)
+        if len(out) < rule["eyes"] and np.linalg.norm(p - last) >= rule["walk"]:
+            on = np.asarray(route[min(i + 3, len(route) - 1)][:3], float) - p
+            out.append((*q[:4], float(np.arctan2(on[1], on[0])) if np.hypot(on[0], on[1]) > 0.05 else out[-1][4]))
+            last = p
     return out
 
 
@@ -836,11 +895,13 @@ HALL = [(9.0, -12.3, 0.5, 3.2, 2.43)]
 def rooms():
     """Every room's boxes and eyes: the dressed rooms', the chamber's, the hall's (its stone lofts' boxes)."""
     out = {}
+    with open(ROUTES) as fh:
+        routes = json.load(fh)
     for f in sorted(glob.glob(os.path.join(PACK, "rooms", "*.json"))):
         with open(f) as fh:
             r = json.load(fh)
         out[r["id"]] = ([[*b["keys"][0][0], b["span"][0], *b["keys"][0][1], b["span"][1]] for b in r["boxes"] if len(b["keys"]) == 1],
-                        [(*r["start"], r.get("heading", 0.0))])
+                        eyes_of(r["start"], r.get("heading", 0.0), routes.get(r["id"], [])))
     with open(os.path.join(PACK, "chamber.json")) as fh:
         out["chamber"] = (json.load(fh)["boxes"], CHAMBER)
     hall = [lo.keys[0] for lo in pack.read(os.path.join(PACK, "hall.glb"))[0] if lo.drawn and lo.material in ("stone", "step") and not lo.name.startswith("ruin")]

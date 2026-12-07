@@ -153,3 +153,62 @@ static func box_loft(name: String, material: String, lo: Vector4, hi: Vector4) -
 	for q in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]:
 		l.tris.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
 	return l
+
+## An iron band about a body, as box_loft's lo and hi: a strap across axis (0 x, 1 y, 2 z) standing proud m off it, a rib
+## raised along its middle, rivet heads on every face of it.
+static func band_loft(name: String, lo: Vector4, hi: Vector4, axis: int, proud: float) -> Pack4.Loft:
+	var l := Pack4.Loft.new()
+	l.name = name
+	l.material = "iron"
+	l.drawn = true
+	l.span = Vector2(lo.w, hi.w)
+	l.ws = PackedFloat32Array([(lo.w + hi.w) / 2.0])
+	var v := PackedVector3Array()
+	# a box from a to b, its end at axis top drawn in by taper (a rivet's head)
+	var box := func(a: Vector3, b: Vector3, top := -1, taper := 0.0, low := false) -> void:
+		var n := v.size()
+		var mid := (a + b) / 2.0
+		for k in 8:
+			var p := Vector3(b.x if k & 4 else a.x, b.y if k & 2 else a.y, b.z if k & 1 else a.z)
+			if top >= 0 and absf(p[top] - (a[top] if low else b[top])) < 1e-9:
+				var keep := p[top]
+				p = mid + (p - mid) * (1.0 - taper)
+				p[top] = keep
+			v.append(p)
+		for q in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]:
+			l.tris.append_array([n + q[0], n + q[1], n + q[2], n + q[0], n + q[2], n + q[3]])
+	var a := Vector3(lo.x, lo.y, lo.z)
+	var b := Vector3(hi.x, hi.y, hi.z)
+	var half := (b[axis] - a[axis]) / 2.0
+	var mid := (a[axis] + b[axis]) / 2.0
+	var u := (axis + 1) % 3
+	var w := (axis + 2) % 3
+	# the strap, half as proud, and its rib
+	var sunk := Vector3.ONE * proud * 0.5
+	sunk[axis] = 0.0
+	box.call(a + sunk, b - sunk)
+	var rib_a := a
+	var rib_b := b
+	rib_a[axis] = mid - half * 0.55
+	rib_b[axis] = mid + half * 0.55
+	box.call(rib_a, rib_b)
+	var r := half * 0.36
+	for f in [[u, w], [w, u]]:
+		var long: float = b[f[1]] - a[f[1]]
+		for side in 2:
+			for at in ([0.5] if long < 8.0 * r else [0.25, 0.75]):
+				var c := Vector3.ZERO
+				c[axis] = mid
+				c[f[1]] = a[f[1]] + long * at
+				var from := c - Vector3.ONE * r
+				var to := c + Vector3.ONE * r
+				# out of the face on this side: its foot in the rib, its head r over it
+				from[f[0]] = b[f[0]] - r if side else a[f[0]] - r
+				to[f[0]] = b[f[0]] + r if side else a[f[0]] + r
+				box.call(from, to, f[0], 0.5, side == 0)
+	l.keys.append(v)
+	l.uv.resize(v.size())
+	l.uv2.resize(v.size())
+	l.uv2.fill(Vector2(0, 1))
+	l.part.resize(v.size())
+	return l

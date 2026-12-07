@@ -60,6 +60,7 @@ func _init(room: Room4 = null) -> void:
 		return
 	var ls := room.lights()
 	var space := room.space()
+	var marks := 1 << 30
 	if Look4.rendered:
 		# rendered: a flame's light comes back off the stone under it
 		for l in room.lights():
@@ -73,13 +74,17 @@ func _init(room: Room4 = null) -> void:
 			_key.light_volumetric_fog_energy = (SHAFT_AIR if room.shafts else KEY_AIR) if room.has_method("lofts") else 0.0
 			add_child(_key)
 		# a wheel is found by its own flame, on the wall over it
+		marks = ls.size()
 		for wh in space.wheels:
 			var at: Vector3 = wh.at + Vector3(0, 0, wh.radius * Wheel4.SIZE + WHEEL_OVER) + wh.axle.normalized() * WHEEL_IN
 			var wall: Vector3 = at + wh.axle.normalized() * 0.4
 			if absf(wh.axle.normalized().z) < 0.9 and space.solid(Vector4(wall.x, wall.y, wall.z, 0.0)):
 				ls.append(Room4.Lit.new("flame", at, 0.0, WHEEL_WATTS, 100.0))
 	for i in ls.size():
-		add_child(hang(ls[i], i, space))
+		var hung := hang(ls[i], i, space)
+		# a wheel's flame marks it: no shadow drawn again each frame he moves by it
+		hung.shadow_enabled = hung.shadow_enabled and i < marks
+		add_child(hung)
 
 func _process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()

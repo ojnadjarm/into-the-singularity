@@ -40,7 +40,7 @@ func space() -> Space4:
 		for x in BANDS:
 			var lo := Vector4(X0 + x - BAND.x, SLAB[0].y - BAND.y, SLAB[0].z - BAND.z, SLAB[0].w)
 			var hi := Vector4(X0 + x + BAND.x, SLAB[1].y + BAND.y, SLAB[1].z + BAND.z, SLAB[1].w)
-			lofts.append(box_loft("slab_band_%d" % lofts.size(), "iron", lo, hi))
+			lofts.append(band_loft("slab_band_%d" % lofts.size(), lo, hi, 0, BAND.y))
 		slab = Body4.new(lofts, [Space4.Box.new(SLAB[0], SLAB[1])])
 		slab.add_to(_s)
 	return _s
