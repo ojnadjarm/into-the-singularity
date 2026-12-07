@@ -14,7 +14,7 @@ var shells: Array = []
 var term := Vector4.ZERO
 var feet := Vector3.ZERO
 var rings := [0.0, 0.0, 0.0, 0.0, 0.0]
-## The way to the great hole (world) by the rad his view is drawn to it (Fall4.pull).
+## The way to the great hole (world) by the rad space is bent to it (Fall4.pull).
 var pull := Vector3.ZERO
 
 var _rd: RenderingDevice
@@ -94,8 +94,8 @@ func _render_callback(_type: int, data: RenderData) -> void:
 		b.append_array([s[2], s[3], s[4], s[5]])
 	var pc := a + b
 	pc.append_array([proj.x.x, proj.y.y, proj.z.z, proj.w.z, t.x, t.y, t.z, t.w])
-	drawn = to_view * drawn
-	_rd.buffer_update(_fall, 0, 16, PackedFloat32Array([drawn.x, drawn.y, drawn.z, 0.0]).to_byte_array())
+	var hole := to_view * Fall4.dir(0)
+	_rd.buffer_update(_fall, 0, 16, PackedFloat32Array([hole.x, hole.y, hole.z, drawn.dot(Fall4.dir(0))]).to_byte_array())
 	var color := buffers.get_color_layer(0)
 	if size != _size:
 		if _copy.is_valid():

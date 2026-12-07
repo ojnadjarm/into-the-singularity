@@ -4,7 +4,7 @@ extends Node
 ## "from,count": each tick from there shot to SHOCK_OUT/loop-<seq>-<off|on>/%03d.jpg; SHOCK_COST: GPU ms of the pass with
 ## three shells, the lens and the train against none, by turns in this one process. SHOCK_YAW, SHOCK_PITCH: where he
 ## looks (rad, the play's own pitch else); SHOCK_FALL=off: the Fall holds still at a beat (T2367's before); SHOCK_BEAT
-## "kind,tick": that beat fired at his feet by the tool (a room whose play has no great beat in a hole's sight).
+## "kind,tick": that beat fired at his feet by the tool (a room whose play has no great beat in a hole's sight); SHOCK_BARE: no card, no readout.
 
 const MAIN := preload("res://main.tscn")
 const Kit := preload("res://tools/still_kit.gd")
@@ -40,6 +40,9 @@ func _ready() -> void:
 		main.play(Hub.find(seq[0]))
 		var p: Player4 = main.player
 		p.set_physics_process(false)
+		if OS.has_environment("SHOCK_BARE"):
+			main._card.visible = false
+			main.readout.visible = false
 		p.walker.slice.look(float(OS.get_environment("SHOCK_PITCH")) if OS.has_environment("SHOCK_PITCH") else seq[1])
 		if OS.has_environment("SHOCK_YAW"):
 			p.walker.slice.yaw(float(OS.get_environment("SHOCK_YAW")))
