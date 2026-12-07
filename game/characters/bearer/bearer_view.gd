@@ -45,6 +45,14 @@ const WALLED := 0.5
 const WALL := 4.0
 const LANTERN := 1.2
 const GLARE := 1.0
+## T2463: the share of the view's top band stone short of him may fill (a lintel over a door it looks through), m a band filled whole
+## loses; the share of the view his box should cover where stone crowds it, the narrowest lens (degrees) that may take it there, eased at
+## FOCUS (1/s).
+const LID := 0.4
+const LIDDED := 3.0
+const SIZE := 0.1
+const LENS := 55.0
+const FOCUS := 2.0
 ## The most it looks down past his level (radians), the eye's own look aside.
 const STEEP := 0.6
 ## Frames the spot is held while it stays clear, between two looks for his sight from it; how fast the camera eases to a new one (1/s).
@@ -81,6 +89,10 @@ var _pick_reach := BACK
 var _lift := 1.0
 var _pick_lift := 1.0
 var _base_wall := 0.0
+var _fov := 75.0
+var _lens_now := Vector3(75.0, 0.0, 0.0)
+var _crowded := false
+var _frame := 0
 var _tick := 0
 var _heading := Vector3.ZERO
 ## T2361: the room's dressing as the camera sees it ([global transform, box] and its middles, m about them, w and reach), the plan it came from, the drawn
@@ -123,7 +135,9 @@ func _ready() -> void:
 		var n := him.find_child(part, true, false) as GeometryInstance3D
 		if n:
 			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	camera.fov = _player.camera.fov
+	_fov = _player.camera.fov
+	_lens_now = Vector3(_fov, 0.0, 0.0)
+	camera.fov = _fov
 	add_child(camera)
 	_player.shock.beat.connect(_beat)
 	_show()
@@ -213,8 +227,10 @@ func _process(delta: float) -> void:
 	var bm := _boom.lerp(_pick, blend)
 	var lift := lerpf(_lift, _pick_lift, blend)
 	var reach := minf(_pick_reach, _reach + REGROW * delta)
-	# between picks his sight from it is looked at in fine steps every LINE frames
-	if delta == 0.0 or _tick >= PROBE or not _clear(_lifted(eye, up, side, bm, lift), _boom_basis(ahead, up, bm), reach, chest, at_w, _tick % LINE == 0):
+	# between picks his sight from it is looked at in fine steps every LINE frames; T2463: his chest in stone (a refused blink sweeps the
+	# slice through it), no spot round him is clear: the spot is held
+	var held := delta > 0.0 and _solid(chest, at_w)
+	if not held and (delta == 0.0 or _tick >= PROBE or not _clear(_lifted(eye, up, side, bm, lift), _boom_basis(ahead, up, bm), reach, chest, at_w, _tick % LINE == 0)):
 		_tick = 0
 		_probe(eye, ahead, up, side, chest, at_w)
 		if delta == 0.0 or not _clear(_lifted(eye, up, side, bm, lift), _boom_basis(ahead, up, bm), minf(reach, _pick_reach), chest, at_w):
@@ -228,11 +244,20 @@ func _process(delta: float) -> void:
 	var boom := _boom_basis(ahead, up, _boom)
 	var at := _lifted(eye, up, side, _boom, _lift) + boom.z * _reach
 	# swung up it looks down on him with the boom; level, it keeps the eye's look
-	camera.global_transform = Transform3D(Basis(up, _boom.w) * ahead * Basis(Vector3.RIGHT, -maxf(0.0, _boom.z)), at)
+	var view := Basis(up, _boom.w) * ahead * Basis(Vector3.RIGHT, -maxf(0.0, _boom.z))
+	# T2463: the lens as he stands in the view now, its crowding looked at every LINE frames while he is small in it
+	var share := _box(at, view)
+	_frame += 1
+	if delta == 0.0 or _frame % LINE == 0:
+		_crowded = share < SIZE and _crowd(at, view, chest)
+	var lens := _lens(at, view, share)
+	_lens_now = lens if delta == 0.0 else _lens_now.lerp(lens, 1.0 - exp(-FOCUS * delta))
+	camera.fov = _lens_now.x
+	camera.global_transform = Transform3D(view * Basis(Vector3.UP, -_lens_now.y) * Basis(Vector3.RIGHT, _lens_now.z), at)
 	# T2370: walled in more since its first look after a pick (he walked on through a door), or much walled then and two LINEs on, a fresh
 	# pick next frame
-	if _tick % LINE == 2:
-		var wall := _wall(_walled(at, camera.global_basis, chest))
+	if _tick % LINE == 2 and not held:
+		var wall := _wall(_walled(at, view, chest))
 		if _tick == 2:
 			_base_wall = wall
 		elif wall > _base_wall + WALL * 0.05 or (_base_wall > WALL * 0.4 and _tick > 2 * LINE):
@@ -286,6 +311,56 @@ func _probe(eye: Vector3, ahead: Basis, up: Vector3, side: Vector3, chest: Vecto
 			_pick_lift = lift
 			_pick_reach = r
 
+## T2463: stone short of his chest's depth crowds the view from c looking along view (2 of 12 rays meet it; crowded, till none does).
+func _crowd(c: Vector3, view: Basis, chest: Vector3) -> bool:
+	var deep := -(view.inverse() * (chest - c)).z - 0.3
+	var half := tan(deg_to_rad(_fov) * 0.5)
+	var wide := half * get_viewport().get_visible_rect().size.aspect()
+	var hits := 0
+	for k in 12 if deep > 0.0 else 0:
+		if _free(c, c + view * Vector3((k % 4 * 2 - 3) / 4.0 * wide, (k / 4 - 1) * 0.6 * half, -1.0) * deep, Loft4.w, 3.0 * STEP) < 1.0:
+			hits += 1
+			if hits >= 2 or _crowded:
+				return true
+	return false
+
+## T2463: the share of the view from c looking along view (the lens open) his box (0.7 x 1.8 x 0.6 m about his tread) covers; 1 when it
+## is past the lens.
+func _box(c: Vector3, view: Basis) -> float:
+	var half := tan(deg_to_rad(_fov) * 0.5)
+	var wide := half * get_viewport().get_visible_rect().size.aspect()
+	var look := view.inverse()
+	var box := Rect2()
+	for k in 8:
+		var q := look * (him.global_transform * Vector3(0.35 if k & 1 else -0.35, 1.8 if k & 2 else 0.0, 0.3 if k & 4 else -0.3) - c)
+		if q.z > -0.1:
+			return 1.0
+		var at := (Vector2(q.x / wide, q.y / half) / -q.z).clamp(-Vector2.ONE, Vector2.ONE)
+		box = Rect2(at, Vector2.ZERO) if k == 0 else box.expand(at)
+	return box.get_area() / 4.0
+
+## T2463: the lens from c looking along view, his box covering share of it (degrees, then radians turned right and up): crowded, narrowed
+## till his box covers SIZE (at most to LENS) and turned so his middle keeps its place, never so narrow his head or knees leave it.
+func _lens(c: Vector3, view: Basis, share: float) -> Vector3:
+	if not _crowded or share >= SIZE or share <= 0.0:
+		return Vector3(_fov, 0.0, 0.0)
+	var half := tan(deg_to_rad(_fov) * 0.5)
+	var look := view.inverse()
+	var up := him.global_basis.y
+	var mid := look * (him.global_position + up * 0.9 - c)
+	var ends := [look * (him.global_position + up * 1.8 - c), look * (him.global_position + up * 0.45 - c)]
+	var x := atan2(mid.x, -mid.z)
+	var y := atan2(mid.y, -mid.z)
+	var fov := maxf(LENS, rad_to_deg(2.0 * atan(half * sqrt(share / SIZE))))
+	while fov < _fov:
+		var s := tan(deg_to_rad(fov) * 0.5) / half
+		var turn := Vector2(x - atan(tan(x) * s), y - atan(tan(y) * s))
+		var aim := (Basis(Vector3.UP, -turn.x) * Basis(Vector3.RIGHT, turn.y)).inverse()
+		if _framed(aim * ends[0], fov - 4.0) and _framed(aim * ends[1], fov - 4.0):
+			return Vector3(fov, turn.x, turn.y)
+		fov += 2.0
+	return Vector3(_fov, 0.0, 0.0)
+
 ## A spot c looking along view scored: its m from his eye less cost, a short reach, his lantern at the lens, each of his head, hips and knees
 ## hidden or out of frame (fine: his chest and shins too, each half as much) and the stone short of him filling a half of its view; -INF once
 ## it cannot beat best. walled: m lost to that stone (fine: and to what hides him), m lost to what hides him.
@@ -319,19 +394,25 @@ func _rate(c: Vector3, eye: Vector3, view: Basis, chest: Vector3, at_w: float, c
 	walled[1] = hidden
 	return score - hidden - wall
 
-## m a view loses to the stone short of him filling its halves.
-func _wall(fill: Vector2) -> float:
-	return WALL * (maxf(0.0, fill.x - WALLED) + maxf(0.0, fill.y - WALLED))
+## m a view loses to the stone short of him filling its halves and its top band.
+func _wall(fill: Vector3) -> float:
+	return WALL * (maxf(0.0, fill.x - WALLED) + maxf(0.0, fill.y - WALLED)) + LIDDED * maxf(0.0, fill.z - LID)
 
 ## The share of each half of the view from c looking along look (left, right) whose sight meets stone short of his chest's depth (6 rays
-## a half, 30 cm steps); a half known to be no more than WALLED filled is left at that.
-func _walled(c: Vector3, look: Basis, chest: Vector3) -> Vector2:
+## a half, 30 cm steps); a half known to be no more than WALLED filled is left at that; T2463: z, so of its top band's middle (3 rays,
+## where a lintel spans and a wall beside does not reach; none when its middle is open).
+func _walled(c: Vector3, look: Basis, chest: Vector3) -> Vector3:
 	var deep := -(look.inverse() * (chest - c)).z - 0.3
-	var half := tan(deg_to_rad(camera.fov) * 0.5)
+	var half := tan(deg_to_rad(_fov) * 0.5)
 	var wide := half * get_viewport().get_visible_rect().size.aspect()
-	var out := Vector2.ZERO
+	var out := Vector3.ZERO
 	if deep <= 0.0:
 		return out
+	for k in 3:
+		if _free(c, c + look * Vector3([0.0, -0.3, 0.3][k] * wide, 0.75 * half, -1.0) * deep, Loft4.w, 3.0 * STEP) < 1.0:
+			out.z += 1.0 / 3.0
+		elif k == 0:
+			break
 	for s in 2:
 		var open := 0
 		for k in 6:
@@ -344,9 +425,9 @@ func _walled(c: Vector3, look: Basis, chest: Vector3) -> Vector2:
 					break
 	return out
 
-## A point in the camera's own frame within its view.
-func _framed(q: Vector3) -> bool:
-	var half := tan(deg_to_rad(camera.fov) * 0.5)
+## A point in the camera's own frame within its view (at fov, the lens open).
+func _framed(q: Vector3, fov := _fov) -> bool:
+	var half := tan(deg_to_rad(fov) * 0.5)
 	return q.z < 0.0 and absf(q.y) < -q.z * half and absf(q.x) < -q.z * half * get_viewport().get_visible_rect().size.aspect()
 
 ## The boom's basis: the eye's look swung up by bm.z and round him by bm.w.
