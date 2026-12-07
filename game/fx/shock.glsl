@@ -7,7 +7,7 @@
 // whole view bulged or pinched as a lens (a bowl tipped, a blink drawn, a refusal); a refusal shuts it between two slabs
 // of the stone that refused him, a slit left along the cut's way, their edges lit in the end's colour (T2367); at a beat
 // space is bent about the great hole and let go (T2466: Fall4.pull): the hole swells, the stone round it is drawn in, most
-// a hand's breadth off its ring, less far from it, a hole in sight or not; the frame's edge stands.
+// a hand's breadth off its ring, none far round it (T2476); the frame's edge stands.
 
 // m from their middle the rings start and are whole
 #define RING_NEAR vec2(0.5, 1.4)
@@ -37,8 +37,8 @@ const vec2 SLAM_WAY = vec2(0.82, 0.572);
 const vec3 LIP_ANA = vec3(1.0, 0.36, 0.05);
 const vec3 LIP_KATA = vec3(0.12, 0.4, 1.0);
 // the Fall's warp by 1 - cos of the angle off the hole: where it turns from out to in, how soon it thins, its gain, how
-// much of it holds far round
-#define WARP vec4(0.06, 0.2, 3.0, 1.0)
+// far round it dies (a third of it at this, none a right angle off: space far round stands)
+#define WARP vec4(0.06, 0.2, 10.0, 0.15)
 // a bent sample is let go as the stone it meets stands this share of the pixel's depth nearer or farther (from, whole)
 #define EDGE vec2(0.2, 0.45)
 
@@ -83,7 +83,7 @@ void main() {
 	if (fall.hole.w != 0.0) {
 		vec3 v = normalize(vec3(n.x / p.cam.x, n.y / p.cam.y, -1.0));
 		float u = 1.0 - dot(v, fall.hole.xyz);
-		vec3 o = v + (fall.hole.xyz - v * (1.0 - u)) * (fall.hole.w * WARP.z * (WARP.x - u) * (1.0 + WARP.w * u) / ((u + WARP.y) * (u + WARP.y)));
+		vec3 o = v + (fall.hole.xyz - v * (1.0 - u)) * (fall.hole.w * WARP.z * (WARP.x - u) * exp(-u / WARP.w) / ((u + WARP.y) * (u + WARP.y)));
 		// none at the frame's edge: nothing folded in
 		if (o.z < -0.05) at += (seen(o) - uv) * (1.0 - n.x * n.x) * (1.0 - n.y * n.y);
 	}
