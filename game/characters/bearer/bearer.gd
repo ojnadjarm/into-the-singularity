@@ -43,6 +43,9 @@ const ASIDE := Vector3(0.3, 0.0, -0.14)
 const SHORT := 0.98
 ## His middle (the model's metres): an event's blows and folds turn about it.
 const HEART := Vector3(0.03, 0.95, 0.0)
+## T2480: m (his) a point of his crook goes before its shadow's twin follows: each move of a caster draws again every shadow it stands in,
+## and his idle bob moved it every frame (2.5-3.6 ms a frame in the follow view at rest).
+const CAST := 0.003
 
 @export var phasing := Phasing.EVENTS:
 	set(v):
@@ -97,6 +100,8 @@ var _fold := 1.0
 var _feet := Vector4.INF
 var _heading := Vector3.ZERO
 var _echoes: Array[Node] = []
+## T2480: the crook as its shadow sees it.
+var _cast: MeshInstance3D
 
 func _ready() -> void:
 	_model = MODEL.instantiate()
@@ -363,7 +368,13 @@ func _carry() -> void:
 func _pose() -> void:
 	var fold := Transform3D(Basis.from_scale(Vector3(_fold, 1.0, _fold)), Vector3(HEART.x, 0.0, HEART.z) * (1.0 - _fold))
 	var event := Transform3D(Basis(), _carried)
-	(_model.find_child("prop") as Node3D).transform = fold * event * rig.crook()
+	var crook := fold * event * rig.crook()
+	(_model.find_child("prop") as Node3D).transform = crook
+	var went := 0.0
+	for p in [BearerRig.GRIP, BearerRig.HOOK, BearerRig.TIP]:
+		went = maxf(went, (crook * p).distance_to(_cast.transform * p))
+	if went * SIZE > CAST:
+		_cast.transform = crook
 	for n in _hung:
 		n.transform = fold * event * rig.lamp()
 	_place()
@@ -523,6 +534,12 @@ func _split() -> void:
 				part[0].add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 				part[0].surface_set_material(part[0].get_surface_count() - 1, prop.mesh.surface_get_material(i))
 	prop.mesh = crook
+	prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cast = MeshInstance3D.new()
+	_cast.name = "cast"
+	_cast.mesh = crook
+	_cast.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	prop.add_sibling(_cast)
 	var lamp := MeshInstance3D.new()
 	lamp.name = "lamp"
 	lamp.mesh = hung
@@ -533,7 +550,7 @@ func _split() -> void:
 func _dress() -> void:
 	if not _model:
 		return
-	for part in ["prop", "glass", "flame", "lamp"]:
+	for part in ["prop", "cast", "glass", "flame", "lamp"]:
 		(_model.find_child(part, true, false) as Node3D).visible = lantern
 	for n in _model.find_children("smear*", "", true, false):
 		n.visible = lantern and lit and phasing == Phasing.ECHOES

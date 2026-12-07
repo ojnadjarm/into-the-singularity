@@ -1,6 +1,6 @@
 extends Node
 ## A hub room (SMOKE_ROOM) at rest, each part of its look named in ROOM_AB (proj, geo, turns, projcam, projroom, flameshadow, spotshadow, lights, lamp,
-## fog, fogvol, fogsize, lens, soft, projfilter, atlas, atlasq, void, paint, marks, seam, roots, rootsmid, rootsthin, rootfade, rootshadow, allshadow, cast1, cast3 (bodies under 1, 3 m cast none), rootpaint, cube (shadowed omnis' cube against paraboloid), omnis, spots, mm, name=<light>; SMOKE_ROOM hall: the hall bench's) on and off by turns, AB_SECONDS each: its GPU cost (AB lines); ROOM_AB_LIST: what the room holds; AB_SLIDE: sliding.
+## fog, fogvol, fogsize, lens, soft, projfilter, atlas, atlasq, void, paint, marks, seam, roots, rootsmid, rootsthin, rootfade, rootshadow, allshadow, cast1, cast3 (bodies under 1, 3 m cast none), rootpaint, cube (shadowed omnis' cube against paraboloid), omnis, spots, mm, crookcast (his crook's shadow), lampshadow (his lamp's), name=<light>; SMOKE_ROOM hall: the hall bench's) on and off by turns, AB_SECONDS each: its GPU cost (AB lines); ROOM_AB_LIST: what the room holds; AB_SLIDE: sliding.
 
 const MAIN := preload("res://main.tscn")
 const HALL := preload("res://tools/hall_bench.tscn")
@@ -150,6 +150,12 @@ func _toggle(what: String, show: bool) -> void:
 			"mm":
 				if n is MultiMeshInstance3D:
 					n.visible = show
+			"crookcast":
+				if n is MeshInstance3D and n.name == &"cast" and _his(n):
+					n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if show else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			"lampshadow":
+				if n is Light3D and n.get_parent() is Camera3D:
+					n.shadow_enabled = show
 
 	match what:
 		"soft":
@@ -180,6 +186,12 @@ func _list() -> void:
 			var e: float = n.get_aabb().size[n.get_aabb().get_longest_axis_index()]
 			sizes[0 if e < 1.0 else 1 if e < 3.0 else 2 if e < 10.0 else 3] += 1
 	print("AB casters <1 m, <3 m, <10 m, more: %s" % [sizes])
+
+## n is part of the bearer.
+func _his(n: Node) -> bool:
+	while n and not n is Bearer:
+		n = n.get_parent()
+	return n != null
 
 func _all(n: Node) -> Array[Node]:
 	var out: Array[Node] = [n]

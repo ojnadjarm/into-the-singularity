@@ -221,6 +221,8 @@ func mesh(grounded := true) -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = n
 	arrays[Mesh.ARRAY_COLOR] = c
 	arrays[Mesh.ARRAY_TEX_UV] = uv
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return m
+	# T2480: each corner shared by its triangles drawn once (indexed): the same triangles, half the vertex work
+	var st := SurfaceTool.new()
+	st.create_from_arrays(arrays)
+	st.index()
+	return st.commit()
