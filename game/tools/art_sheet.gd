@@ -82,8 +82,8 @@ func _feed(d: Dictionary, n: int) -> void:
 func _hall() -> void:
 	var at: Array = cam.place
 	var w: float = at[3]
-	# in the look he picked, as a room is
-	Look4.enter("hall")
+	# in the look he picked, no room's mood or key (the hall room's are the game's, T2633)
+	Look4.enter("bench")
 	var stage := Node3D.new()
 	stage.basis = Pack4.TO_GODOT
 	for lo in Pack4.read("res://pack/hall.glb").lofts:

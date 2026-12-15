@@ -7,6 +7,7 @@ const RISE := 4.58 / 23
 const START := Vector4(7.6, -8.5, -4.6, 0.0)
 
 static var _space: Space4
+static var _drawn: Array[Pack4.Loft]
 ## The hall rig's lights that reach none of it, left unbuilt (T2262: each still sampled its shadow over the whole frame).
 var unlit: Array = []
 
@@ -22,6 +23,12 @@ func space() -> Space4:
 
 func turns() -> Array:
 	return chamber_turns()
+
+## Its lofts as drawn (res://pack/chamber.glb).
+func drawn() -> Array[Pack4.Loft]:
+	if _drawn.is_empty():
+		_drawn = Pack4.read("res://pack/chamber.glb").lofts
+	return _drawn
 
 ## None of its own: the hall's rig lights it.
 func lights() -> Array[Room4.Lit]:

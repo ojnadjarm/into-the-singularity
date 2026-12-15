@@ -55,7 +55,6 @@ var atmos := Atmos4.new()
 var bearer: BearerView
 ## Launched as the game (not under the tests, a tool or a smoke run): its settings file, its window, the brightness card.
 var _game := false
-static var _chamber: Array[Pack4.Loft]
 
 func _ready() -> void:
 	deltas.resize(RING)
@@ -82,7 +81,7 @@ func _ready() -> void:
 	add_child(hub)
 	var first := Hub.find(OS.get_environment("SMOKE_ROOM"))
 	if first == null:
-		push_error("no room %s: SMOKE_ROOM is chamber or one of %s (the hall: tools/hall_bench.sh, the project only)" % [
+		push_error("no room %s: SMOKE_ROOM is chamber, hall or one of %s" % [
 			OS.get_environment("SMOKE_ROOM"), ",".join(Hub.rooms().map(func(r: Room4) -> String: return r.id))])
 		process_mode = Node.PROCESS_MODE_DISABLED
 		get_tree().quit(1)
@@ -136,9 +135,7 @@ func play(r: Room4) -> void:
 	var space := r.space()
 	var lofts: Array[Pack4.Loft] = []
 	if r is CHAMBER:
-		if _chamber.is_empty():
-			_chamber = Pack4.read("res://pack/chamber.glb").lofts
-		lofts.append_array(_chamber)
+		lofts.append_array(r.drawn())
 	lofts.append_array(Dressed4.lofts(r))
 	for lo in lofts:
 		if lo.drawn or lo.material == "ghost":

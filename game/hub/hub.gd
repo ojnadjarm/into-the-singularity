@@ -6,6 +6,7 @@ extends CanvasLayer
 signal picked(room: Room4)
 
 const CHAMBER := preload("res://rooms/chamber.gd")
+const HALL := preload("res://rooms/hall.gd")
 const STONE := Color(0.66, 0.7, 0.76)
 const DIM := Color(0.42, 0.46, 0.52)
 const OCHRE := Color(0.9, 0.64, 0.3)
@@ -42,10 +43,12 @@ static func rooms() -> Array[Room4]:
 	out.sort_custom(func(a: Room4, b: Room4) -> bool: return [rank.call(a), a.id] < [rank.call(b), b.id])
 	return out
 
-## The room of an id ("" or "chamber": the chamber), or null.
+## The room of an id ("" or "chamber": the chamber; "hall": the whole hall), or null.
 static func find(id: String) -> Room4:
 	if id in ["", "chamber"]:
 		return CHAMBER.new()
+	if id == "hall":
+		return HALL.new()
 	for r in rooms():
 		if r.id == id:
 			return r
@@ -84,9 +87,9 @@ static func _key(action: String, pad := false) -> String:
 			return AXIS[e.axis]
 	return action
 
-## A room's title: the chamber's or its id.
+## A room's title: the chamber's, the hall's or its id.
 static func title(room: Room4) -> String:
-	return "chamber" if room.id == "" else room.id
+	return "chamber" if room.id == "" else ("the hall" if room.id == "hall" else room.id)
 
 ## The key card: a keycap or mouse icon and a word a row, under the room's title; the slide's caps in the colours of
 ## w; the hand's row named "use".
@@ -233,7 +236,7 @@ func _init() -> void:
 	rule.color = DIM
 	rule.custom_minimum_size = Vector2(300, 1)
 	col.add_child(rule)
-	var all: Array[Room4] = [CHAMBER.new()]
+	var all: Array[Room4] = [CHAMBER.new(), HALL.new()]
 	all.append_array(list)
 	for r in all:
 		var b := _button(title(r) + ("" if r.mechanic in ["", r.id] else "   ·  " + Mechanic4.find(r.mechanic).name.to_lower()))

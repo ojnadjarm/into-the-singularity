@@ -20,4 +20,4 @@ func _hang(id: int) -> void:
 	var old := stage.get_node_or_null("Fortress4")
 	if old:
 		old.free()
-	stage.add_child(Fortress4.new(("chamber" if room is CHAMBER else room.id) if room is Room4 else "hall"))
+	stage.add_child(Fortress4.new(("chamber" if room is CHAMBER and room.id != "hall" else room.id) if room is Room4 else "hall"))

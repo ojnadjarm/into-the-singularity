@@ -159,8 +159,8 @@ static func _esc() -> InputEventAction:
 	return e
 
 func test_a_smoke_run_in_a_room_the_hub_lacks_ends_with_an_error() -> void:
-	# T2297: SMOKE_ROOM=hall (the hall is tools/hall_bench's, the project only) hung the project and crashed the build
-	OS.set_environment("SMOKE_ROOM", "hall")
+	# T2297: SMOKE_ROOM=hall (then tools/hall_bench's only) hung the project and crashed the build; T2633: the hall plays
+	OS.set_environment("SMOKE_ROOM", "nowhere")
 	OS.set_environment("SMOKE_SECONDS", "1")
 	var out := []
 	var rc := OS.execute("timeout", ["20", OS.get_executable_path(), "--headless", "--audio-driver", "Dummy", "--path",
@@ -168,7 +168,7 @@ func test_a_smoke_run_in_a_room_the_hub_lacks_ends_with_an_error() -> void:
 	OS.unset_environment("SMOKE_ROOM")
 	OS.unset_environment("SMOKE_SECONDS")
 	assert_eq(rc, 1, "the run ends at once, failed")
-	assert_string_contains(out[0], "no room hall")
+	assert_string_contains(out[0], "no room nowhere")
 
 func test_every_room_s_lights_fit_the_cluster_cap() -> void:
 	# T2297: the cap (project.godot) drops lights past it; the most a room holds is 69 (blink, bar)
