@@ -226,7 +226,7 @@ func _light() -> void:
 		var lens := LensPass.new()
 		lens.setup(room.key)
 		_env.compositor = Compositor.new()
-		_env.compositor.compositor_effects = [AirPass.new(), lens]
+		_env.compositor.compositor_effects = [AirPass.new(), lens, RayPass.new()]
 	if is_ancestor_of(_stage):
 		add_child(_env)
 

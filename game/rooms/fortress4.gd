@@ -9,12 +9,14 @@ const PACK := "res://pack/fortress.glb"
 const BOOK := "res://pack/fortress.json"
 ## m past which its masses are not drawn.
 const FAR := 420.0
-## The soft key on it, whatever the room's own: its strength, its colour, the way it comes from (Godot's axes).
-const SOFT := 7.0
-const SOFT_COLOR := Color(0.8, 0.76, 0.7)
-const SOFT_FROM := Vector3(-0.45, 0.7, 0.55)
+## The soft key on it, whatever the room's own: its strength, its colour (T2630: from the great hole, gold, as the rooms' key).
+const SOFT := 6.0
+const SOFT_COLOR := Color(1.0, 0.8, 0.58)
 ## The share of the fill its faces turned away keep.
-const FILL_UNDER := 0.7
+const FILL_UNDER := 0.45
+## T2630: the void's air on it: its colour, m over which it takes most of it, the most it takes.
+const HAZE := Color(0.07, 0.09, 0.16)
+const HAZE_REACH := Vector2(140.0, 0.8)
 const SHADER := preload("res://rooms/fortress.gdshader")
 const SHADER_SEAM := preload("res://rooms/fortress_seam.gdshader")
 
@@ -90,7 +92,10 @@ func _piece(d: Dictionary, t: Transform3D, w: float, far: float) -> Piece:
 		mat.shader = SHADER
 		mat.set_shader_parameter("soft_light", SOFT if Look4.rendered else SOFT * 0.3)  # painted: no stone map, so dimmer
 		mat.set_shader_parameter("soft", SOFT_COLOR)
-		mat.set_shader_parameter("soft_from", SOFT_FROM.normalized())
+		var h := Void4.holes()[0]
+		mat.set_shader_parameter("soft_from", Vector3(h.x, h.y, h.z).normalized())
+		mat.set_shader_parameter("void_haze", HAZE)
+		mat.set_shader_parameter("void_reach", HAZE_REACH if Look4.rendered else Vector2(140.0, 0.0))
 		mat.set_shader_parameter("fill_under", FILL_UNDER)
 		mat.set_shader_parameter("pool_under", 1.0)
 		var seam: ShaderMaterial = mat.duplicate()

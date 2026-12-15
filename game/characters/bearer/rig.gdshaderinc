@@ -59,7 +59,7 @@ vec3 rig_wisp(vec3 p, vec2 px) {
 	// its fibres: the edge runs ragged down the wisp
 	edge += 0.025 * sin(th * 23.0 + p.y * 17.0) + 0.012 * sin(th * 61.0 - p.y * 31.0);
 	float down = rig_down(p.y);
-	float left = smoothstep(edge, edge + mix(0.03, 0.08, down), p.y);
+	float left = smoothstep(edge, edge + mix(0.04, 0.14, down), p.y);
 	float dither = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 	return vec3(step(dither, left - 0.02), max(1.0 - left, 0.4 * down * down), 1.0 - left);
 }

@@ -68,6 +68,11 @@ uniform float face_under = 1.0;
 uniform vec3 rim : source_color = vec3(0.0);
 uniform bool baked = false;
 uniform vec3 lamp = vec3(0.0);
+#ifdef VOID
+// T2630: the void's own air on what floats in it (no room's fog): its colour, m over which it takes most of it, the most.
+uniform vec3 void_haze : source_color = vec3(0.0);
+uniform vec2 void_reach = vec2(150.0, 0.0);
+#endif
 
 varying vec3 place;
 varying float gone;
@@ -75,6 +80,7 @@ varying flat float part;
 varying flat int tri;
 varying float thin;
 varying vec4 lamps;
+varying vec3 world;
 
 #include "res://materials/paint.gdshaderinc"
 #include "res://materials/marks.gdshaderinc"
@@ -180,6 +186,7 @@ void fragment() {
 	}
 	// the room's story, by where the stone stands and the way its face looks
 	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world = wp;
 	vec3 face_w = mat3(INV_VIEW_MATRIX) * n;
 	float up = face_w.y;
 	float high = clamp((wp.y - storey.x) / max(storey.y - storey.x, 0.1), 0.0, 1.0);
@@ -279,16 +286,34 @@ void fragment() {
 			EMISSION += e * lamp * ALBEDO * (1.0 - metal);
 		}
 	}
+#ifdef VOID
+	// the farther a mass floats, the deeper it sinks into the void's air: layer behind layer, never a black cut-out
+	FOG = vec4(void_haze, void_reach.y * (1.0 - exp(-length(VERTEX) / void_reach.x)));
+#endif
 }
 
 // Light (its luminance on the face) under which a light's own colour fades to grey.
 const float WARM_OVER = 0.12;
+// T2630: the great hole's light comes through the far masses between: in patches GOBO.x m across, GOBO.y of it in
+// their shade, the patches' edge from GOBO.z of the rock's spread to GOBO.w.
+const vec4 GOBO = vec4(13.0, 0.1, 0.5, 0.62);
+
+// The key's share at p (world) coming along l (world, toward the light).
+float gobo(vec3 p, vec3 l) {
+	vec3 u = normalize(cross(l, abs(l.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	vec2 q = vec2(dot(p, u), dot(p, cross(l, u))) / GOBO.x;
+	float n = (0.6 * textureLod(stone_orh, q, 6.0).b + 0.4 * textureLod(stone_orh, q * 2.3 + 0.37, 5.0).b - 0.36) / 0.42;
+	return mix(GOBO.y, 1.0, smoothstep(GOBO.z, GOBO.w, n));
+}
 
 // A rod widened past its own width takes only its own share of the light.
 void light() {
 	// out in the void (rooms/fortress.gdshader) no room's lamp reaches it
 #ifndef VOID
 	float e = max(dot(NORMAL, LIGHT), 0.0) * ATTENUATION * sqrt(thin);
+	if (LIGHT_IS_DIRECTIONAL) {
+		e *= gobo(world, mat3(INV_VIEW_MATRIX) * LIGHT);
+	}
 	// warm only by the flame: its light's far end falls grey
 	float lum = dot(LIGHT_COLOR, vec3(0.2126, 0.7152, 0.0722));
 	vec3 lc = mix(vec3(lum), LIGHT_COLOR, smoothstep(0.0, WARM_OVER, e * lum));

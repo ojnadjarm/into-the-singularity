@@ -37,8 +37,8 @@ const WHEEL_OVER := 0.3
 const WHEEL_IN := 0.2
 const WHEEL_WATTS := 30.0
 ## T2254: the key's light in the room's haze, and m of haze past the room's stone each way (none in the void beyond:
-## its lit haze would veil the sky).
-const KEY_AIR := 0.22
+## its lit haze would veil the sky; T2630: the same light in it whatever the key's strength).
+const KEY_AIR := 0.88 / Look4.KEY_LIGHT
 const HAZE_PAST := 1.5
 ## T2262: a room with shafts lights its haze with SHAFT_AIR over FOG_LENGTH m (the froxels' depth slices inside the room:
 ## the pillars' shadows cut the beams sharp), scattered with KEY_ANISOTROPY (low: no glow about the hole looking up).

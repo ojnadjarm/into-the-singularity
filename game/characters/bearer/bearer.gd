@@ -36,7 +36,9 @@ const WARM := Color(1.0, 0.56, 0.2)
 const GLOW := 0.22
 const REACH := 3.5
 ## His under light's strength.
-const UNDER := 0.65
+const UNDER := 0.8
+## T2630: his hollow's light under his hem, a spectre's pale cold.
+const SPECTRE := Color(0.55, 0.72, 1.0)
 ## His echo from him (his own frame): where he stands one slice over.
 const ASIDE := Vector3(0.3, 0.0, -0.14)
 ## The model's metres below which his staff is drawn up (under his lower hand's cord).
@@ -134,11 +136,11 @@ func _ready() -> void:
 	light.omni_range = REACH
 	light.omni_attenuation = 2.0
 	add_child(light)
-	under.light_color = EMBERS
+	under.light_color = SPECTRE
 	under.omni_range = 1.8
 	under.omni_attenuation = 2.2
 	under.light_specular = 0.15
-	under.light_volumetric_fog_energy = 0.15
+	under.light_volumetric_fog_energy = 0.6
 	add_child(under)
 	_dress()
 

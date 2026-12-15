@@ -80,6 +80,8 @@ uniform sampler2D noise : hint_default_black, filter_linear_mipmap, repeat_enabl
 const float SHADOW = 0.1732;
 const float LENS = 1.3;
 const float REACH = 2.5;
+// T2630: the gas deeper: what is dimmer than x sinks, what is brighter glows, by y, within z and w.
+const vec4 DEEP_GAS = vec4(0.12, 0.6, 0.3, 1.8);
 // The stars' sphere turns (rad a s, about STAR_AXIS): they pass behind the holes.
 const float STAR_TURNING = 0.003;
 const vec3 STAR_AXIS = vec3(0.48, 0.6, -0.64);
@@ -332,6 +334,8 @@ vec3 night(vec3 d) {
 		p += star_layer(2, q, bx, by, fp, 2.0 * painted(stars, stars_under, q, 0.0, 0.0).r, arc, px) * dim * (1.0 + arc);
 		v = painted(veil_near, veil_near_under, veil_at(b, veil_r.x, drift * veil_drift.x * slice_w), 0.0, crowd);
 		p = p * (1.0 - v.a) + v.rgb;
+		// the gas deeper (DEEP_GAS)
+		p *= clamp(pow(max(dot(p, vec3(0.3, 0.55, 0.15)), 1e-5) / DEEP_GAS.x, DEEP_GAS.y), DEEP_GAS.z, DEEP_GAS.w);
 		// the hole before them all: its disk's light, the hottest over white
 		p = p * (1.0 - h.a) + h.rgb * hole_level * (1.0 + 3.0 * max(dot(h.rgb, vec3(0.33)) - 0.45, 0.0));
 		c += p * dome_level * clear(d);

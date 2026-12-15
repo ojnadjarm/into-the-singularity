@@ -3,7 +3,8 @@
 # tools/art_cams/<room>.json at 1920x1080 on the GPU under headless weston's Xwayland, no HUD; a sheet of each still
 # beside its target to OUT.jpg and an ART line a room (dark: % of pixels under L* 10, sharp: ratio to the approved
 # still, p50_ms at rest); exit 1 when a hub room has no camera file or a room gives no still; ART_DEBUG: where each
-# room's state leaves him (to author a camera file)
+# room's state leaves him (to author a camera file); a camera file's room is the room played, its view ("follow": him over
+# the shoulder) the camera; ART_KEEP=DIR: each still kept there
 set -uo pipefail
 game=$(cd "$(dirname "$0")/.." && pwd)
 out=$(realpath -m "$1")
@@ -28,13 +29,15 @@ rooms=("$@")
 for id in "${rooms[@]}"; do
 	camf="$game/tools/art_cams/$id.json"
 	[ -f "$camf" ] || continue
-	log=$(SMOKE_ROOM=$id ART_CAM="$camf" ART_OUT="$tmp/$id.png" godot_run)
+	read -r room view < <(python3 -c 'import json, sys; c = json.load(open(sys.argv[1])); print(c["room"], c.get("view", "eye"))' "$camf")
+	log=$(SMOKE_ROOM=$room FOURD_VIEW=$view ART_CAM="$camf" ART_OUT="$tmp/$id.png" godot_run)
 	[ -n "${ART_DEBUG:-}" ] && grep -E "^ART (state|room)" <<< "$log"
 	p50=$(grep -o "^ART done .*" <<< "$log" | grep -o "p50_ms=[0-9.]*" | cut -d= -f2)
 	if [ -z "$p50" ] || [ ! -s "$tmp/$id.png" ]; then
 		echo "ART room=$id no still"; grep -E "ERROR|SCRIPT" <<< "$log" | head -5; rc=1; continue
 	fi
 	echo "$id $p50" >> "$tmp/ms"
+	[ -z "${ART_KEEP:-}" ] || { mkdir -p "$ART_KEEP"; cp "$tmp/$id.png" "$ART_KEEP/"; }
 done
 PYTHONDONTWRITEBYTECODE=1 python3 - "$game" "$tmp" "$out" <<'PY' || rc=1
 import json, os, sys

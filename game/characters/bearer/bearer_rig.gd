@@ -37,8 +37,8 @@ var time := 0.0
 var swing := Vector2.ZERO
 ## At rest (T2315): his slow sway (-1..1, to his +x), his hood's look about (yaw, nod), how much he rests.
 var rest := Vector4.ZERO
-## The sky's light round his edge, its colour by its strength.
-var rim := Color(0.03, 0.034, 0.042)
+## The sky's light round his edge, its colour by its strength (T2630: a spectre's pale cold edge).
+var rim := Color(0.11, 0.15, 0.22)
 var _lean_v := Vector2.ZERO
 var _twist_v := Vector2.ZERO
 var _sway_v := Vector3.ZERO

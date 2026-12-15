@@ -17,9 +17,11 @@ uniform float tile = 0.8;
 uniform float relief = 0.9;
 uniform vec3 glow : source_color = vec3(1.0, 0.56, 0.22);
 uniform float strength = 0.3;
-// T2321: his wisps' own light, and its colour
-const vec3 ASH = vec3(0.28, 0.3, 0.36);
-const float WISP_LIGHT = 0.6;
+// T2321: his wisps' own light, and its colour (T2630: a spectre's pale cold light)
+const vec3 ASH = vec3(0.4, 0.54, 0.8);
+const float WISP_LIGHT = 1.0;
+// T2630: m (his) down from which he is light more than stone, m where he is all light, its strength
+const vec3 SPECTRE = vec3(1.0, 0.2, 1.4);
 
 varying vec3 at;
 varying vec3 face;
@@ -119,4 +121,8 @@ void fragment() {
 	float side = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
 	float thread = smoothstep(0.2, 0.9, 0.5 + 0.35 * sin(atan(at.x, at.z) * 37.0 + at.y * 6.0) + 0.25 * sin(atan(at.x, at.z) * 91.0 - at.y * 11.0));
 	EMISSION += (ASH * (0.25 + side) * thread + glow * strength * 1.6 * side * wisp.z) * wisp.y * WISP_LIGHT;
+	// T2630: the lower he goes the more he is light, not stone: a spectre fading into his own glow
+	float dn = smoothstep(SPECTRE.x, SPECTRE.y, at.y * tile);
+	ALBEDO *= 1.0 - 0.8 * dn;
+	EMISSION += ASH * SPECTRE.z * dn * (0.3 + side) * (0.7 + 0.3 * thread);
 }

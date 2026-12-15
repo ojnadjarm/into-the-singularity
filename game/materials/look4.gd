@@ -29,26 +29,26 @@ const HUE := 0.15
 ## The rendered look's flames (a lantern's gold, not the paint's orange); its light on the room with no fire: the sky's
 ## share of it and a cold colour's (the void from every side, never the stone's own tan or the sky's violet).
 const RENDER_WARM := Color(1.0, 0.68, 0.36)
-const SKY_LIGHT := 0.6
+const SKY_LIGHT := 0.4
 const SKY_SHARE := 0.2
 const FILL := Color(0.42, 0.5, 0.7)
 ## The key (T2254): the great hole's light, warm, from where it hangs in the sky, on every room that opens onto it.
-const KEY := Color(1.0, 0.78, 0.56)
-const KEY_LIGHT := 4.0
+const KEY := Color(1.0, 0.68, 0.4)
+const KEY_LIGHT := 7.0
 ## T2272: the stone's form with his lamp off. The fill comes from one side of the sky (FILL_FROM, pack: a face turned
 ## away keeps FILL_UNDER of it); every room takes a soft key (SOFT: no shadow, no light of Godot's: the sky's light
 ## come round the stone, in the stone's shader) from the other side, SOFT_KEYED of it where the key falls too, DIM of
 ## it in a dark room (soft: the room's now, set by enter).
 const FILL_FROM := Vector3(-0.45, -0.3, 0.84)
 const FILL_UNDER := 0.24
-const SOFT := Color(1.0, 0.82, 0.62)
-const SOFT_LIGHT := 1.4
+const SOFT := Color(1.0, 0.8, 0.56)
+const SOFT_LIGHT := 1.0
 const SOFT_KEYED := 0.6
 const SOFT_FROM := Vector3(0.55, 0.6, 0.58)
 ## T2362: the sky's light along a thing's edge (iron, a prop, stone against the dark): its silhouette reads where nothing else lights it.
 const RIM := Color(0.016, 0.02, 0.03)
 ## The share of a room's fill its rim is.
-const RIM_K := 0.09
+const RIM_K := 0.15
 ## The story's keys every material takes, not the stone alone: how the room's light lies.
 const LIT_STORY := ["pool", "pool_under", "face_under", "rim"]
 ## His lamp's watts in the rendered look by the painted one's: there the sky fills what his lamp alone lit.
@@ -56,7 +56,11 @@ const HAND := 3.4
 ## A dark room's share of the sky's light (a room he comes into with his lamp hooded: its dark is its mechanic).
 const DIM := 0.4
 ## The rendered look's grade (as GRADE): the darks kept neutral, the light's own colour carried.
-const RENDER_GRADE := {"l0": -4.0, "lk": 1.12, "a_k": 0.97, "b_k": 1.0, "deep": 0.15, "dark": 45.0, "cool_a": 0.0, "cool_b": -4.0, "cool_l": 0.3, "black": 3.6, "flame_warm": 18.0, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0}
+## T2630: the eclipse grade: the shade cold (a toward teal, b toward blue, lo_* at most), the lit warm toward gold
+## (hi_* at most from hi_from up), the violet's chroma by violet (the sky's nebula a deep indigo), a shoulder over
+## shoulder L by its share.
+const RENDER_GRADE := {"l0": -4.0, "lk": 1.12, "a_k": 0.97, "b_k": 1.0, "deep": 0.15, "dark": 45.0, "cool_a": 0.0, "cool_b": -4.0, "cool_l": 0.3, "black": 3.6, "flame_warm": 18.0, "flame_lo": 92.0, "flame_hi": 99.0, "flame_chroma": 1.3, "flame_a": 6.0, "flame_b": 16.0,
+	"lo_a": -2.5, "lo_b": -7.0, "hi_from": 45.0, "hi_a": 3.0, "hi_b": 9.0, "violet": 0.5, "shoulder": 70.0, "shoulder_k": 0.35}
 ## A layer: colour, scale, lo, hi, amount (half the film's: here nothing else breaks a patch up).
 const WET := [Color(0.016, 0.018, 0.024), Vector3(1.7, 1.7, 0.13), 0.44, 0.6, 0.42]
 const PALE := [Color(0.36, 0.35, 0.3), Vector3(2.6, 2.6, 0.22), 0.6, 0.72, 0.28]
@@ -256,6 +260,14 @@ static func grade(c: Color) -> Color:
 	var cool: float = smoothstep(g.black, 3.0 * g.black, lab.x) * (1.0 - smoothstep(0.5 * g.dark, g.dark, lab.x))
 	lab = Vector3(maxf(lerpf(g.l0 + g.lk * lab.x + g.cool_l * cool, lab.x, fl), 0.0), lerpf(lab.y * g.a_k * deep + g.cool_a * cool, lab.y * g.flame_chroma + g.flame_a, fl),
 		lerpf(lab.z * g.b_k * deep + g.cool_b * cool, lab.z * g.flame_chroma + g.flame_b, fl))
+	if g.has("violet"):
+		var lo := (1.0 - smoothstep(g.black, g.dark, lab.x)) * smoothstep(0.0, g.black, lab.x) * (1.0 - fl)
+		var hi := smoothstep(g.hi_from, 90.0, lab.x) * (1.0 - fl)
+		var vi := smoothstep(0.0, 12.0, lab.y) * smoothstep(0.0, 12.0, -lab.z)
+		lab.y = lab.y * lerpf(1.0, g.violet, vi) + g.lo_a * lo + g.hi_a * hi
+		lab.z = lab.z * lerpf(1.0, 0.8, vi) + g.lo_b * lo + g.hi_b * hi
+		if lab.x > g.shoulder:
+			lab.x += (lab.x - g.shoulder) * g.shoulder_k * (1.0 - (lab.x - g.shoulder) / (100.0 - g.shoulder))
 	f.y = (lab.x + 16.0) / 116.0
 	var xyz := Vector3(_inv(f.y + lab.y / 500.0), _inv(f.y), _inv(f.y - lab.z / 200.0)) * WHITE
 	return Color(_srgb(3.2404542 * xyz.x - 1.5371385 * xyz.y - 0.4985314 * xyz.z), _srgb(-0.969266 * xyz.x + 1.8760108 * xyz.y + 0.041556 * xyz.z),
