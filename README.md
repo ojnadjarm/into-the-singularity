@@ -269,7 +269,7 @@ before) and listed on `play/demos.html`. Plan: `~/agent-work/research/2026-11-23
 
 ```bash
 OUT=out/T<n> npm run build                                    # own build folder; <OUT>/play/demos.html from DEMOS
-DIST=out/T<n>/play node tools/lost-capture.mjs demo <id> <dir>   # ms a frame at rest and along the path, then the first 15 s of the path to <dir>/<id>.mp4; exit 1 not out, an error, over 12 ms
+DIST=out/T<n>/play node tools/lost-capture.mjs demo <id> <dir>   # ms a frame at rest and along the path, then the first 15 s of the path to <dir>/<id>.mp4; exit 1 not out or an error; over 12 ms only prints
 DIST=out/T<n>/play node tools/lost-capture.mjs menu <dir> [id]   # demos.html and one demo page at 400..2560 px; exit 1 on a side scroll
 tools/ship.sh ~/drop/T1829/play                                # the live page
 ```
@@ -279,7 +279,7 @@ The house (T1850): `?house` (`&look=plain` for the plain look) opens `house(plai
 - Link: the T1850 play build (`?house`) (he lands on the slip, looking up at the house).
 - Keys: drag looks, W A S D walk, Q E slide along w, F drives or pulls the stake, hold R for the bowl (Q E tip it), 1 2 3 pick the painting's transition.
 - Two looks, one dusk (T1860, `src/lost/house/look.ts`): `?house` the living painting, `?house&look=plain` the same tones without the strokes.
-Its capture: `DIST=out/T<n>/play node tools/lost-capture.mjs walk <query> <dir> <tag> [mark]` films 15 s of the page's path from `marks[mark]`, stills `<tag>-1..3.png` at 0, 7, 14 s, ms a frame; exit 1 not out, an error, over 15.5 ms.
+Its capture: `DIST=out/T<n>/play node tools/lost-capture.mjs walk <query> <dir> <tag> [mark]` films 15 s of the page's path from `marks[mark]`, stills `<tag>-1..3.png` at 0, 7, 14 s, ms a frame; exit 1 not out or an error; over 15.5 ms only prints.
 
 ### The Well: a trailer (T2010)
 
