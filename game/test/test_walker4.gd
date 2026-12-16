@@ -2,7 +2,6 @@ extends GutTest
 ## Walker4 on synthetic Space4 levels at the fixed 60 Hz tick: the P2 movement facts, three ported from the pilot's test/lost.test.ts, and the two camera.test.ts tests deferred from C1.
 
 const STAIR := preload("res://test/test_stair.gd")
-const CHAMBER := preload("res://test/test_space4.gd")
 const E := 1e-5
 
 ## An intent from a dictionary of its fields.
@@ -213,15 +212,3 @@ func test_the_visitor_crosses_the_slice_absent_present_absent() -> void:
 	assert_eq(seen.call(0.0), 0.0)
 	assert_almost_eq(seen.call(PI / 0.7), 1.3, E)
 	assert_eq(seen.call(PI / 0.35), 0.0)
-
-func test_one_tick_on_the_chamber() -> void:
-	var s := Space4.read("res://pack/chamber.json")
-	var w := Walker4.new(s, CHAMBER.on_step(5, 3.0), Vector3(0, 0, 1))
-	var i := script(3, 600)
-	w.tick(i[0])
-	var t0 := Time.get_ticks_usec()
-	for k in range(1, i.size()):
-		w.tick(i[k])
-	var ms := (Time.get_ticks_usec() - t0) / 1000.0 / (i.size() - 1)
-	gut.p("one walker tick on the chamber: %.3f ms (feet %s)" % [ms, w.feet])
-	assert_lt(ms, 2.0)

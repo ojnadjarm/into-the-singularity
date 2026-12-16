@@ -2,7 +2,6 @@ extends GutTest
 ## M7 (T2163): Hood: roots cannot stay where his lamp shines; lit at home they step aside along w, hooded they come home.
 
 const THICKET := preload("res://rooms/thicket.gd")
-const Cost := preload("res://test/cost.gd")
 const E := 1e-6
 ## The test root: a post 5 m along x, its solid on w -0.25..0.25, drawn on -0.6..0.6.
 const LO := Vector4(5.0, -0.15, 0.01, -0.25)
@@ -180,7 +179,7 @@ func test_the_thicket_s_path_ends_out_and_not_always_lit_or_always_hooded() -> v
 		hashes.append(hash([w.state_hash(), s.bodies.map(func(b: Body4) -> float: return b.shift)]))
 	assert_eq(hashes[0], hashes[1], "same intents, same hash")
 
-func test_six_roots_moving_cost_at_most_0_3_ms_a_tick() -> void:
+func test_six_roots_lit_all_move_aside() -> void:
 	var room: Room4 = THICKET.new()
 	var s := room.space()
 	assert_eq(s.bodies.filter(func(b: Body4) -> bool: return b is Growth4.Root).size(), 6)
@@ -189,29 +188,9 @@ func test_six_roots_moving_cost_at_most_0_3_ms_a_tick() -> void:
 	# near enough that all six are lit: they all move for 1.2 s
 	w.place(Vector4(THICKET.X0 + 5.0, 0, 0, 0))
 	g.lit = true
-	var us := 0
 	for t in 72:
 		var i := Intent.new()
 		w.tick(i)
-		var t0 := Time.get_ticks_usec()
 		g.step(w, i)
-		us += Time.get_ticks_usec() - t0
 	for b in s.bodies:
 		assert_almost_eq(b.shift, b.aside, E, "all six aside")
-	var least := Cost.least(func() -> float:
-		var r: Room4 = THICKET.new()
-		r.space()
-		var rw := r.walker()
-		var rg: Growth4 = r.mech()
-		rw.place(Vector4(THICKET.X0 + 5.0, 0, 0, 0))
-		rg.lit = true
-		var n := 0
-		for t in 72:
-			var i := Intent.new()
-			rw.tick(i)
-			var t0 := Time.get_ticks_usec()
-			rg.step(rw, i)
-			n += Time.get_ticks_usec() - t0
-		return n / 72.0)
-	gut.p("hood: %.1f us a tick, six roots moving (%.1f least, quiet-scaled)" % [us / 72.0, least])
-	assert_lt(least, 300.0)

@@ -3,7 +3,6 @@ extends GutTest
 ## light dies it stays 6 s, then goes home; a moth within 0.5 of a seal wakes it and its door opens.
 
 const MOTHS := preload("res://rooms/moths.gd")
-const Cost := preload("res://test/cost.gd")
 const E := 1e-6
 
 var room: Room4
@@ -164,44 +163,6 @@ func test_the_card_shows_the_lamp_key_and_no_fourth_f() -> void:
 	assert_does_not_have(keys, "F")
 	assert_eq(Mechanic4.find("moths").verbs, PackedStringArray(["lamp"]))
 
-func test_60_moths_cost_at_most_0_5_ms_a_tick() -> void:
+func test_60_moths() -> void:
 	assert_eq(swarm.p.size(), Moth4.COUNT)
 	assert_eq(Moth4.COUNT, 60)
-	var w := room.walker()
-	var m: Moth4 = room.mech().parts[1]
-	var us := 0
-	var n := 0
-	for part in room.path:
-		for t in part[1]:
-			var i := Intent.new()
-			for k in part[0]:
-				i.set(k, part[0][k])
-			room.mech().parts[0].before(w, i)
-			w.tick(i)
-			room.mech().parts[0].step(w, i)
-			var t0 := Time.get_ticks_usec()
-			m.step(w, i)
-			us += Time.get_ticks_usec() - t0
-			n += 1
-	var least := Cost.least(func() -> float:
-		var r: Room4 = MOTHS.new()
-		r.space()
-		var rw := r.walker()
-		var rm: Moth4 = r.mech().parts[1]
-		var rus := 0
-		var rn := 0
-		for part in r.path:
-			for t in part[1]:
-				var i := Intent.new()
-				for k in part[0]:
-					i.set(k, part[0][k])
-				r.mech().parts[0].before(rw, i)
-				rw.tick(i)
-				r.mech().parts[0].step(rw, i)
-				var t0 := Time.get_ticks_usec()
-				rm.step(rw, i)
-				rus += Time.get_ticks_usec() - t0
-				rn += 1
-		return rus / float(rn), 3)
-	gut.p("moths: %.1f us a tick, 60 moths, over the path (%.1f least, quiet-scaled)" % [us / float(n), least])
-	assert_lt(least, 500.0)

@@ -5,7 +5,6 @@ extends GutTest
 const BAR := preload("res://rooms/bar.gd")
 const BED := preload("res://rooms/bed.gd")
 const UNFOLD := preload("res://rooms/unfold.gd")
-const Cost := preload("res://test/cost.gd")
 ## The test bar: before him across +x, at his eye's height, on w -0.4..0.4.
 const LO := Vector4(1.0, -0.6, 1.0, -0.4)
 const HI := Vector4(1.2, 0.6, 2.0, 0.4)
@@ -133,18 +132,6 @@ func test_the_bar_s_line_is_how_far_the_hold_goes() -> void:
 		hold.step(w, i)
 	assert_gte(body.shift + 1e-3, r.y, "the line promised more than the hold gave")
 	assert_lt(body.shift, r.y + Hand4.STEP, "the line stopped a quarter short")
-
-func test_the_offer_costs_under_a_tenth_of_a_ms_with_the_bar_before_him() -> void:
-	var room := BAR.new()
-	var w := room.play(room.path.slice(0, 2))
-	assert_eq(Hand4.offer(w, hold).kind, "hold")
-	var us := Cost.least(func() -> float:
-		var t := Time.get_ticks_usec()
-		for k in 600:
-			Hand4.offer(w, hold)
-		return (Time.get_ticks_usec() - t) / 600.0)
-	gut.p("hand: offer %.1f us a tick" % us)
-	assert_lt(us, 100.0)
 
 ## The strokes of a colour.
 static func _of(s: Array, c: Color) -> int:

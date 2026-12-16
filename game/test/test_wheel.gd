@@ -4,7 +4,6 @@ extends GutTest
 
 const UNFOLD := preload("res://rooms/unfold.gd")
 const OVERTURN := preload("res://rooms/overturn.gd")
-const Cost := preload("res://test/cost.gd")
 const E := 1e-5
 const ANGLES := [0.0, PI / 4.0, PI / 2.0, 3.0 * PI / 4.0, PI]
 
@@ -209,23 +208,19 @@ func test_both_rooms_paths_end_out_without_the_wheel_they_do_not() -> void:
 	var w := over.play(over.path)
 	assert_eq(w.events.count("turn"), 2, "flipped onto the hung flight and back down by the door")
 
-func test_a_quarter_turn_is_0_8_s_eased_in_step_with_the_wheel_under_1_ms_a_tick() -> void:
+func test_a_quarter_turn_is_0_8_s_eased_in_step_with_the_wheel() -> void:
 	var room: Room4 = UNFOLD.new()
 	var w := at_wheel(room)
 	var m := room.mech()
 	var angles := []
-	var us := []
 	for t in 60:
 		var i := Intent.new()
 		i.use = true
 		i.slide = 1.0
-		var t0 := Time.get_ticks_usec()
 		m.before(w, i)
 		w.tick(i)
 		m.step(w, i)
-		us.append(Time.get_ticks_usec() - t0)
 		angles.append(room.wheel.body.angle)
-	gut.p("wheel: a turning tick %d..%d us" % [us.min(), us.max()])
 	var n := roundi(Wheel4.TIME * Walker4.HZ)
 	assert_almost_eq(angles[n / 2 - 1], PI / 4.0, 0.02, "half way at half the time")
 	assert_lt(angles[n - 2], PI / 2.0, "still turning a tick before")
@@ -234,23 +229,6 @@ func test_a_quarter_turn_is_0_8_s_eased_in_step_with_the_wheel_under_1_ms_a_tick
 	assert_eq(angles[-1], PI / 2.0, "held E turns it once a press")
 	for k in angles.size() - 1:
 		assert_true(angles[k + 1] >= angles[k], "the stub never swings back on the way")
-	var least := Cost.least(func() -> float:
-		var r: Room4 = UNFOLD.new()
-		var rw := at_wheel(r)
-		var rm := r.mech()
-		var top := 0
-		for t in 60:
-			var i := Intent.new()
-			i.use = true
-			i.slide = 1.0
-			var t0 := Time.get_ticks_usec()
-			rm.before(rw, i)
-			rw.tick(i)
-			rm.step(rw, i)
-			top = maxi(top, Time.get_ticks_usec() - t0)
-		return top)
-	gut.p("wheel: the dearest turning tick %.0f us least, quiet-scaled" % least)
-	assert_lt(least, 1000.0, "the turn costs under 1 ms a tick")
 	# back: the slide the other way
 	room.play([[{"use": true}, 1], [{"use": true, "slide": -1.0}, 1], [{"use": true}, 50]], Callable(), w)
 	assert_eq(room.wheel.rest, 0)

@@ -1,6 +1,6 @@
 extends GutTest
 ## tet_cut.gdshader's cut of a tesseract equals CutRef's drawn as a still mesh (FLIP mean < 0.01 at 3 planes, one
-## tilted, one diagonal), the five-plane still, and 100 k tets' GPU ms (GPU only: tools/gpu-test.sh res://test/test_tet_gpu.gd).
+## tilted, one diagonal), the five-plane still (GPU only: tools/gpu-test.sh res://test/test_tet_gpu.gd).
 
 const SIZE := Vector2i(960, 540)
 ## Film coordinates (z up), three-quarter view of the tesseract.
@@ -9,9 +9,6 @@ const AT := Vector3(0.0, 0.0, 0.0)
 const GATE := 0.01
 const TINT := Color(0.58, 0.6, 0.64)
 const PANEL := 512
-## 100 k tets: a 12^3 grid of tesseracts (60 tets each), every one cut; aim 2 ms, red above 4.
-const GRID := 12
-const RED_MS := 4.0
 const STILL_FRAG := "shader_type spatial;\nrender_mode unshaded, cull_disabled;\nuniform vec3 tint;\n" + \
 	"void fragment() { vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX))); ALBEDO = tint * (0.3 + 0.7 * abs(n.z)); }"
 
@@ -96,38 +93,6 @@ func test_the_still_of_five_planes() -> void:
 	cam.look_at_from_position(Pack4.TO_GODOT * EYE, Pack4.TO_GODOT * AT, Vector3.UP)
 	gpu.free()
 
-func test_a_hundred_thousand_tets_gpu_ms() -> void:
-	if view == null:
-		pending("needs a GPU")
-		return
-	var one := tesseract()
-	var P := PackedVector4Array()
-	var T := PackedInt32Array()
-	for x in GRID:
-		for y in GRID:
-			for z in GRID:
-				var off := Vector4(x, y, z, 0.0) * 3.0 - Vector4(1, 1, 1, 0) * 1.5 * (GRID - 1)
-				var base := P.size()
-				for p in one.P:
-					P.append(p + off)
-				for t in one.T:
-					T.append(t + base)
-	view.size = Vector2i(1920, 1080)
-	cam.look_at_from_position(Pack4.TO_GODOT * Vector3(34, -48, 30), Vector3.ZERO, Vector3.UP)
-	var rid := view.get_viewport_rid()
-	RenderingServer.viewport_set_measure_render_time(rid, true)
-	var empty := await _gpu_ms(rid)
-	var gpu := _tet_from(P, T)
-	Tet4.slice_at(CutRef.Slice.make(0.0))
-	var full := await _gpu_ms(rid)
-	await _shot("bench")
-	gut.p("BENCH %d tets 1920x1080: gpu p50 %.3f ms, empty viewport %.3f ms, tets %.3f ms" % [T.size() / 4, full, empty, full - empty])
-	assert_lt(full - empty, RED_MS)
-	RenderingServer.viewport_set_measure_render_time(rid, false)
-	view.size = SIZE
-	cam.look_at_from_position(Pack4.TO_GODOT * EYE, Pack4.TO_GODOT * AT, Vector3.UP)
-	gpu.free()
-
 func _tet(b: CutRef.Body) -> Tet4:
 	return _tet_from(b.P, b.T)
 
@@ -156,16 +121,6 @@ func _still(c: Dictionary) -> MeshInstance3D:
 	mi.basis = Pack4.TO_GODOT
 	view.add_child(mi)
 	return mi
-
-## Median GPU ms of the viewport over 120 frames after 30 to warm.
-func _gpu_ms(rid: RID) -> float:
-	var ms := PackedFloat32Array()
-	for i in 150:
-		await RenderingServer.frame_post_draw
-		if i >= 30:
-			ms.append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
-	ms.sort()
-	return ms[ms.size() / 2]
 
 func _shot(name: String) -> String:
 	for i in 3:

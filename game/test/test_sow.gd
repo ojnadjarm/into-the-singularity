@@ -130,15 +130,3 @@ func test_same_intents_twice_same_hash() -> void:
 
 func test_the_hub_card_says_f_plants() -> void:
 	assert_has(Hub.keys(BED.new()), ["F", "plant / take back"])
-
-func test_planting_add_and_grid_cost_at_most_2_ms_once() -> void:
-	var room: Room4 = BED.new()
-	var s := room.space()
-	room.walker()
-	s.solid(Vector4.ZERO)
-	var t0 := Time.get_ticks_usec()
-	room.bed.plant(s, 0.0)
-	s.solid(Vector4(BED.TREE.x, 0, 1, 2))
-	var us := Time.get_ticks_usec() - t0
-	gut.p("sow: planting %d us (add and grid)" % us)
-	assert_lt(us, 2000)

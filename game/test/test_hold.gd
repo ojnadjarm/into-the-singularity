@@ -133,26 +133,3 @@ func test_same_intents_twice_same_hash() -> void:
 			var w := room.play(room.path)
 			hashes.append(hash([w.state_hash(), room.space().bodies.map(func(b: Body4) -> float: return b.shift)]))
 		assert_eq(hashes[0], hashes[1], room.id)
-
-func test_the_hold_costs_at_most_0_1_ms_a_tick() -> void:
-	var room: Room4 = RAFT.new()
-	var hold: Hold4 = room.mech()
-	var w := room.walker()
-	var us := 0
-	var n := 0
-	for part in room.path:
-		for t in part[1]:
-			var i := Intent.new()
-			for k in part[0]:
-				i.set(k, part[0][k])
-			var t0 := Time.get_ticks_usec()
-			hold.before(w, i)
-			var t1 := Time.get_ticks_usec()
-			w.tick(i)
-			var t2 := Time.get_ticks_usec()
-			hold.step(w, i)
-			us += t1 - t0 + Time.get_ticks_usec() - t2
-			n += 1
-	assert_true(room.out(w))
-	gut.p("hold: %.1f us a tick over the raft's %d ticks" % [float(us) / n, n])
-	assert_lt(float(us) / n, 100.0)

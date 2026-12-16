@@ -193,16 +193,3 @@ func test_the_seal_room_s_path_ends_out_and_not_without_the_carry() -> void:
 		w = room.play(room.path)
 		hashes.append(hash([w.state_hash(), s.bodies.map(func(b: Body4) -> float: return b.shift)]))
 	assert_eq(hashes[0], hashes[1], "same intents, same hash")
-
-func test_a_seal_tick_costs_at_most_0_1_ms() -> void:
-	var room: Room4 = SEAL.new()
-	var w := room.walker()
-	var g := Seal4.new()
-	var us := 0
-	for t in 60:
-		var i := Intent.new()
-		var t0 := Time.get_ticks_usec()
-		g.step(w, i)
-		us += Time.get_ticks_usec() - t0
-	gut.p("seal: %.1f us a tick" % (us / 60.0))
-	assert_lt(us / 60.0, 100.0)

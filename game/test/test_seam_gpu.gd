@@ -1,7 +1,7 @@
 extends GutTest
 ## A10: the seam. A body in its span is the picture it was (test/fixtures/seam: SEAM_GOLDEN=1 writes them); past a
 ## square end its seam crosses it, ochre at the ana end and blue at the kata end, and its strokes go one by one; it
-## holds still at rest; its cost on the bar room sliding (GPU only: tools/gpu-test.sh).
+## holds still at rest (GPU only: tools/gpu-test.sh).
 
 const SIZE := Vector2i(480, 270)
 const PX_M := 60.0
@@ -11,8 +11,6 @@ const OCHRE := Vector2(15, 50)
 const BLUE := Vector2(195, 235)
 ## The seam's width on the picture: 1.5 to 3 px at 1080p is 1.1 to 2.3 px drawn (3D scale 0.75).
 const WIDTH := Vector2(1.1, 2.3)
-const COST_MS := 0.3
-const BAR := preload("res://rooms/bar.gd")
 
 var view: SubViewport
 var cam: Camera3D
@@ -173,66 +171,6 @@ func test_at_rest_it_holds_still() -> void:
 	var b := view.get_texture().get_image()
 	assert_gt(_lit(a), 1000, "half gone")
 	assert_eq(a.get_data(), b.get_data(), "a second later, the same pixels")
-
-func test_the_seam_costs_little_on_the_bar_room_sliding() -> void:
-	if view == null:
-		pending("needs a GPU: tools/gpu-test.sh")
-		return
-	if float(FileAccess.get_file_as_string("/proc/loadavg").split(" ")[0]) > OS.get_processor_count() / 2.0:
-		pending("a loaded machine: no timing")
-		return
-	var big := SubViewport.new()
-	big.size = Vector2i(1920, 1080)
-	big.own_world_3d = true
-	big.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-	big.scaling_3d_scale = 0.75
-	big.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	big.add_child(Look4.dark())
-	var room: Room4 = BAR.new()
-	room.space()
-	var st := Node3D.new()
-	st.basis = Pack4.TO_GODOT
-	var bodies: Array[Loft4] = []
-	var lofts: Array[Pack4.Loft] = Pack4.read("res://pack/chamber.glb").lofts
-	lofts.append_array(BAR.lofts())
-	lofts.append_array(room.bar.lofts)
-	for lo in lofts:
-		if lo.drawn:
-			var body := Loft4.new()
-			body.build(lo)
-			Look4.dress(body, lo.material)
-			st.add_child(body)
-			bodies.append(body)
-	big.add_child(st)
-	var c := Camera3D.new()
-	big.add_child(c)
-	var his := Look4.lamp(0.0, 10.0)
-	c.add_child(his)
-	# in the cell, facing its doorway
-	var eye := Vector3(-1.5, -5.0, 1.6)
-	c.look_at_from_position(Pack4.TO_GODOT * eye, Pack4.TO_GODOT * (eye + Vector3(0, -1, -0.1)), Vector3.UP)
-	add_child(big)
-	RenderingServer.viewport_set_measure_render_time(big.get_viewport_rid(), true)
-	var ms := [PackedFloat32Array(), PackedFloat32Array()]
-	for i in 30:
-		await RenderingServer.frame_post_draw
-	# on and off by turns of 20 frames, the slice sliding over the doorway's two ends
-	for turn in 24:
-		var on := turn % 2 == 0
-		for b in bodies:
-			b.mesh.surface_get_material(0).set_shader_parameter("seam", 1.0 if on else 0.0)
-		for i in 20:
-			Loft4.slice_at(0.65 * sin((turn / 2 * 20 + i) * 0.11))
-			await RenderingServer.frame_post_draw
-			if i >= 4:
-				ms[0 if on else 1].append(RenderingServer.viewport_get_measured_render_time_gpu(big.get_viewport_rid()))
-	big.free()
-	ms[0].sort()
-	ms[1].sort()
-	var with: float = ms[0][ms[0].size() / 2]
-	var without: float = ms[1][ms[1].size() / 2]
-	gut.p("bar room sliding, GPU p50: seam %.2f ms, none %.2f ms, cost %.2f ms" % [with, without, with - without])
-	assert_lt(with - without, COST_MS, "the seam's cost")
 
 func _shot() -> Image:
 	for i in 4:

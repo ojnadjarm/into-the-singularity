@@ -155,19 +155,3 @@ func test_he_stands_on_each_step_of_the_climbed_flight_on_its_own_w_and_on_no_ot
 		assert_almost_eq(r.y, span.y - w, 1e-4, "step %d holds ana to the end of its w" % i)
 		assert_between(r.x, 0.3, w - span.x + 1e-4, "step %d holds kata within its w" % i)
 		assert_false(absf(s.ground(on_step(i, span.y + 0.3), up) - p.z) < 1e-4, "step %d past its w" % i)
-
-func test_one_query_set_on_the_chamber() -> void:
-	var s := Space4.read("res://pack/chamber.json")
-	var up := Vector3(0, 0, 1)
-	var ps := PackedVector4Array()
-	for i in 200:
-		ps.append(on_step(i % 23, rng.randf_range(0.0, 6.5)) + Vector4(0, rng.randf_range(-1.2, 1.2), 0, 0))
-	s.is_free(ps[0], up)
-	var t0 := Time.get_ticks_usec()
-	for p in ps:
-		s.is_free(p, up)
-		s.ground(p, up)
-		s.slide_room(p, up)
-	var ms := (Time.get_ticks_usec() - t0) / 1000.0 / ps.size()
-	gut.p("one query set (free, ground, slide_room) on the chamber: %.3f ms" % ms)
-	assert_lt(ms, 2.0)

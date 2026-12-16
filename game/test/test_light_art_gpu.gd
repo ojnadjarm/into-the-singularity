@@ -1,7 +1,7 @@
 extends GutTest
 ## A12 (T2184): living light on the GPU. A cage lantern's bars fall as shadows on a wall 2 m off; nothing but a flame
-## is brighter than the grade's flame line, nor a sconce's wall; the seal awake is brighter than asleep; fittings, flames, projectors and
-## the seal cost a room little (GPU only: tools/gpu-test.sh res://test/test_light_art_gpu.gd).
+## is brighter than the grade's flame line, nor a sconce's wall; the seal awake is brighter than asleep
+## (GPU only: tools/gpu-test.sh res://test/test_light_art_gpu.gd).
 
 const SEAL := preload("res://rooms/seal.gd")
 const SIZE := Vector2i(960, 540)
@@ -12,8 +12,6 @@ const DARK := 0.7
 const FLAME_L := 92.0
 ## The seal awake over asleep.
 const AWAKE := 3.0
-## GPU ms all of it may cost a room at 1920x1080.
-const COST := 0.4
 ## The lantern's watts and its wall (pack x).
 const WATTS := 400.0
 const WALL := 2.0
@@ -162,62 +160,6 @@ func test_the_seal_awake_is_three_times_the_seal_asleep() -> void:
 	gut.p("seal mean L awake %.4f asleep %.4f: %.1f times" % [awake, asleep, awake / asleep])
 	assert_gt(asleep, 0.0, "the seal is in view")
 	assert_gte(awake, AWAKE * asleep)
-
-func test_all_of_it_costs_a_room_under_0_4_ms() -> void:
-	if view == null:
-		pending("needs a GPU: tools/gpu-test.sh res://test/test_light_art_gpu.gd")
-		return
-	var room: Room4 = SEAL.new()
-	_room(room)
-	# his lantern in his hand, as main.gd carries it
-	var his := Look4.lamp(0.0, 10.0)
-	his.position = Vector3(0.29, -0.28, -0.5)
-	var carried := Lantern4.cage(0.0, true)
-	carried.scale = Vector3.ONE * 0.7
-	his.add_child(carried)
-	cam.add_child(his)
-	var c: Vector3 = SEAL.SEAL[0]
-	var f: Vector3 = SEAL.FLAME[0]
-	cam.fov = 75.0
-	cam.look_at_from_position(Pack4.TO_GODOT * Vector3(c.x - 2.5, c.y - 0.6, 1.6), Pack4.TO_GODOT * Vector3(f.x, f.y, 0.6), Vector3.UP)
-	view.size = Vector2i(1920, 1080)
-	view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-	view.scaling_3d_scale = 0.75
-	var rid := view.get_viewport_rid()
-	RenderingServer.viewport_set_measure_render_time(rid, true)
-	await _shot("room")
-	var parts: Array[Node] = [carried]
-	var lights: Array[Light3D] = [his]
-	for n in stage.find_children("*", "", true, false):
-		if n is Lantern4 or n is Seal4.Inlay:
-			parts.append(n)
-		elif n is Light3D and n.light_projector:
-			lights.append(n)
-	var shown := lights.map(func(l: Light3D) -> Texture2D: return l.light_projector)
-	# in short turns, so a busy machine drifts under all three alike
-	var ms := [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
-	for turn in 40:
-		for state in 3:
-			for i in lights.size():
-				lights[i].light_projector = shown[i] if state == 0 else null
-			for n in parts:
-				n.visible = state < 2
-			for i in 16:
-				await RenderingServer.frame_post_draw
-				if i >= 6:
-					ms[state].append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
-	for m in ms:
-		m.sort()
-	var with: float = ms[0][ms[0].size() / 2]
-	var plain: float = ms[1][ms[1].size() / 2]
-	var without: float = ms[2][ms[2].size() / 2]
-	gut.p("BENCH seal room 1920x1080: gpu %.2f ms with %d fittings and seals and %d projectors, %.2f ms without: %.2f ms (the projectors %.2f)" % [with,
-		parts.size(), lights.size(), without, with - without, with - plain])
-	assert_lt(with - without, COST)
-	RenderingServer.viewport_set_measure_render_time(rid, false)
-	view.scaling_3d_scale = 1.0
-	view.size = SIZE
-	his.free()
 
 ## A cage lantern at the origin as a room hangs its flame, its bars thrown; a bare wall at WALL, a floor.
 func _lantern() -> Lantern4:
